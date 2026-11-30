@@ -15,7 +15,7 @@ struct ChatView: View {
             VStack(spacing: 12) {
                 HStack {
                     VStack(alignment: .leading) {
-                        Text("HrustachkeAI").font(.largeTitle.bold())
+                        Text("HrustachkeAI").font(.largeTitle).fontWeight(.bold)
                         Text("Multi-model AI").foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -105,7 +105,7 @@ struct AgentView: View {
     var body: some View {
         NavigationView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Agent").font(.largeTitle.bold())
+                Text("Agent").font(.largeTitle).fontWeight(.bold)
                 Text("Describe a task. Review the proposed plan before actions are enabled.")
                     .foregroundStyle(.secondary)
                 TextField("What should the agent do?", text: $task).padding().background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
@@ -129,7 +129,7 @@ struct BrowserView: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 10) {
-                Text("Browser").font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Browser").font(.largeTitle).fontWeight(.bold).frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
                     TextField("URL or search", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onSubmit { navigate() }
@@ -162,7 +162,7 @@ struct TerminalView: View {
     var body: some View {
         NavigationView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Terminal").font(.largeTitle.bold())
+                Text("Terminal").font(.largeTitle).fontWeight(.bold)
                 Text("Commands are restricted to the app's private Workspace folder. This is not an iOS system shell.")
                     .font(.caption).foregroundStyle(.secondary)
                 ScrollView {
@@ -217,7 +217,7 @@ struct FilesView: View {
     var body: some View {
         NavigationView {
             VStack(alignment: .leading) {
-                Text("Files").font(.largeTitle.bold())
+                Text("Files").font(.largeTitle).fontWeight(.bold)
                 Text("App workspace and documents you explicitly import.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("New folder") { showNewFolder = true }
