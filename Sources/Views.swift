@@ -11,7 +11,7 @@ struct ChatView: View {
     @State private var showSettings = false
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(spacing: 12) {
                 HStack {
                     VStack(alignment: .leading) {
@@ -31,7 +31,11 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if messages.isEmpty {
-                            ContentUnavailableView("What can I help with?", systemImage: "sparkles", description: Text("Choose a model and start chatting."))
+                            VStack(spacing: 8) {
+                                Image(systemName: "sparkles").font(.largeTitle)
+                                Text("What can I help with?").font(.headline)
+                                Text("Choose a model and start chatting.").foregroundColor(.secondary)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 28)
                         }
                         ForEach(messages) { item in
                             HStack {
@@ -44,13 +48,13 @@ struct ChatView: View {
                     }.padding()
                 }
                 HStack {
-                    TextField("Message HrustachkeAI…", text: $input, axis: .vertical).lineLimit(1...5)
+                    TextField("Message HrustachkeAI…", text: $input)
                         .padding(12).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
                     Button { send() } label: { Image(systemName: "arrow.up").bold().frame(width: 44, height: 44).background(.purple, in: Circle()) }
                         .disabled(busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.padding()
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarHidden(true)
             .task { if ai.models.isEmpty { await ai.loadModels() } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .alert("OpenRouter", isPresented: Binding(get: { ai.error != nil }, set: { if !$0 { ai.error = nil } })) {
@@ -79,7 +83,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var key = AIService.shared.apiKey ?? ""
     var body: some View {
-        NavigationStack {
+        NavigationView {
             Form {
                 Section("OpenRouter API") {
                     SecureField("API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -90,7 +94,7 @@ struct SettingsView: View {
                     Text("The API key is stored in iOS Keychain. This app cannot access private data belonging to other apps or the iOS system shell.")
                 }
             }.navigationTitle("Settings")
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
 }
@@ -99,13 +103,12 @@ struct AgentView: View {
     @State private var task = ""
     @State private var plan: [String] = []
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Agent").font(.largeTitle.bold())
                 Text("Describe a task. Review the proposed plan before actions are enabled.")
                     .foregroundStyle(.secondary)
-                TextField("What should the agent do?", text: $task, axis: .vertical)
-                    .lineLimit(3...6).padding().background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                TextField("What should the agent do?", text: $task).padding().background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                 Button("Create plan") {
                     plan = ["Understand the request", "Identify available tools and permissions", "Prepare actions for your review"]
                 }.buttonStyle(.borderedProminent).tint(.purple)
@@ -124,7 +127,7 @@ struct BrowserView: View {
     @State private var address = "https://www.google.com"
     @State private var url = URL(string: "https://www.google.com")!
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(spacing: 10) {
                 Text("Browser").font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
@@ -157,7 +160,7 @@ struct TerminalView: View {
     @State private var command = ""
     @State private var output = "HrustachkeAI sandbox terminal\nCommands: help, pwd, ls, mkdir NAME, touch NAME, cat NAME\n"
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Terminal").font(.largeTitle.bold())
                 Text("Commands are restricted to the app's private Workspace folder. This is not an iOS system shell.")
@@ -212,7 +215,7 @@ struct FilesView: View {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Workspace", isDirectory: true)
     }
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(alignment: .leading) {
                 Text("Files").font(.largeTitle.bold())
                 Text("App workspace and documents you explicitly import.").font(.caption).foregroundStyle(.secondary)
