@@ -94,7 +94,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project HrustachkeAI.xcodeproj
+        run: xcodegen generate --spec project.yml
       - name: Build iOS app for simulator (compile/link validation only)
         run: >-
           xcodebuild -project HrustachkeAI.xcodeproj
