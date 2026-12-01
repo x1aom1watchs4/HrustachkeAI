@@ -35,8 +35,10 @@ int main(void)
     assert(!gf_timer_is_armed(&timer));
 
     gf_timer_write(&timer, GF_TIMER_REG_CLEAR_ALARM, 0u, 20u);
-    assert(!gf_timer_irq_level(&timer));
+    assert(gf_timer_irq_level(&timer));
     assert(!gf_timer_is_armed(&timer));
+    gf_timer_write(&timer, GF_TIMER_REG_CLEAR_INTERRUPT, 0u, 20u);
+    assert(!gf_timer_irq_level(&timer));
 
     gf_timer_write(&timer, GF_TIMER_REG_ALARM_HIGH, 0u, 0u);
     gf_timer_write(&timer, GF_TIMER_REG_ALARM_LOW, 100u, 0u);
