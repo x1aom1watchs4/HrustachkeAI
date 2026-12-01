@@ -55,6 +55,7 @@ enum {
     NAND_OOB_SIZE_DEFAULT = 64,
     NAND_ERASE_SIZE_DEFAULT = 128 * 1024,
     NAND_IO_CHUNK = 64 * 1024,
+    NAND_BLOCK_IO_SIZE = 512,
 };
 
 static GoldfishNANDBank *goldfish_nand_bank(GoldfishLegacyNANDState *s)
@@ -183,6 +184,47 @@ static uint32_t goldfish_nand_transfer(GoldfishLegacyNANDState *s,
     return s->transfer_size;
 }
 
+/*
+ * Block backends enforce sector-aligned I/O. NAND OOB markers are single
+ * bytes, so access them through a read/modify/write of their containing
+ * 512-byte sector rather than issuing unsupported one-byte block requests.
+ */
+static bool goldfish_nand_read_marker(GoldfishNANDBank *bank,
+                                      uint64_t marker_offset,
+                                      uint8_t *marker)
+{
+    uint8_t sector[NAND_BLOCK_IO_SIZE];
+    uint64_t sector_offset = marker_offset & ~(uint64_t)(NAND_BLOCK_IO_SIZE - 1);
+    size_t in_sector = marker_offset - sector_offset;
+
+    if (!bank || !bank->blk || in_sector >= sizeof(sector) ||
+        sector_offset > bank->raw_size ||
+        sizeof(sector) > bank->raw_size - sector_offset ||
+        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) < 0) {
+        return false;
+    }
+    *marker = sector[in_sector];
+    return true;
+}
+
+static bool goldfish_nand_write_marker(GoldfishNANDBank *bank,
+                                       uint64_t marker_offset,
+                                       uint8_t marker)
+{
+    uint8_t sector[NAND_BLOCK_IO_SIZE];
+    uint64_t sector_offset = marker_offset & ~(uint64_t)(NAND_BLOCK_IO_SIZE - 1);
+    size_t in_sector = marker_offset - sector_offset;
+
+    if (!bank || !bank->blk || in_sector >= sizeof(sector) ||
+        sector_offset > bank->raw_size ||
+        sizeof(sector) > bank->raw_size - sector_offset ||
+        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) < 0) {
+        return false;
+    }
+    sector[in_sector] = marker;
+    return blk_pwrite(bank->blk, sector_offset, sizeof(sector), sector, 0) == 0;
+}
+
 static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
                                     uint64_t offset, uint32_t length)
 {
@@ -212,8 +254,9 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
          * NAND bad-block markers are stored in the first page's OOB. Keep
          * each marked block marked, even when a multi-block erase is issued.
          */
-        if (blk_pread(bank->blk, block_offset + bank->page_size, 1,
-                      &bad_marker, 0) < 0) {
+        if (!goldfish_nand_read_marker(bank,
+                                      block_offset + bank->page_size,
+                                      &bad_marker)) {
             g_free(buffer);
             return UINT32_MAX;
         }
@@ -228,8 +271,9 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
             erased += chunk;
         }
         if (bad_marker != 0xff &&
-            blk_pwrite(bank->blk, block_offset + bank->page_size, 1,
-                       &bad_marker, 0) < 0) {
+            !goldfish_nand_write_marker(bank,
+                                        block_offset + bank->page_size,
+                                        bad_marker)) {
             g_free(buffer);
             return UINT32_MAX;
         }
@@ -257,7 +301,7 @@ static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
         return UINT32_MAX;
     }
     marker_offset = offset + bank->page_size;
-    if (blk_pread(bank->blk, marker_offset, 1, &marker, 0) < 0) {
+    if (!goldfish_nand_read_marker(bank, marker_offset, &marker)) {
         return UINT32_MAX;
     }
     if (mark_bad) {
@@ -265,7 +309,7 @@ static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
             return UINT32_MAX;
         }
         marker = 0;
-        if (blk_pwrite(bank->blk, marker_offset, 1, &marker, 0) < 0) {
+        if (!goldfish_nand_write_marker(bank, marker_offset, marker)) {
             return UINT32_MAX;
         }
         return 1;
