@@ -131,12 +131,21 @@ def main() -> int:
             if read(fb + 0x18) != 1:
                 raise AssertionError("framebuffer blank register did not retain value")
             write(fb + 0x18, 0)
+            write(0x00200000, 0xF800, 2)  # One red RGB565 pixel in guest RAM.
+            command("clock_step 40000000")
+            fb_status = read(fb + 0x08)
+            if (fb_status & 3) != 3:
+                raise AssertionError(
+                    f"framebuffer did not report VSYNC and BASE_FLUSHED after refresh: 0x{fb_status:x}"
+                )
+            if read(fb + 0x08) != 0:
+                raise AssertionError("framebuffer INT_STATUS read did not clear pending flags")
             if read(bus) != 0:
                 raise AssertionError("expected OP_DONE after the final platform device")
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
                 raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer and framebuffer metadata; framebuffer registers respond; device names copy into guest RAM; end-of-list reads are safe.")
+            print("PASS: Goldfish bus enumerates bus, TTY, timer and framebuffer metadata; framebuffer registers respond; a virtual refresh reads guest framebuffer RAM and raises/clears VSYNC and BASE_FLUSHED; device names copy into guest RAM; end-of-list reads are safe.")
             return 0
         finally:
             client.close()
