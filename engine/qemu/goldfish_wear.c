@@ -121,15 +121,31 @@ static void goldfish_wear_init(MachineState *machine)
     nand_system = blk_by_name("wear-system");
     nand_userdata = blk_by_name("wear-data");
     nand_cache = blk_by_name("wear-cache");
+    if ((nand_userdata || nand_cache) && !nand_system) {
+        error_report("goldfish-wear NAND banks must be supplied in system, userdata, cache order");
+        exit(1);
+    }
+    if (nand_cache && !nand_userdata) {
+        error_report("goldfish-wear cache NAND requires the userdata bank");
+        exit(1);
+    }
     if (nand_system || nand_userdata || nand_cache) {
         nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
-        qdev_prop_set_drive(nand, "system", nand_system);
-        qdev_prop_set_drive(nand, "userdata", nand_userdata);
-        qdev_prop_set_drive(nand, "cache", nand_cache);
+        if (nand_system) {
+            qdev_prop_set_drive(nand, "system", nand_system);
+        }
+        if (nand_userdata) {
+            qdev_prop_set_drive(nand, "userdata", nand_userdata);
+        }
+        if (nand_cache) {
+            qdev_prop_set_drive(nand, "cache", nand_cache);
+        }
         sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
-        goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
-                                       0xff013000, 0x1000, 0, 0);
+        sysbus_connect_irq(SYS_BUS_DEVICE(nand), 0,
+                           qdev_get_gpio_in(pic, 13));
+        goldfish_legacy_bus_add_device(bus, "goldfish_nand", UINT32_MAX,
+                                       0xff013000, 0x1000, 13, 1);
     }
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
