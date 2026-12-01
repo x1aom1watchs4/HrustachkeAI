@@ -27,9 +27,17 @@ def main() -> int:
         assert result.returncode == 1
         assert "erase blocks" in result.stderr
 
-        # One complete 128 KiB erase block, with deterministic page contents.
-        source.write_bytes(bytes((i % 251 for i in range(128 * 1024))))
+        # API 20 ext4 profile: 512-byte pages, no OOB, 64 pages per erase.
+        ext4 = bytes((i % 251 for i in range(32 * 1024)))
+        source.write_bytes(ext4)
         result = run(str(source), str(packed))
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert packed.read_bytes() == ext4
+
+        # Classic YAFFS profile remains supported with explicit geometry.
+        source.write_bytes(bytes((i % 251 for i in range(128 * 1024))))
+        result = run(str(source), str(packed), "--page-size", "2048",
+                     "--oob-size", "64", "--erase-size", str(128 * 1024))
         assert result.returncode == 0, result.stderr + result.stdout
         expected = (128 * 1024 // 2048) * (2048 + 64)
         assert packed.stat().st_size == expected
@@ -50,7 +58,7 @@ def main() -> int:
         unaligned.write_bytes(b"x" * 2049)
         result = run(str(unaligned), str(root / "bad.nand"))
         assert result.returncode == 1
-        assert "multiple of 2048" in result.stderr
+        assert "multiple of 512" in result.stderr
 
     print("PASS: Goldfish NAND image packer tests")
     return 0
