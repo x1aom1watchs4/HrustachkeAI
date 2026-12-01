@@ -10,6 +10,7 @@ on:
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
+      - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - "scripts/pack-goldfish-nand.py"
