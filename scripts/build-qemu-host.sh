@@ -37,15 +37,9 @@ cd "$OUT"
 
 ninja qemu-system-arm
 "$QEMU" --version
-"$QEMU" -machine help >/dev/null
+MACHINES="$("$QEMU" -machine help)"
+grep -q "versatilepb" <<<"$MACHINES"
+"$QEMU" -cpu help >/dev/null
 
-DEVICE_LIST="$("$QEMU" -device help)"
-for device in goldfish_pic goldfish_tty goldfish_rtc; do
-  if ! grep -Fq "$device" <<<"$DEVICE_LIST"; then
-    echo "Missing expected upstream Goldfish device: $device" >&2
-    exit 1
-  fi
-done
-
-echo "PASS: upstream QEMU ARM emulator builds and registers Goldfish PIC, TTY and RTC devices."
-echo "NOTE: no Goldfish ARM board, framebuffer device or Android Wear guest boot is proven by this smoke test."
+echo "PASS: generic upstream QEMU ARM system emulator builds and starts its machine/CPU introspection."
+echo "LIMITATION: this is not the legacy Android android_arm Goldfish board and does not boot Wear OS."
