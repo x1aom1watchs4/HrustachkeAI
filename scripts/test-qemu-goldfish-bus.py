@@ -119,12 +119,15 @@ def main() -> int:
             write(bus, 0)  # BUS_OP: start enumeration
             expected = [
                 ("goldfish_device_bus", 0xFFFFFFFF, 0xFF001000, 0x1000, 1, 1),
-                ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
-                ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
-                ("goldfish_events", 0, 0xFF011000, 0x1000, 11, 1),
-                ("goldfish_rtc", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
-                ("qemu_pipe", 0xFFFFFFFF, 0xFF015000, 0x2000, 15, 1),
+                ("goldfish_rtc", 0xFFFFFFFF, 0xFF010000, 0x1000, 10, 1),
+                ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
+                ("goldfish_fb", 0, 0xFF011000, 0x1000, 11, 1),
+                ("goldfish_mmc", 0, 0xFF005000, 0x1000, 12, 1),
+                ("goldfish_mmc", 1, 0xFF007000, 0x1000, 13, 1),
+                ("goldfish_events", 0, 0xFF012000, 0x1000, 14, 1),
+                ("goldfish_nand", 0, 0xFF013000, 0x1000, 0, 0),
+                ("qemu_pipe", 0xFFFFFFFF, 0xFF014000, 0x2000, 15, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -164,7 +167,7 @@ def main() -> int:
                         f"QEMU diagnostics:\\n{qemu_logs}"
                     )
 
-            rtc = 0xFF012000
+            rtc = 0xFF010000
             rtc_low = read(rtc + 0x00)
             rtc_high = read(rtc + 0x04)
             rtc_time_ns = (rtc_high << 32) | rtc_low
@@ -178,7 +181,7 @@ def main() -> int:
             write(rtc + 0x08, 0)
             write(rtc + 0x10, 0)
 
-            fb = 0xFF010000
+            fb = 0xFF011000
             registers = {
                 0x00: 320,
                 0x04: 320,
@@ -241,7 +244,7 @@ def main() -> int:
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
                 raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            events = 0xFF011000
+            events = 0xFF012000
             write(events, 0x00000)  # PAGE_NAME
             name_len = read(events + 0x04)
             name = bytes(read(events + 0x08 + i, 1) for i in range(name_len)).decode("ascii")
