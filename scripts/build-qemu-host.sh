@@ -44,5 +44,16 @@ grep -q "versatilepb" <<<"$MACHINES"
 grep -q "goldfish-wear" <<<"$MACHINES"
 "$QEMU" -cpu help >/dev/null
 
-echo "PASS: upstream QEMU ARM builds with the WearCore legacy Goldfish PIC/timer and goldfish-wear machine registered."
+set +e
+timeout 5 "$QEMU" -machine goldfish-wear -m 64M -display none \
+  -serial null -monitor none -S -no-reboot >"$OUT/goldfish-machine-smoke.log" 2>&1
+smoke_status=$?
+set -e
+if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
+  cat "$OUT/goldfish-machine-smoke.log"
+  echo "FAIL: goldfish-wear machine failed to initialize (status $smoke_status)." >&2
+  exit 1
+fi
+
+echo "PASS: upstream QEMU ARM builds and instantiates the WearCore legacy Goldfish machine."
 echo "LIMITATION: the board is an initial CPU/RAM/PIC/TTY/timer bring-up; dynamic platform bus, framebuffer, input and a matching guest image are not integrated yet."
