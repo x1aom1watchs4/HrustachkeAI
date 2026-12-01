@@ -65,3 +65,8 @@ python3 scripts/inspect-wear-guest.py /path/to/sysimg_wear_arm-20_r04.zip --requ
 ```
 
 Record the archive SHA-256, package metadata, kernel/ramdisk/system image paths and hashes, then inspect the kernel config and boot parameters before changing the board implementation. The inspector intentionally performs no download, extraction, mounting, or execution.
+
+
+## Board memory note (2026-12-01)
+
+The current QEMU `goldfish-wear` machine allows up to 512 MiB of guest RAM and defaults to 512 MiB for bring-up. The host CI smoke test now initializes the board with 256 MiB, which verifies that the former 128 MiB implementation ceiling is gone. This is a provisional board limit/default, not a confirmed API 20 Wear AVD memory specification; revise it after inspecting the actual package/device profile.
