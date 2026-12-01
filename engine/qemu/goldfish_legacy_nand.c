@@ -86,48 +86,98 @@ static uint32_t goldfish_nand_transfer(GoldfishLegacyNANDState *s,
                                        GoldfishNANDBank *bank,
                                        bool write_to_backend)
 {
-    uint8_t *buffer;
-    uint64_t end;
+    uint8_t buffer[NAND_IO_CHUNK];
+    uint64_t raw_page_size;
+    uint64_t raw_offset;
+    uint32_t remaining;
+    uint32_t guest_done = 0;
+    bool in_oob;
 
     if (!bank || !bank->blk || s->transfer_size == 0 ||
         s->transfer_size > 16 * 1024 * 1024) {
         return UINT32_MAX;
     }
-    if (s->address > bank->raw_size ||
-        s->transfer_size > bank->raw_size - s->address) {
+    raw_page_size = (uint64_t)bank->page_size + bank->oob_size;
+    if (!raw_page_size || s->address >= bank->raw_size) {
         return UINT32_MAX;
     }
-    end = s->data_address + s->transfer_size;
-    if (end < s->data_address) {
+    if (s->data_address > UINT64_MAX - s->transfer_size) {
         return UINT32_MAX;
     }
-
-    buffer = g_try_malloc(s->transfer_size);
-    if (!buffer) {
+    if (write_to_backend && (bank->flags & DEV_FLAG_READ_ONLY)) {
         return UINT32_MAX;
     }
 
-    if (write_to_backend) {
-        if (bank->flags & DEV_FLAG_READ_ONLY) {
-            g_free(buffer);
+    /*
+     * The guest MTD driver passes a raw page+OOB start address but a logical
+     * data length. Main-area transfers therefore skip OOB bytes at each page
+     * boundary. OOB operations start inside the OOB slice and stay there.
+     */
+    in_oob = (s->address % raw_page_size) >= bank->page_size;
+    if (in_oob) {
+        uint64_t page_offset = s->address % raw_page_size;
+        if (s->transfer_size > raw_page_size - page_offset ||
+            s->address > bank->raw_size - s->transfer_size) {
             return UINT32_MAX;
         }
-        if (!goldfish_nand_guest_copy(s->data_address, buffer,
-                                      s->transfer_size, false) ||
-            blk_pwrite(bank->blk, s->address, s->transfer_size, buffer, 0) < 0) {
-            g_free(buffer);
+        remaining = s->transfer_size;
+        raw_offset = s->address;
+        while (remaining) {
+            uint32_t chunk = MIN(remaining, (uint32_t)sizeof(buffer));
+            if (write_to_backend) {
+                if (!goldfish_nand_guest_copy(s->data_address + guest_done,
+                                              buffer, chunk, false) ||
+                    blk_pwrite(bank->blk, raw_offset, chunk, buffer, 0) < 0) {
+                    return UINT32_MAX;
+                }
+            } else {
+                if (blk_pread(bank->blk, raw_offset, chunk, buffer, 0) < 0 ||
+                    !goldfish_nand_guest_copy(s->data_address + guest_done,
+                                              buffer, chunk, true)) {
+                    return UINT32_MAX;
+                }
+            }
+            raw_offset += chunk;
+            guest_done += chunk;
+            remaining -= chunk;
+        }
+        return s->transfer_size;
+    }
+
+    if ((s->address % raw_page_size) + s->transfer_size >
+        bank->raw_size - (s->address / raw_page_size) * bank->oob_size) {
+        return UINT32_MAX;
+    }
+    remaining = s->transfer_size;
+    raw_offset = s->address;
+    while (remaining) {
+        uint32_t page_offset = raw_offset % raw_page_size;
+        uint32_t chunk = MIN(remaining, bank->page_size - page_offset);
+
+        if (raw_offset > bank->raw_size || chunk > bank->raw_size - raw_offset) {
             return UINT32_MAX;
         }
-    } else {
-        if (blk_pread(bank->blk, s->address, s->transfer_size, buffer, 0) < 0 ||
-            !goldfish_nand_guest_copy(s->data_address, buffer,
-                                      s->transfer_size, true)) {
-            g_free(buffer);
-            return UINT32_MAX;
+        if (write_to_backend) {
+            if (!goldfish_nand_guest_copy(s->data_address + guest_done,
+                                          buffer, chunk, false) ||
+                blk_pwrite(bank->blk, raw_offset, chunk, buffer, 0) < 0) {
+                return UINT32_MAX;
+            }
+        } else {
+            if (blk_pread(bank->blk, raw_offset, chunk, buffer, 0) < 0 ||
+                !goldfish_nand_guest_copy(s->data_address + guest_done,
+                                          buffer, chunk, true)) {
+                return UINT32_MAX;
+            }
+        }
+        raw_offset += chunk;
+        guest_done += chunk;
+        remaining -= chunk;
+        if (page_offset + chunk == bank->page_size && remaining) {
+            raw_offset += bank->oob_size;
         }
     }
 
-    g_free(buffer);
     return s->transfer_size;
 }
 
