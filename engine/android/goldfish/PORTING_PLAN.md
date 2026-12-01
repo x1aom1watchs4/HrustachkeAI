@@ -1,46 +1,61 @@
 # Android Wear ARM Goldfish port plan
 
-## Compatibility baseline
+## Compatibility baseline (research update)
 
-The historical Android ARM emulator board is named `android_arm`. The AOSP board implementation is the authoritative reference for the first compatibility layer; it is not the same board as QEMU's generic ARM `virt` machine.
+The target is the historic Android Wear 4.4W / API 20 ARM guest. It must not be confused with the newer Android emulator's `ranchu` board.
 
-The legacy AOSP board performs these operations as one machine initialization sequence:
+AOSP documents two distinct emulator code lines:
 
-1. Creates one ARM CPU and maps RAM from physical address zero.
-2. Connects the ARM CPU interrupt and fast-interrupt inputs to the Goldfish interrupt controller at `0xff000000`.
-3. Creates the dynamic Goldfish device bus at `0xff001000`, with dynamic device MMIO beginning at `0xff010000`, base IRQ 10 and 22 interrupt slots.
-4. Creates the early serial console at `0xff002000`, IRQ 4.
-5. Creates timer/RTC at `0xff003000`, IRQ 3.
-6. Registers framebuffer, audio, MMC, events/input, battery, pipe and optional devices.
-7. Loads the ARM kernel with legacy Linux board ID 1441.
+- The **classic emulator** is based on a heavily modified QEMU 1.10 tree and implements the legacy Goldfish platform. Its board and devices are under the classic emulator's `android/qemu1/hw/android/` and `android/qemu1/hw/android/goldfish/` source trees.
+- The newer emulator line was based on QEMU 2.2 at the time of the documentation and uses the `ranchu` board. Ranchu is not a drop-in replacement for the 32-bit ARM Goldfish machine.
 
-The exact register behavior, IRQ numbering and dynamic-device enumeration must be checked against the selected API 20 kernel source and the matching emulator revision before claiming compatibility. A later Goldfish/Ranchu map must not be substituted just because the device names look similar.
+The modern Android QEMU mirror currently inspected in this project reports QEMU base version 2.12.0 and has an ARM64 `ranchu` board. It is useful as a reference for some individual devices, but it is not the selected board implementation for a legacy ARM Wear 4.4W guest.
+
+The correct porting baseline is therefore the classic AOSP QEMU1 Goldfish implementation, not upstream QEMU 9.2 and not the QEMU 2.12 Ranchu board. Before pinning a commit, the exact Wear guest kernel and boot image must be identified; AOSP's kernel guidance maps KitKat 4.4 to the Goldfish 3.4 kernel family. The actual image's kernel/config and boot parameters remain authoritative.
+
+## Legacy Goldfish board contract
+
+The historical ARM board implementation is named `android_arm`. Its source initializes the Goldfish ARM machine, maps RAM from address zero, wires the Goldfish interrupt controller, registers the Goldfish device bus and peripherals, and loads the kernel with legacy Linux board ID 1441.
+
+The current reference map in this repository records the known legacy addresses:
+
+| Component | MMIO base | IRQ |
+|---|---:|---:|
+| Goldfish interrupt controller | `0xff000000` | CPU IRQ/FIQ |
+| Goldfish device bus | `0xff001000` | 1 |
+| Goldfish TTY / serial 0 | `0xff002000` | 4 |
+| Goldfish timer + RTC | `0xff003000` | 3 |
+| Goldfish audio | `0xff004000` | 0 |
+| Goldfish MMC | `0xff005000` | 0 |
+| Dynamic device allocation | `0xff010000..0xff800000` | base IRQ 10, 22 slots |
+
+Framebuffer, events/input, battery, pipe, and some storage devices are registered through the legacy device bus. Their exact allocation and register contracts must be copied from the selected matching source/kernel pair, not guessed from a different Goldfish generation.
 
 ## Porting boundary
 
-The current repository's `goldfish_fb.c`, `goldfish_interrupt.c` and `goldfish_bus.c` are standalone C protocol models. They do not implement QEMU's `MemoryRegion`, `SysBusDevice`, `qemu_irq`, CPU reset, ARM boot protocol or guest physical memory interfaces.
+The current repository's `goldfish_fb.c`, `goldfish_interrupt.c` and `goldfish_bus.c` are standalone C protocol models. They do not implement QEMU's memory regions, SysBus devices, IRQ objects, ARM CPU reset/boot setup, guest physical memory interfaces or display console.
 
-The first QEMU integration change must therefore be an adapter layer, not a direct link of these standalone files into QEMU. The adapter will:
+A direct link of these standalone files into QEMU is not a valid integration. The board port needs a QEMU adapter layer or a deliberate backport of the compatible AOSP device implementations. Any upstream AOSP source copied into this repository must retain its copyright and GPL notices and be accompanied by the applicable license texts and source-offer obligations.
 
-- map guest MMIO reads/writes into the register-level models where behavior matches the reference;
-- route device IRQ assertions/deassertions to the ARM CPU interrupt inputs;
-- expose the legacy device-bus enumeration expected by the kernel;
-- connect framebuffer memory updates to QEMU's display surface;
-- translate QEMU input events to the Goldfish events protocol.
+## Implementation sequence
 
-Any register or interrupt behavior not implemented in the standalone models remains explicitly unsupported until added and tested.
+1. Identify the exact API 20 Wear guest kernel build and record its kernel version, config, machine ID, memory requirements and required Goldfish devices.
+2. Pin the matching classic AOSP QEMU1 source revision and build it for desktop ARM TCG. Do not mix Ranchu device-tree bindings with the legacy `android_arm` guest.
+3. Build a minimal legacy ARM machine with CPU, RAM, board ID 1441, interrupt controller and serial console.
+4. Add the legacy Goldfish device bus and the exact peripherals demanded by the kernel: timer/RTC, framebuffer, events/input, MMC, battery and pipe as needed.
+5. Boot a legally obtained matching kernel and system image on desktop first. Save serial logs and verify that the kernel discovers devices and starts Android userspace.
+6. Only after a reproducible desktop guest boot, integrate the CPU and device loop into the iOS app and test an interpreter-only path on iPhone 7.
+7. Measure boot time, RAM, frame rate, stability and thermal behavior on-device.
 
 ## Boot acceptance gates
 
-A successful build is not a successful emulator. Acceptance must be recorded separately for each gate:
-
-- [ ] ARM machine is listed by the actual emulator binary as `android_arm` (or an explicitly documented compatible replacement).
-- [ ] CPU resets to the expected ARM boot state and the kernel receives machine ID 1441.
-- [ ] Serial output reaches the kernel's early console through Goldfish TTY.
-- [ ] Kernel discovers the Goldfish PIC, device bus, timer/RTC and framebuffer.
-- [ ] Kernel mounts the guest system image and starts Android userspace.
-- [ ] Wear OS framework reaches its watch UI and accepts touch/button input.
+- [ ] The actual emulator lists the legacy `android_arm` machine.
+- [ ] CPU resets with the expected ARM state and the kernel receives machine ID 1441.
+- [ ] Goldfish serial output reaches the host console.
+- [ ] The kernel discovers the PIC, device bus, timer/RTC and framebuffer.
+- [ ] The kernel mounts the system image and starts Android userspace.
+- [ ] The Wear framework reaches its watch UI and accepts touch/button input.
 - [ ] The same guest boots through the iOS interpreter backend.
 - [ ] iPhone 7 performance, memory and thermal behavior are measured.
 
-Until the guest userspace and watch UI gates pass, the deliverable remains an engine-development build, not a Wear OS emulator release.
+A generic QEMU build, an app UI preview or a device-model unit test does not pass any guest-boot gate. Until the Wear userspace and watch UI gates pass, this remains engine development, not a Wear OS emulator release.
