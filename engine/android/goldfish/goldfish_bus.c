@@ -150,8 +150,7 @@ void gf_bus_write(gf_device_bus *bus, uint32_t offset, uint32_t value)
         bus->name_address_high = (uint64_t)value << 32;
         break;
     case GF_BUS_REG_GET_NAME:
-        /* A QEMU adapter copies gf_bus_current_name() into guest RAM at
-         * name_address_high | value, matching the Goldfish bus protocol. */
+        bus->name_copy_address = bus->name_address_high | value;
         break;
     default:
         break;
@@ -169,4 +168,9 @@ const char *gf_bus_current_name(const gf_device_bus *bus)
 uint64_t gf_bus_name_address_high(const gf_device_bus *bus)
 {
     return bus == NULL ? 0u : bus->name_address_high;
+}
+
+uint64_t gf_bus_name_copy_address(const gf_device_bus *bus)
+{
+    return bus == NULL ? 0u : bus->name_copy_address;
 }
