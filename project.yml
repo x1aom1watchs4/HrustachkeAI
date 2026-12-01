@@ -16,7 +16,6 @@ targets:
     sources:
       - path: Sources
       - path: engine/src/wearcore_device.c
-      - path: Sources/WearCoreBridge.c
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hrustachke.wearosemulator
