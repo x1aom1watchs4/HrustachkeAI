@@ -55,5 +55,7 @@ if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
   exit 1
 fi
 
-echo "PASS: upstream QEMU ARM builds and instantiates the WearCore legacy Goldfish machine."
-echo "LIMITATION: the board is an initial CPU/RAM/PIC/TTY/timer bring-up; dynamic platform bus, framebuffer, input and a matching guest image are not integrated yet."
+python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
+
+echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus qtest enumeration."
+echo "LIMITATION: framebuffer, input/events, storage, guest image and Wear OS boot are not integrated or verified yet."
