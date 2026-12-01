@@ -49,7 +49,7 @@ exec "$QEMU_BIN" \
     -global "goldfish_legacy_nand.page-size=$PAGE_SIZE" \
     -global "goldfish_legacy_nand.oob-size=$OOB_SIZE" \
     -global "goldfish_legacy_nand.erase-size=$ERASE_SIZE" \
-    -drive "if=none,id=wear-system,file=$SYSTEM_NAND,format=raw" \
+    -drive "if=none,id=wear-system,file=$SYSTEM_NAND,format=raw,readonly=on" \
     -drive "if=none,id=wear-data,file=$DATA_NAND,format=raw" \
     -drive "if=none,id=wear-cache,file=$CACHE_NAND,format=raw" \
     -drive "if=none,id=wear-sdcard,file=$SDCARD,format=raw" \
