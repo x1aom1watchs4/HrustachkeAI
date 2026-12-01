@@ -15,6 +15,10 @@ on:
       - ".github/workflows/wearcore-engine.yml"
   workflow_dispatch:
 
+concurrency:
+  group: wearcore-engine-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
