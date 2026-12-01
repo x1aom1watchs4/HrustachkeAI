@@ -109,8 +109,11 @@ def main() -> int:
                 # Mirror read(): send little-endian guest bytes through the
                 # QTest protocol's big-endian integer representation.
                 raw = value.to_bytes(size, byteorder="little")
-                wire_value = int.from_bytes(raw, byteorder="big")
-                command(f"write 0x{address:x} {size} 0x{wire_value:x}")
+                # QEMU QTest's write parser consumes exactly two hex digits
+                # per byte. Formatting the byte array as an integer drops
+                # leading zero bytes (e.g. 0x1000 becomes 0x100000 and is
+                # interpreted as bytes 10 00 00 00 instead of 00 10 00 00).
+                command(f"write 0x{address:x} {size} 0x{raw.hex()}")
 
             bus = 0xFF001000
             write(bus, 0)  # BUS_OP: start enumeration
