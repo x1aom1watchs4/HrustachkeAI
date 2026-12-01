@@ -11,6 +11,7 @@ int main(void)
     wc_event event;
     size_t pixels = 0u;
     uint16_t *framebuffer;
+    size_t i;
 
     wc_device_init(&device);
 
@@ -45,6 +46,17 @@ int main(void)
     assert(wc_device_poll_event(&device, &event));
     assert(event.type == WC_EVENT_CROWN_DELTA && event.value == -3);
     assert(!wc_device_poll_event(&device, &event));
+
+    for (i = 0u; i < WC_EVENT_CAPACITY; i++) {
+        assert(wc_device_rotate_crown(&device, 1));
+    }
+    assert(!wc_device_touch(&device, WC_EVENT_TOUCH_DOWN, 10, 10));
+    assert(!device.touch_active);
+    for (i = 0u; i < WC_EVENT_CAPACITY; i++) {
+        assert(wc_device_poll_event(&device, &event));
+    }
+    assert(wc_device_touch(&device, WC_EVENT_TOUCH_DOWN, 10, 10));
+    assert(device.touch_active);
 
     puts("PASS: WearCore virtual watch device tests");
     return 0;
