@@ -129,7 +129,7 @@ Host qtest coverage exercises bus enumeration, channel open/close, connector neg
 
 The inspected API 20 archive's system and userdata members are ext4 images. Historical AOSP emulator code adds `pagesize=512,extrasize=0` for EXT4-backed Goldfish NAND partitions. This is the flat pseudo-NAND mode: no OOB interleave or ECC packer is used for these volumes. The current QEMU model now defaults to 512-byte pages, zero OOB, and reports a zero MTD erase-size register in this mode; host erase operations retain an internal 64-page granularity.
 
-The API 20 ramdisk fstab requires three ordered MTD devices (system, data, cache). The QEMU machine now rejects partial bank configuration, and the NAND qtest supplies and checks all three banks. The guest package does not provide a cache image, so a separate ext4 cache file must be created for an actual boot attempt.
+The API 20 ramdisk fstab requires three ordered MTD devices (system, data, cache). The QEMU machine now rejects partial bank configuration, and the NAND qtest supplies and checks all three banks. The guest package does not provide a cache image, so a separate ext4 cache file must be created for an actual boot attempt. `scripts/boot-wear-api20.sh` now prepares that file and runs the Linux-host QEMU command with serial and diagnostic logs; `engine/qemu/API20_BOOT_ATTEMPT.md` documents the steps. The kernel command line remains provisional and no guest boot has yet been reported.
 
 Primary historical reference: https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (EXT4 pseudo-NAND parameters).
 
