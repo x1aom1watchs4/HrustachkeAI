@@ -11,6 +11,26 @@
 #include "qemu/log.h"
 #include "hw/intc/goldfish_legacy_pic.h"
 
+static uint32_t count_bits(uint32_t value)
+{
+    uint32_t count = 0;
+    while (value) {
+        count += value & 1;
+        value >>= 1;
+    }
+    return count;
+}
+
+static uint32_t lowest_irq(uint32_t value)
+{
+    uint32_t irq = 0;
+    while ((value & 1) == 0) {
+        value >>= 1;
+        irq++;
+    }
+    return irq;
+}
+
 enum {
     REG_STATUS = 0x00,
     REG_NUMBER = 0x04,
@@ -50,9 +70,9 @@ static uint64_t goldfish_legacy_pic_read(void *opaque, hwaddr offset,
 
     switch (offset) {
     case REG_STATUS:
-        return ctpop32(pending);
+        return count_bits(pending);
     case REG_NUMBER:
-        return pending == 0 ? 0 : ctz32(pending);
+        return pending == 0 ? 0 : lowest_irq(pending);
     default:
         qemu_log_mask(LOG_UNIMP, "goldfish-legacy-pic: read at 0x%" HWADDR_PRIx "\n",
                       offset);
