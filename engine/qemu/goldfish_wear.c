@@ -5,6 +5,8 @@
  * are intentionally not advertised until their QEMU adapters are present.
  */
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "qemu/error-report.h"
 #include "hw/arm/boot.h"
 #include "hw/boards.h"
 #include "hw/boards.h"
@@ -14,8 +16,8 @@
 #include "exec/address-spaces.h"
 #include "hw/irq.h"
 #include "hw/sysbus.h"
-#include "sysemu/char.h"
-#include "target/arm/cpu.h"
+#include "sysemu/sysemu.h"
+#include "target/arm/cpu-qom.h"
 #include "hw/intc/goldfish_legacy_pic.h"
 #include "hw/timer/goldfish_legacy_timer.h"
 
