@@ -22,8 +22,10 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="wearcore-nand-") as temp_dir:
         image = Path(temp_dir) / "system.nand"
+        userdata_image = Path(temp_dir) / "userdata.nand"
         socket_path = str(Path(temp_dir) / "qtest.sock")
         image.write_bytes(bytes((i % 251 for i in range(IMAGE_SIZE))))
+        userdata_image.write_bytes(bytes([0x5a]) * IMAGE_SIZE)
 
         process = subprocess.Popen(
             [
@@ -31,6 +33,7 @@ def main() -> int:
                 "-m", "64M", "-display", "none", "-serial", "null",
                 "-monitor", "none", "-S",
                 "-drive", f"if=none,id=wear-system,file={image},format=raw",
+                "-drive", f"if=none,id=wear-data,file={userdata_image},format=raw,readonly=on",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
@@ -91,7 +94,7 @@ def main() -> int:
                 raise AssertionError("Goldfish NAND was not enumerated at 0xff013000")
 
             assert read(NAND + 0x00) == 1, "NAND protocol version mismatch"
-            assert read(NAND + 0x04) == 1, "expected one configured NAND bank"
+            assert read(NAND + 0x04) == 2, "expected system and userdata NAND banks"
             assert read(NAND + 0x18) == PAGE
             assert read(NAND + 0x1c) == OOB
             assert read(NAND + 0x20) == ERASE_RAW
@@ -103,6 +106,22 @@ def main() -> int:
             assert read(NAND + 0x40) == len("system")
             name = bytes(read(0x1000 + i, 1) for i in range(len("system")))
             assert name == b"system", f"bank name mismatch: {name!r}"
+
+            # The second bank must retain its stable ID and read-only flag.
+            write(NAND + 0x08, 1)
+            assert read(NAND + 0x10) == 1, "userdata bank did not report READ_ONLY"
+            assert read(NAND + 0x14) == len("userdata")
+            write(NAND + 0x48, 0x1100)
+            write(NAND + 0x44, 0)
+            assert read(NAND + 0x40) == len("userdata")
+            userdata_name = bytes(read(0x1100 + i, 1) for i in range(len("userdata")))
+            assert userdata_name == b"userdata"
+            write(NAND + 0x50, 0)
+            write(NAND + 0x4c, 4)
+            write(NAND + 0x48, 0x1200)
+            write(NAND + 0x44, 2)
+            assert read(NAND + 0x40) == 0xffffffff, "read-only NAND accepted a write"
+            write(NAND + 0x08, 0)
 
             # Main-area reads spanning a page must skip the intervening OOB.
             write(NAND + 0x50, PAGE - 8)
