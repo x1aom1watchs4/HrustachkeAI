@@ -179,7 +179,7 @@ def main() -> int:
                         f"QEMU diagnostics:\\n{qemu_logs}"
                     )
 
-            rtc = 0xFF010000
+            rtc = rtc_base
             rtc_low = read(rtc + 0x00)
             rtc_high = read(rtc + 0x04)
             rtc_time_ns = (rtc_high << 32) | rtc_low
@@ -326,7 +326,7 @@ def main() -> int:
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 13")
             write(pic + 0x10, events_irq)
-            if read(pic + 0x00) != 1 or read(pic + 0x04) != 13:
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != events_irq:
                 raise AssertionError("Goldfish PIC ENABLE did not restore pending input IRQ")
 
             delivered = []
