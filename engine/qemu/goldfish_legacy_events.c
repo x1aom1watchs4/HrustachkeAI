@@ -176,14 +176,6 @@ static void gf_events_input(DeviceState *dev, QemuConsole *src,
         }
         break;
     }
-    case INPUT_EVENT_KIND_REL: {
-        const InputMoveEvent *move = evt->u.rel.data;
-
-        if (move->axis == INPUT_AXIS_Z) {
-            gf_events_enqueue(s, EV_REL, REL_WHEEL, move->value);
-        }
-        break;
-    }
     default:
         break;
     }
@@ -191,7 +183,7 @@ static void gf_events_input(DeviceState *dev, QemuConsole *src,
 
 static const QemuInputHandler gf_events_input_handler = {
     .name = "goldfish legacy touchscreen and key input",
-    .mask = INPUT_EVENT_MASK_KEY | INPUT_EVENT_MASK_ABS | INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_REL,
+    .mask = INPUT_EVENT_MASK_KEY | INPUT_EVENT_MASK_ABS | INPUT_EVENT_MASK_BTN,
     .event = gf_events_input,
     .sync = gf_events_sync,
 };
