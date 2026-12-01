@@ -23,6 +23,44 @@ permissions:
   contents: read
 
 jobs:
+  ios-arm64-core:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile WearCore native C core for iOS 15 arm64
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios-arm64
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          for source in \
+            engine/src/wearcore_device.c \
+            engine/android/goldfish/goldfish_fb.c \
+            engine/android/goldfish/goldfish_interrupt.c \
+            engine/android/goldfish/goldfish_bus.c; do
+            object="build/ios-arm64/$(basename "${source%.c}").o"
+            xcrun --sdk iphoneos clang \
+              -std=c11 -Wall -Wextra -Werror -pedantic \
+              -arch arm64 -miphoneos-version-min=15.0 \
+              -isysroot "$SDK" \
+              -Iengine/include -Iengine/android/goldfish \
+              -c "$source" -o "$object"
+          done
+          xcrun --sdk iphoneos libtool -static \
+            -o build/ios-arm64/libWearCoreDevices.a \
+            build/ios-arm64/*.o
+          file build/ios-arm64/libWearCoreDevices.a
+
+      - name: Upload iOS 15 arm64 core library
+        uses: actions/upload-artifact@v4
+        with:
+          name: wearcore-ios15-arm64-core
+          path: build/ios-arm64/libWearCoreDevices.a
+          if-no-files-found: error
+          retention-days: 7
+
   qemu-arm-host:
     runs-on: ubuntu-latest
     timeout-minutes: 45
