@@ -189,6 +189,10 @@ def main() -> int:
                 raise AssertionError("framebuffer blank register did not retain value")
             write(fb + 0x18, 0)
             write(0x00200000, 0xF800, 2)  # One red RGB565 pixel in guest RAM.
+            # QEMU_CLOCK_VIRTUAL is disabled while the VM is paused (-S).
+            # Start the qtest VM before advancing time so the framebuffer's
+            # virtual refresh timer can actually expire.
+            qmp_execute("cont")
             command("clock_step 40000000")
             fb_status = read(fb + 0x08)
             if (fb_status & 3) != 3:
@@ -239,9 +243,8 @@ def main() -> int:
             if abs_x_max != 0x7fff or abs_y_max != 0x7fff:
                 raise AssertionError("Goldfish touchscreen ABS ranges are incorrect")
 
-            # Start the guest and inject host input through QMP. The legacy
-            # device must receive Linux input triplets and assert/deassert its IRQ.
-            qmp_execute("cont")
+            # Inject host input through QMP. The legacy device must receive
+            # Linux input triplets and assert/deassert its IRQ.
             qmp_execute("input-send-event", {"events": [
                 {"type": "abs", "data": {"axis": "x", "value": 20000}},
                 {"type": "abs", "data": {"axis": "y", "value": 40000}},
