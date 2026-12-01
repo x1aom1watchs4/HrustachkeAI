@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Legacy Android Goldfish PIC protocol. This deliberately differs from
- * QEMU's newer goldfish_pic: register 0x04 returns an IRQ number, and
- * DISABLE_ALL clears asserted levels without changing enable bits.
+ * Legacy Android Goldfish PIC protocol. This differs from QEMU's newer
+ * goldfish_pic: register 0x04 returns an IRQ number, and DISABLE_ALL clears
+ * asserted levels without changing enable bits.
  */
 #include "qemu/osdep.h"
 #include "hw/irq.h"
@@ -47,6 +47,9 @@ static uint32_t goldfish_legacy_pic_pending(GoldfishLegacyPICState *s)
 static void goldfish_legacy_pic_update(GoldfishLegacyPICState *s)
 {
     qemu_set_irq(s->parent_irq, goldfish_legacy_pic_pending(s) != 0);
+    /* The original ARM board exposes both CPU parent lines. The documented
+     * Goldfish PIC register set only unmasks IRQ lines, so FIQ remains low. */
+    qemu_set_irq(s->parent_fiq, 0);
 }
 
 static void goldfish_legacy_pic_set_irq(void *opaque, int irq, int level)
@@ -151,6 +154,7 @@ static void goldfish_legacy_pic_init(Object *obj)
 
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->parent_irq);
+    sysbus_init_irq(sbd, &s->parent_fiq);
     qdev_init_gpio_in(DEVICE(obj), goldfish_legacy_pic_set_irq, 32);
 }
 
