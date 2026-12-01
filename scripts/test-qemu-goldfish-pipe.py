@@ -154,7 +154,7 @@ def main() -> int:
             qemud_channel = CHANNEL + 2
             write(reg(0x08), qemud_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:boot-properties\\0"
+            invite = b"pipe:qemud:boot-properties\0"
             put_bytes(RAM + 0x700, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0x700)
@@ -172,13 +172,13 @@ def main() -> int:
             write(reg(0x10), RAM + 0x900)
             write(reg(0x00), 6)
             assert read(reg(0x04)) == 5
-            assert get_bytes(RAM + 0x900, 5) == b"0001\\0"
+            assert get_bytes(RAM + 0x900, 5) == b"0001\0"
             write(reg(0x00), 2)
 
             sensors_channel = CHANNEL + 3
             write(reg(0x08), sensors_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:sensors\\0"
+            invite = b"pipe:qemud:sensors\0"
             put_bytes(RAM + 0xA00, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0xA00)
@@ -200,7 +200,7 @@ def main() -> int:
             control_channel = CHANNEL + 4
             write(reg(0x08), control_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:hw-control\\0"
+            invite = b"pipe:qemud:hw-control\0"
             put_bytes(RAM + 0xD00, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0xD00)
@@ -221,7 +221,7 @@ def main() -> int:
             bad_qemud_channel = CHANNEL + 5
             write(reg(0x08), bad_qemud_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:not-registered\\0"
+            invite = b"pipe:qemud:not-registered\0"
             put_bytes(RAM + 0xF00, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0xF00)
