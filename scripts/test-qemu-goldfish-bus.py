@@ -306,14 +306,14 @@ def main() -> int:
                 (2, 8, 1),          # EV_REL / REL_WHEEL
                 (0, 0, 0),          # EV_SYN / SYN_REPORT
             ]
-            if read(pic + 0x00) != 1 or read(pic + 0x04) != 11:
-                raise AssertionError("Goldfish input queue did not assert PIC IRQ 11")
-            write(pic + 0x0C, 11)  # Disable IRQ without clearing its asserted level.
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != 13:
+                raise AssertionError("Goldfish input queue did not assert PIC IRQ 13")
+            write(pic + 0x0C, 13)  # Disable IRQ without clearing its asserted level.
             if read(pic + 0x00) != 0:
-                raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 11")
-            write(pic + 0x10, 11)
+                raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 13")
+            write(pic + 0x10, 13)
             if read(pic + 0x00) != 1 or read(pic + 0x04) != 11:
-                raise AssertionError("Goldfish PIC ENABLE did not restore pending IRQ 11")
+                raise AssertionError("Goldfish PIC ENABLE did not restore pending IRQ 13")
 
             delivered = []
             for _ in expected_events:
