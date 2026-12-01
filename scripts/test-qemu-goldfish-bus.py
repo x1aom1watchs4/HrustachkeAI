@@ -150,8 +150,13 @@ def main() -> int:
                 write(bus + 0x04, name_buffer)
                 actual_name = bytes(read(name_buffer + i, 1) for i in range(name_len)).decode("ascii")
                 if actual_name != name:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=5)
+                    qemu_logs = process.stderr.read() if process.stderr else ""
                     raise AssertionError(
-                        f"device name copy mismatch: got {actual_name!r}, expected {name!r}"
+                        f"device name copy mismatch: got {actual_name!r}, expected {name!r}; "
+                        f"QEMU diagnostics:\\n{qemu_logs}"
                     )
 
             fb = 0xFF010000
