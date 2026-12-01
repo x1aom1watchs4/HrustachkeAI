@@ -125,6 +125,9 @@ def main() -> int:
             write(NAND + 0x4c, ERASE_RAW)
             write(NAND + 0x44, 3)
             assert read(NAND + 0x40) == ERASE_RAW
+            write(NAND + 0x4c, 0)
+            write(NAND + 0x44, 4)
+            assert read(NAND + 0x40) == 1, "erase incorrectly cleared the bad-block marker"
 
             # Write four bytes to a later page, then confirm the backend after exit.
             payload = b"WEAR"
