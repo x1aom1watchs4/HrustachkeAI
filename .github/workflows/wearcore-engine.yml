@@ -9,6 +9,7 @@ on:
       - "scripts/build-qemu-host.sh"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
+      - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - ".github/workflows/wearcore-engine.yml"
