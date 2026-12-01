@@ -8,6 +8,7 @@
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
 #include "hw/qdev-properties-system.h"
+#include "qapi/error.h"
 #include "qemu/bitops.h"
 #include "exec/address-spaces.h"
 #include "migration/vmstate.h"
@@ -391,9 +392,9 @@ static void goldfish_nand_init(Object *obj)
     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
 }
 
-static void goldfish_nand_reset(DeviceState *dev)
+static void goldfish_nand_reset_enter(Object *obj, ResetType type)
 {
-    GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(dev);
+    GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(obj);
     s->selected_bank = 0;
     s->result = UINT32_MAX;
     s->transfer_size = 0;
@@ -482,8 +483,9 @@ static Property goldfish_nand_properties[] = {
 static void goldfish_nand_class_init(ObjectClass *oc, void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
     dc->realize = goldfish_nand_realize;
-    dc->reset = goldfish_nand_reset;
+    rc->phases.enter = goldfish_nand_reset_enter;
     dc->vmsd = &vmstate_goldfish_nand;
     device_class_set_props(dc, goldfish_nand_properties);
 }
