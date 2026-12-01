@@ -56,3 +56,16 @@ Until these gates pass, the current QEMU board has no working guest storage devi
 The experimental NAND adapter now rejects sparse bank configurations so guest-visible bank indices remain stable: `system`, then `userdata`, then `cache`. Its reset callback uses QEMU's Resettable interface rather than the removed `DeviceClass::reset` member, and the source explicitly includes the QAPI error declarations used by realize-time validation.
 
 The adapter's 2048-byte data pages, 64-byte OOB areas, and 128-KiB erase blocks are still provisional defaults. They are not confirmed against a matching Android Wear API 20 kernel or image. The QTest coverage validates the adapter's own chosen geometry and must not be interpreted as proof of guest compatibility. The next acceptance step is a successful upstream QEMU 9.2 build plus QTests; guest boot and mount validation remain separate required gates.
+
+## Flat ext4 to experimental NAND layout converter
+
+The inspected Wear API 20 package supplies flat ext4 `system.img` and `userdata.img` files, while the current experimental NAND backend expects interleaved 2048-byte main pages plus 64-byte OOB areas. The helper `scripts/pack-goldfish-nand.py` converts a flat image into that byte layout without modifying the input:
+
+```sh
+python3 scripts/pack-goldfish-nand.py system.img system.nand
+python3 scripts/pack-goldfish-nand.py userdata.img userdata.nand
+```
+
+The converter refuses to overwrite an existing output and requires the input size to align to both 2048-byte pages and 128-KiB logical erase blocks. OOB bytes are initialized to `0xff`. It does **not** synthesize ECC, bad-block tables, or vendor-specific metadata. Consequently, this is only a layout adapter for testing; it is not proof that the Wear API 20 kernel accepts the resulting NAND images. The 2048+64 / 128-KiB geometry remains provisional until checked against the matching kernel driver.
+
+The converter's dependency-free tests run in the WearCore Engine CI workflow. Do not use the generated files as a replacement for the original SDK images; keep them as separate derived files.
