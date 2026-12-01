@@ -69,3 +69,17 @@ python3 scripts/pack-goldfish-nand.py userdata.img userdata.nand
 The converter refuses to overwrite an existing output and requires the input size to align to both 2048-byte pages and 128-KiB logical erase blocks. OOB bytes are initialized to `0xff`. It does **not** synthesize ECC, bad-block tables, or vendor-specific metadata. Consequently, this is only a layout adapter for testing; it is not proof that the Wear API 20 kernel accepts the resulting NAND images. The 2048+64 / 128-KiB geometry remains provisional until checked against the matching kernel driver.
 
 The converter's dependency-free tests run in the WearCore Engine CI workflow. Do not use the generated files as a replacement for the original SDK images; keep them as separate derived files.
+
+## Goldfish MMC removable SD-card controller
+
+The historical Android Goldfish hardware documentation distinguishes the MMC device from NAND: NAND backs the system/data/cache MTD partitions, while MMC provides the removable virtual SD card. The API 20 guest ramdisk's `fstab.goldfish` references `/devices/platform/goldfish_mmc.0` for removable VFAT storage.
+
+The experimental QEMU board now exposes an optional `goldfish_mmc` device at `0xff014000`, IRQ 14, enumerated through the legacy platform bus. Attach a separate raw SD-card image with:
+
+```sh
+-drive if=none,id=wear-sdcard,file=sdcard.img,format=raw
+```
+
+The controller implements the legacy register window (interrupt status/enable, guest buffer address, command/argument, four response words, block length/count and card state) and the basic SD command flow used for card identification, selection, status, SCR, and single/multiple 512-byte block transfers. It reports card insertion and read-only state from the backing block device. Sector transfers are bounds checked and use QEMU's block backend.
+
+Host qtest coverage exercises platform-bus enumeration, card state, CMD8 response, command/data completion flags, and a sector write/read round trip. This is a first protocol implementation based on the historical Goldfish emulator source; it is not yet validated against the exact Wear API 20 kernel driver. In particular, command sequencing, CSD/CID values, timing, multi-block behavior, and SDHC edge cases still need validation from an actual guest boot. MMC is not a replacement for the three NAND-backed MTD partitions.
