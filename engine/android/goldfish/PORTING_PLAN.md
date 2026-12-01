@@ -59,3 +59,20 @@ A direct link of these standalone files into QEMU is not a valid integration. Th
 - [ ] iPhone 7 performance, memory and thermal behavior are measured.
 
 A generic QEMU build, an app UI preview or a device-model unit test does not pass any guest-boot gate. Until the Wear userspace and watch UI gates pass, this remains engine development, not a Wear OS emulator release.
+
+## Storage protocol research (NAND)
+
+The legacy Goldfish platform uses two distinct storage devices. MMC is the virtual SD card; NAND provides the flash banks used for virtual Android partitions. AOSP's Goldfish hardware documentation explicitly distinguishes these interfaces.
+
+The guest-side NAND register ABI is recorded in `GOLDFISH_NAND_PROTOCOL.md`. It includes version/device discovery, geometry and OOB metadata, bank selection, 64-bit addresses, guest buffer pointers, read/write/erase, bad-block operations, and an optional command-parameter structure. A plain block-device adapter is not equivalent to this MTD/NAND interface.
+
+Do not register a fake NAND device that reports banks but cannot perform correct reads. The exact Wear API 20 kernel driver revision, CONFIG_MTD_GOLDFISH_NAND setting, board allocation order, and partition geometry still need verification against a legally usable guest package.
+
+## Storage acceptance gates
+
+- [ ] Confirm the API 20 guest kernel contains the matching Goldfish NAND driver and register header.
+- [ ] Implement NAND banks with explicit backing files, correct page/OOB/erase geometry and bad-block metadata.
+- [ ] Add host QTests for every command and boundary condition.
+- [ ] Verify the guest discovers MTD devices and mounts its expected partitions.
+- [ ] Implement MMC separately if the guest needs an SD-card image.
+
