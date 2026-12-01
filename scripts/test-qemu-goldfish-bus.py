@@ -156,6 +156,13 @@ def main() -> int:
             if name != "qwerty2":
                 raise AssertionError(f"unexpected Goldfish input device name: {name!r}")
 
+            write(events, 0x10000 + 0)  # PAGE_EVBITS + EV_SYN (event types)
+            syn_len = read(events + 0x04)
+            syn_bits = bytes(read(events + 0x08 + i, 1) for i in range(syn_len))
+            for event_type in (1, 2, 3):  # EV_KEY, EV_REL, EV_ABS
+                if not (syn_bits[event_type // 8] & (1 << (event_type & 7))):
+                    raise AssertionError(f"Goldfish input device does not advertise event type {event_type}")
+
             write(events, 0x10000 + 1)  # PAGE_EVBITS + EV_KEY
             key_len = read(events + 0x04)
             key_bits = bytes(read(events + 0x08 + i, 1) for i in range(key_len))
