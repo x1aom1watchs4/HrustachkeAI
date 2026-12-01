@@ -22,6 +22,7 @@ def main() -> int:
         root = Path(temp)
         source = root / "system.img"
         packed = root / "system.nand"
+        yaffs_packed = root / "system-yaffs.nand"
         source.write_bytes(bytes(range(256)) * 16)  # 4096 bytes / 2 pages
         result = run(str(source), str(packed))
         assert result.returncode == 1
@@ -36,12 +37,12 @@ def main() -> int:
 
         # Classic YAFFS profile remains supported with explicit geometry.
         source.write_bytes(bytes((i % 251 for i in range(128 * 1024))))
-        result = run(str(source), str(packed), "--page-size", "2048",
+        result = run(str(source), str(yaffs_packed), "--page-size", "2048",
                      "--oob-size", "64", "--erase-size", str(128 * 1024))
         assert result.returncode == 0, result.stderr + result.stdout
         expected = (128 * 1024 // 2048) * (2048 + 64)
-        assert packed.stat().st_size == expected
-        with packed.open("rb") as stream:
+        assert yaffs_packed.stat().st_size == expected
+        with yaffs_packed.open("rb") as stream:
             first = stream.read(2048)
             oob = stream.read(64)
             second = stream.read(2048)
@@ -50,7 +51,7 @@ def main() -> int:
         assert second == bytes((i % 251 for i in range(2048, 4096)))
 
         # Existing outputs are never overwritten.
-        result = run(str(source), str(packed))
+        result = run(str(source), str(yaffs_packed))
         assert result.returncode == 2
         assert "refusing to overwrite" in result.stderr
 
