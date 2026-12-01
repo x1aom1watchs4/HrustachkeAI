@@ -21,6 +21,7 @@
 #include "target/arm/cpu-qom.h"
 #include "hw/intc/goldfish_legacy_pic.h"
 #include "hw/timer/goldfish_legacy_timer.h"
+#include "hw/timer/goldfish_legacy_rtc.h"
 
 typedef struct GoldfishWearMachineState {
     MachineState parent;
@@ -35,6 +36,7 @@ static void goldfish_wear_init(MachineState *machine)
     ARMCPU *cpu;
     DeviceState *pic;
     DeviceState *timer;
+    DeviceState *rtc;
     DeviceState *tty;
     DeviceState *bus;
     DeviceState *fb;
@@ -91,6 +93,18 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(pic, 11));
     goldfish_legacy_bus_add_device(bus, "goldfish_events", 0,
                                    0xff011000, 0x1000, 11, 1);
+
+    /*
+     * The legacy RTC is a separate, dynamically enumerated Goldfish device.
+     * This bring-up assigns the next free slot after framebuffer and events.
+     */
+    rtc = qdev_new(TYPE_GOLDFISH_LEGACY_RTC);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(rtc), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(rtc), 0, 0xff012000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(rtc), 0,
+                       qdev_get_gpio_in(pic, 12));
+    goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
+                                   0xff012000, 0x1000, 12, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
