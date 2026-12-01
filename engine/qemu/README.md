@@ -1,19 +1,34 @@
 # QEMU legacy Goldfish integration
 
-The QEMU integration is pinned to upstream QEMU `v9.2.0` and is applied by `scripts/integrate-qemu-goldfish.py` during the host build.
+The host-side QEMU integration is pinned to upstream QEMU `v9.2.0` and is applied by `scripts/integrate-qemu-goldfish.py` during the host build.
 
 ## Included in this bring-up
 
 - A dedicated `goldfish-wear` ARM machine with one `arm926` CPU, RAM at physical address zero and legacy Linux machine ID 1441.
-- A legacy Goldfish PIC adapter at `0xff000000`. It implements the classic protocol: STATUS returns the pending count, NUMBER returns the lowest pending IRQ number, and DISABLE_ALL clears asserted levels without changing enable bits. It exposes the legacy CPU IRQ and FIQ parent outputs; FIQ remains deasserted because the documented register interface does not unmask FIQ lines.
-- A legacy Goldfish platform-bus adapter at `0xff001000`. It implements device enumeration, IRQ signaling and guest-physical-memory name copies. The board currently registers no dynamic peripherals on it.
-- A legacy Goldfish timer adapter at `0xff003000` driven by QEMU's virtual clock, so its time pauses while the VM is paused.
-- QEMU's existing Goldfish TTY at `0xff002000`, connected to the machine's first serial backend.
+- A legacy Goldfish PIC adapter at `0xff000000`, with CPU IRQ/FIQ parent outputs. FIQ remains deasserted because the documented legacy register interface does not unmask FIQ lines.
+- A legacy Goldfish platform-bus adapter at `0xff001000`, implementing legacy device enumeration, IRQ signaling and guest-physical-memory name copies.
+- QEMU's Goldfish TTY at `0xff002000`, connected to the first serial backend.
+- A legacy Goldfish timer adapter at `0xff003000`, driven by QEMU's virtual clock.
+- A legacy RGB565 framebuffer adapter at `0xff010000`, with guest RAM reads, display refresh, rotation/blank controls, VSYNC and BASE_FLUSHED status.
+- A legacy Goldfish events/input adapter at `0xff011000`, with an event FIFO and QEMU input-event integration.
+
+The board registers the framebuffer and events devices on the legacy platform bus before realizing it. The current QTest smoke test checks bus enumeration and device-name copies, framebuffer register behavior and refresh status, and input-event FIFO behavior.
 
 ## Build and verification
 
-Run `scripts/build-qemu-host.sh`. It clones QEMU v9.2.0, copies the adapters, adds the machine and device source files to QEMU's Meson/Kconfig build, compiles `qemu-system-arm`, and checks that `goldfish-wear` appears in `-machine help`.
+Run `scripts/build-qemu-host.sh`. It clones QEMU v9.2.0, applies the integration, compiles `qemu-system-arm`, and runs the host-side integration tests. CI currently verifies that both the QEMU ARM host job and the iOS ARM64 C-core compilation job pass.
 
 ## Explicit limitations
 
-This is an initial machine bring-up, **not yet a bootable Wear OS emulator**. The dynamic framebuffer, events/input, RTC, audio, MMC/storage, pipes, and matching API 20 guest kernel/system image are not integrated. The platform bus is implemented but has no dynamic devices registered. No claim is made that an Android guest boots.
+This is a **host-side machine/device bring-up, not a bootable Wear OS emulator yet**.
+
+Still missing or not verified:
+
+- A legally usable, exact Android Wear 4.4W / API 20 ARM guest package (kernel, ramdisk and system image) whose components are known to match.
+- Booting that guest through the legacy `android_arm` Goldfish contract and confirming kernel device discovery from serial logs.
+- Exact API 20 guest compatibility for the currently implemented framebuffer and events adapters.
+- Legacy RTC behavior as expected by the target guest, plus MMC/storage and pipe devices required by the actual kernel/userspace.
+- Android userspace startup and the Wear watch UI.
+- Embedding/running the CPU emulator and guest device loop inside the iOS app, then measuring performance on iPhone 7.
+
+The historical Android Wear setup documentation identifies API 20 and the ARM `armeabi-v7a` ABI, but that does not by itself provide a currently available, redistributable guest image. Do not commit proprietary system images or use an unverified mirror. No claim is made that an Android guest boots.
