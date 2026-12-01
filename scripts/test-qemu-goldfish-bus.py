@@ -124,6 +124,7 @@ def main() -> int:
                 ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
                 ("goldfish_events", 0, 0xFF011000, 0x1000, 11, 1),
                 ("goldfish_rtc", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
+                ("qemu_pipe", 0xFFFFFFFF, 0xFF015000, 0x2000, 15, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -323,7 +324,7 @@ def main() -> int:
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish input IRQ did not deassert when its FIFO became empty")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events and RTC; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
+            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events, RTC and qemu_pipe; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()
