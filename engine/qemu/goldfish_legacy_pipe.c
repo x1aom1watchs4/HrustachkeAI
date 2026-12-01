@@ -4,9 +4,9 @@
  *
  * MMIO protocol and command values follow the Android 4.4 external/qemu
  * hw/goldfish_pipe.c implementation. This standalone device provides
- * zero, pingpong and echo test services, plus a limited
- * qemud:sensors bootstrap service. This is not a complete Android Emulator
- * host-service implementation.
+ * zero, pingpong and echo test services, plus limited QEMUD sensors,
+ * boot-properties and hw-control endpoints. This is not a complete Android
+ * Emulator host-service implementation.
  */
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
@@ -468,6 +468,9 @@ static uint32_t pipe_poll(GoldfishPipeChannel *p)
     if (p->service == SERVICE_SENSORS ||
         p->service == SERVICE_BOOT_PROPERTIES) {
         return PIPE_POLL_OUT | (p->buffer->len ? PIPE_POLL_IN : 0);
+    }
+    if (p->service == SERVICE_HW_CONTROL) {
+        return PIPE_POLL_OUT;
     }
     if (p->service == SERVICE_PINGPONG) {
         uint32_t result = PIPE_POLL_OUT;
