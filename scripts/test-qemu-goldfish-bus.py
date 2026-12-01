@@ -120,8 +120,8 @@ def main() -> int:
             expected = [
                 ("goldfish_device_bus", 0xFFFFFFFF, 0xFF001000, 0x1000, 1, 1),
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
-                ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_rtc", 0xFFFFFFFF, 0xFF010000, 0x1000, 10, 1),
+                ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_fb", 0, 0xFF011000, 0x1000, 11, 1),
                 ("goldfish-battery", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
                 ("goldfish_events", 0, 0xFF013000, 0x1000, 13, 1),
