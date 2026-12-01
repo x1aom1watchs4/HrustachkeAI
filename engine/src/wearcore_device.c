@@ -48,7 +48,9 @@ bool wc_device_touch(wc_device *device, wc_event_type phase, int32_t x, int32_t 
     }
 
     if (phase == WC_EVENT_TOUCH_DOWN) {
-        device->touch_active = true;
+        if (device->touch_active) {
+            return false;
+        }
     } else if (!device->touch_active) {
         return false;
     }
@@ -59,7 +61,10 @@ bool wc_device_touch(wc_device *device, wc_event_type phase, int32_t x, int32_t 
     if (!enqueue(device, &event)) {
         return false;
     }
-    if (phase == WC_EVENT_TOUCH_UP) {
+
+    if (phase == WC_EVENT_TOUCH_DOWN) {
+        device->touch_active = true;
+    } else if (phase == WC_EVENT_TOUCH_UP) {
         device->touch_active = false;
     }
     return true;
