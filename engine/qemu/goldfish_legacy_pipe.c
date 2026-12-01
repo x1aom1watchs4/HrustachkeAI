@@ -3,9 +3,9 @@
  * Legacy Android Goldfish pipe controller.
  *
  * MMIO protocol and command values follow the Android 4.4 external/qemu
- * hw/goldfish_pipe.c implementation. This standalone device provides
- * zero, pingpong and echo test services. Android emulator host services
- * such as qemud, sensors and graphics are deliberately not impersonated.
+ * hw/goldfish_pipe.c implementation. It includes a small QEMUD pipe
+ * multiplexer for boot-properties, sensors (empty hardware mask), and
+ * hw-control, plus zero/pingpong/echo protocol-test services.
  */
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
@@ -49,6 +49,7 @@ enum {
     SERVICE_CONNECTOR = 0,
     SERVICE_ZERO = 1,
     SERVICE_PINGPONG = 2,
+    SERVICE_QEMUD = 3,
 };
 
 typedef struct GoldfishPipeAccessParams {
@@ -72,6 +73,9 @@ struct GoldfishPipeChannel {
     char connector[PIPE_CONNECTOR_LIMIT];
     size_t connector_len;
     GByteArray *buffer;
+    GByteArray *qemud_input;
+    GByteArray *qemud_output;
+    char qemud_service[64];
 };
 
 static void pipe_update_irq(GoldfishLegacyPipeState *s)
@@ -139,12 +143,100 @@ static void pipe_channel_free(GoldfishPipeChannel *p)
     if (p->buffer) {
         g_byte_array_unref(p->buffer);
     }
+    if (p->qemud_input) {
+        g_byte_array_unref(p->qemud_input);
+    }
+    if (p->qemud_output) {
+        g_byte_array_unref(p->qemud_output);
+    }
     g_free(p);
+}
+
+static int pipe_qemud_queue(GoldfishPipeChannel *p, const uint8_t *data,
+                            size_t length)
+{
+    char header[5];
+    if (length > 0xffff ||
+        p->qemud_output->len + length + 4 > PIPE_BUFFER_LIMIT) {
+        return PIPE_ERROR_AGAIN;
+    }
+    g_snprintf(header, sizeof(header), "%04x", (unsigned)length);
+    g_byte_array_append(p->qemud_output, (const uint8_t *)header, 4);
+    if (length) {
+        g_byte_array_append(p->qemud_output, data, length);
+    }
+    return 0;
+}
+
+static int pipe_qemud_dispatch(GoldfishPipeChannel *p, const uint8_t *msg,
+                               size_t length)
+{
+    static const uint8_t empty_list[] = { 0 };
+    static const uint8_t no_sensors[] = "0";
+    static const uint8_t wake[] = "wake";
+
+    if (!strcmp(p->qemud_service, "boot-properties")) {
+        if (length == 4 && !memcmp(msg, "list", 4)) {
+            /* No host-injected boot properties are configured. The protocol
+             * terminates the property list with a single NUL byte. */
+            return pipe_qemud_queue(p, empty_list, sizeof(empty_list));
+        }
+        return 0;
+    }
+    if (!strcmp(p->qemud_service, "sensors")) {
+        if (length == 12 && !memcmp(msg, "list-sensors", 12)) {
+            /* This board has no connected sensor backend; advertise none. */
+            return pipe_qemud_queue(p, no_sensors, sizeof(no_sensors) - 1);
+        }
+        if (length == 4 && !memcmp(msg, "wake", 4)) {
+            return pipe_qemud_queue(p, wake, sizeof(wake) - 1);
+        }
+        /* set-delay/set requests are accepted, but no sensor data is
+         * generated without an actual sensor device model. */
+        return 0;
+    }
+    if (!strcmp(p->qemud_service, "hw-control")) {
+        /* No backlight/vibrator hardware is wired to this experimental board.
+         * Accept control requests without inventing a device response. */
+        return 0;
+    }
+    return PIPE_ERROR_INVAL;
+}
+
+static int pipe_qemud_process(GoldfishPipeChannel *p)
+{
+    while (p->qemud_input->len >= 4) {
+        unsigned length = 0;
+        unsigned i;
+        for (i = 0; i < 4; i++) {
+            int digit = g_ascii_xdigit_value(p->qemud_input->data[i]);
+            if (digit < 0) {
+                return PIPE_ERROR_INVAL;
+            }
+            length = (length << 4) | (unsigned)digit;
+        }
+        if (length > 0xffff) {
+            return PIPE_ERROR_INVAL;
+        }
+        if (p->qemud_input->len < length + 4) {
+            return 0;
+        }
+        if (length) {
+            int result = pipe_qemud_dispatch(p, p->qemud_input->data + 4,
+                                             length);
+            if (result < 0) {
+                return result;
+            }
+        }
+        g_byte_array_remove_range(p->qemud_input, 0, length + 4);
+    }
+    return 0;
 }
 
 static int pipe_connect(GoldfishPipeChannel *p)
 {
     char *name;
+    char *args;
     if (p->connector_len == 0 ||
         p->connector[p->connector_len - 1] != '\0') {
         return PIPE_ERROR_AGAIN;
@@ -158,6 +250,23 @@ static int pipe_connect(GoldfishPipeChannel *p)
     } else if (strcmp(name, "pingpong") == 0 || strcmp(name, "echo") == 0) {
         p->service = SERVICE_PINGPONG;
         p->buffer = g_byte_array_new();
+    } else if (g_str_has_prefix(name, "qemud:")) {
+        args = name + strlen("qemud:");
+        if (!*args || strlen(args) >= sizeof(p->qemud_service) ||
+            strchr(args, ':')) {
+            return PIPE_ERROR_INVAL;
+        }
+        if (strcmp(args, "boot-properties") &&
+            strcmp(args, "sensors") && strcmp(args, "hw-control")) {
+            qemu_log_mask(LOG_UNIMP,
+                          "goldfish-pipe: unsupported qemud service '%s'\n",
+                          args);
+            return PIPE_ERROR_INVAL;
+        }
+        p->service = SERVICE_QEMUD;
+        g_strlcpy(p->qemud_service, args, sizeof(p->qemud_service));
+        p->qemud_input = g_byte_array_new();
+        p->qemud_output = g_byte_array_new();
     } else {
         qemu_log_mask(LOG_UNIMP, "goldfish-pipe: unsupported service '%s'\n",
                       name);
@@ -188,6 +297,23 @@ static int pipe_send(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
     if (p->service == SERVICE_ZERO) {
         return length;
     }
+    if (p->service == SERVICE_QEMUD) {
+        int result;
+        if (length > PIPE_BUFFER_LIMIT - p->qemud_input->len) {
+            return PIPE_ERROR_AGAIN;
+        }
+        if (length) {
+            g_byte_array_append(p->qemud_input, data, length);
+        }
+        result = pipe_qemud_process(p);
+        if (result < 0) {
+            return result;
+        }
+        if (p->qemud_output->len) {
+            pipe_wake(s, p, PIPE_WAKE_READ);
+        }
+        return length;
+    }
     if (p->service == SERVICE_PINGPONG) {
         size_t available = PIPE_BUFFER_LIMIT - p->buffer->len;
         size_t count = MIN(length, available);
@@ -210,6 +336,16 @@ static int pipe_recv(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
         memset(data, 0, length);
         return length;
     }
+    if (p->service == SERVICE_QEMUD) {
+        size_t count = MIN(length, p->qemud_output->len);
+        if (!count) {
+            return PIPE_ERROR_AGAIN;
+        }
+        memcpy(data, p->qemud_output->data, count);
+        g_byte_array_remove_range(p->qemud_output, 0, count);
+        pipe_wake(s, p, PIPE_WAKE_WRITE);
+        return count;
+    }
     if (p->service == SERVICE_PINGPONG) {
         size_t count = MIN(length, p->buffer->len);
         if (!count) {
@@ -230,6 +366,10 @@ static uint32_t pipe_poll(GoldfishPipeChannel *p)
     }
     if (p->service == SERVICE_ZERO) {
         return PIPE_POLL_IN | PIPE_POLL_OUT;
+    }
+    if (p->service == SERVICE_QEMUD) {
+        return PIPE_POLL_OUT |
+               (p->qemud_output->len ? PIPE_POLL_IN : 0);
     }
     if (p->service == SERVICE_PINGPONG) {
         uint32_t result = PIPE_POLL_OUT;
