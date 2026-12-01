@@ -67,13 +67,13 @@ The QEMU Wear machine therefore defaults to:
 - extra/OOB size: **0 bytes**
 - flat raw backing: host image offset equals guest logical byte offset
 - internal erase granularity: 64 pages (32 KiB) for host-side erase implementation
-- `NAND_DEV_ERASE_SIZE`: **0** when OOB size is zero, matching the historical EXT4 pseudo-NAND convention
+- `NAND_DEV_ERASE_SIZE`: **0** when OOB size is zero; the historical emulator deliberately does this to disable MTD caching after observing writable ext4 partition corruption when caching was enabled
 - bad-block GET/SET: no-op success because this mode has no OOB marker bytes
 
 The raw size registers describe the actual backing-file byte length. Ext4 `system.img` and `userdata.img` can be passed directly as `wear-system` and `wear-data`; do not transform them with the OOB packer. The API 20 ramdisk expects three ordered MTD banks: `system`, `userdata`, and `cache`, corresponding to `/dev/block/mtdblock0`, `mtdblock1`, and `mtdblock2`. Supply a real ext4 cache image for a boot attempt.
 
 Historical source evidence: AOSP `vl-android.c` sets `pagesize=512,extrasize=0` for `ANDROID_PARTITION_TYPE_EXT4` before calling `nand_add_dev`:
-https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (see `android_add_nand_image`). This verifies the host-emulator EXT4 configuration, but the exact API 20 guest kernel revision still needs to be identified.
+https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (see `android_add_nand_image`) sets `pagesize=512,extrasize=0`. The corresponding historical `hw/android/goldfish/nand.c` uses 512-byte pages, 64 pages per internal erase buffer, reports `NAND_DEV_ERASE_SIZE=0` for EXT4 to disable MTD caching, and implements bad-block GET/SET as no-op success. See https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/goldfish/nand.c. This verifies the historical host-emulator behavior, but the exact API 20 guest kernel revision still needs to be identified.
 
 ### Generic page+OOB mode
 
