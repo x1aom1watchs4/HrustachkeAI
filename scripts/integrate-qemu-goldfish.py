@@ -17,6 +17,8 @@ copies = {
     "engine/qemu/goldfish_legacy_timer.h": "include/hw/timer/goldfish_legacy_timer.h",
     "engine/qemu/goldfish_legacy_bus.c": "hw/misc/goldfish_legacy_bus.c",
     "engine/qemu/goldfish_legacy_bus.h": "include/hw/misc/goldfish_legacy_bus.h",
+    "engine/qemu/goldfish_legacy_fb.c": "hw/display/goldfish_legacy_fb.c",
+    "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
 }
 for source, target in copies.items():
     destination = qemu / target
@@ -45,9 +47,12 @@ insert_once(qemu / "hw/misc/meson.build",
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
             "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
+insert_once(qemu / "hw/display/meson.build",
+            "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_fb.c'))\n")
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
 (qemu / "hw/arm/goldfish_wear.c").write_text(
     (repo / "engine/qemu/goldfish_wear.c").read_text())
-print("Integrated WearCore legacy Goldfish PIC/timer and ARM board source.")
+print("Integrated WearCore legacy Goldfish PIC/timer/bus/framebuffer and ARM board sources.")
