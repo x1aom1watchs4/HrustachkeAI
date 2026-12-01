@@ -25,6 +25,7 @@ mkdir -p "$OUT"
 cd "$OUT"
 "$SRC/configure" \
   --target-list=arm-softmmu \
+  -Dtcg_interpreter=true \
   --disable-werror \
   --extra-cflags=-Wno-error=discarded-qualifiers \
   --disable-docs \
