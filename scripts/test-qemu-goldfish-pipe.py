@@ -150,8 +150,20 @@ def main() -> int:
             assert get_bytes(RAM + 0x500, 8) == bytes(8)
             write(reg(0x00), 2)
 
+            # Connector strings must end at their first NUL byte.
+            trailing_channel = CHANNEL + 2
+            write(reg(0x08), trailing_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:zero\0junk\0"
+            put_bytes(RAM + 0x580, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x580)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
+            write(reg(0x00), 2)
+
             # Unknown service names must fail closed with PIPE_ERROR_INVAL.
-            bad_channel = CHANNEL + 2
+            bad_channel = CHANNEL + 3
             write(reg(0x08), bad_channel)
             write(reg(0x00), 1)
             invite = b"pipe:not-registered\0"
@@ -164,7 +176,7 @@ def main() -> int:
 
             # Exercise the framed API-era qemud sensors service bootstrap.
             # The initial board advertises only a deterministic accelerometer.
-            sensors_channel = CHANNEL + 3
+            sensors_channel = CHANNEL + 4
             write(reg(0x08), sensors_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:sensors\0"
@@ -247,7 +259,7 @@ def main() -> int:
             write(reg(0x00), 2)
 
             # boot-properties returns framed key/value messages and a NUL terminator.
-            boot_channel = CHANNEL + 4
+            boot_channel = CHANNEL + 5
             write(reg(0x08), boot_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:boot-properties\0"
@@ -258,11 +270,16 @@ def main() -> int:
             assert read(reg(0x04)) == len(invite)
 
             request = b"0004list"
-            put_bytes(RAM + 0x1000, request)
-            write(reg(0x0C), len(request))
+            put_bytes(RAM + 0x1000, request[:2])
+            write(reg(0x0C), 2)
             write(reg(0x10), RAM + 0x1000)
             write(reg(0x00), 4)
-            assert read(reg(0x04)) == len(request)
+            assert read(reg(0x04)) == 2
+            put_bytes(RAM + 0x1002, request[2:])
+            write(reg(0x0C), len(request) - 2)
+            write(reg(0x10), RAM + 0x1002)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request) - 2
 
             expected_properties = (
                 b"0017qemu.sf.lcd_density=240"
@@ -278,7 +295,7 @@ def main() -> int:
 
             # hw-control is registered but intentionally has no modeled
             # backlight/vibrator response yet.
-            control_channel = CHANNEL + 5
+            control_channel = CHANNEL + 6
             write(reg(0x08), control_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:hw-control\0"
@@ -301,7 +318,7 @@ def main() -> int:
             write(reg(0x00), 2)
 
             # Unknown QEMUD service names are rejected at connector time.
-            bad_qemud_channel = CHANNEL + 6
+            bad_qemud_channel = CHANNEL + 7
             write(reg(0x08), bad_qemud_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:not-registered\0"
@@ -312,7 +329,7 @@ def main() -> int:
             assert read(reg(0x04)) == PIPE_ERROR_INVAL
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, qemud sensors/boot-properties/hw-control, and unknown-service rejection.")
+            print("PASS: qemu_pipe enumeration, channel lifecycle, strict connector framing, pingpong/zero services, poll and wakeups, split QEMUD framing, sensors timer, boot properties, hw-control stub, and unknown-service rejection.")
             return 0
         finally:
             client.close()
