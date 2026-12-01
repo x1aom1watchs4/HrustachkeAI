@@ -461,7 +461,6 @@ static const MemoryRegionOps goldfish_nand_ops = {
 static void goldfish_nand_init(Object *obj)
 {
     GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(obj);
-    sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
 }
 
 static void goldfish_nand_reset_enter(Object *obj, ResetType type)
