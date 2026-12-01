@@ -8,6 +8,8 @@ The inspected API 20 ramdisk's `fstab.goldfish` expects a removable VFAT volume 
 
 References:
 - AOSP Goldfish virtual hardware: https://android.googlesource.com/platform/external/qemu/+/master/docs/GOLDFISH-VIRTUAL-HARDWARE.TXT
+- 2015 classic board registration: https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/android_arm.c
+- Classic Goldfish MMC model: https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/goldfish/mmc.c
 - AOSP Goldfish MMC host driver reference: https://android.googlesource.com/kernel/common/+/c7732dbce590e/drivers/mmc/host/android-goldfish.c
 
 The linked driver is a later Goldfish source reference, not yet proven to be the exact source revision built into the API 20 package. It documents the same legacy register layout and command/interrupt interface, including a 16 KiB DMA buffer and block-length/count registers. The actual Wear kernel source/config must still be matched before claiming guest compatibility.
