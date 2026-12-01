@@ -48,12 +48,14 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *fb;
     DeviceState *events;
     DeviceState *nand;
-    DeviceState *mmc;
+    DeviceState *mmc0;
+    DeviceState *mmc1;
     DeviceState *pipe;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
-    BlockBackend *sdcard;
+    BlockBackend *sdcard0;
+    BlockBackend *sdcard1;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -155,18 +157,35 @@ static void goldfish_wear_init(MachineState *machine)
                                        0xff013000, 0x1000, 13, 1);
     }
 
-    /* Optional removable SD card, distinct from the NAND system partitions. */
-    sdcard = blk_by_name("wear-sdcard");
-    if (sdcard) {
-        mmc = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
-        qdev_prop_set_drive(mmc, "drive", sdcard);
-        sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc), &error_fatal);
-        sysbus_mmio_map(SYS_BUS_DEVICE(mmc), 0, 0xff014000);
-        sysbus_connect_irq(SYS_BUS_DEVICE(mmc), 0,
-                           qdev_get_gpio_in(pic, 14));
-        goldfish_legacy_bus_add_device(bus, "goldfish_mmc", UINT32_MAX,
-                                       0xff014000, 0x1000, 14, 1);
+    /*
+     * Classic Goldfish ARM exposes two fixed SD/MMC slot windows. Devices are
+     * enumerated even without media; wear-sdcard and wear-sdcard2 are optional
+     * raw 512-byte-sector backends for slot IDs 0 and 1 respectively.
+     */
+    sdcard0 = blk_by_name("wear-sdcard");
+    sdcard1 = blk_by_name("wear-sdcard2");
+
+    mmc0 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+    if (sdcard0) {
+        qdev_prop_set_drive(mmc0, "drive", sdcard0);
     }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc0), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(mmc0), 0, 0xff005000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(mmc0), 0,
+                       qdev_get_gpio_in(pic, 14));
+    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 0,
+                                   0xff005000, 0x1000, 14, 1);
+
+    mmc1 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+    if (sdcard1) {
+        qdev_prop_set_drive(mmc1, "drive", sdcard1);
+    }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc1), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(mmc1), 0, 0xff007000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(mmc1), 0,
+                       qdev_get_gpio_in(pic, 16));
+    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 1,
+                                   0xff007000, 0x1000, 16, 1);
 
     pipe = qdev_new(TYPE_GOLDFISH_LEGACY_PIPE);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(pipe), &error_fatal);
