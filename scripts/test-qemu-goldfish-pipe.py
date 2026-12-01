@@ -160,12 +160,21 @@ def main() -> int:
             write(reg(0x10), RAM + 0x700)
             write(reg(0x00), 4)
             assert read(reg(0x04)) == len(invite)
-            request = b"0004list"
-            put_bytes(RAM + 0x800, request)
-            write(reg(0x0C), len(request))
+            # Split the frame across two writes to exercise incremental parsing.
+            frame_header = b"0004"
+            put_bytes(RAM + 0x800, frame_header)
+            write(reg(0x0C), len(frame_header))
             write(reg(0x10), RAM + 0x800)
             write(reg(0x00), 4)
-            assert read(reg(0x04)) == len(request)
+            assert read(reg(0x04)) == len(frame_header)
+            write(reg(0x00), 3)
+            assert read(reg(0x04)) == 2, "partial QEMUD frame must not produce a response"
+            frame_payload = b"list"
+            put_bytes(RAM + 0x810, frame_payload)
+            write(reg(0x0C), len(frame_payload))
+            write(reg(0x10), RAM + 0x810)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(frame_payload)
             write(reg(0x00), 3)
             assert read(reg(0x04)) == 3, "boot-properties should queue its framed empty-list terminator"
             write(reg(0x0C), 5)
