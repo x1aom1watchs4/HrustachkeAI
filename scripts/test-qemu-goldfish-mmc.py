@@ -97,12 +97,12 @@ def main() -> int:
                 write(0x4000 + offset,
                       int.from_bytes(payload[offset:offset + 4], "little"))
             write(MMC + 0x08, 0x4000)
-            write(MMC + 0x10, 512)
+            write(MMC + 0x10, 512)  # SDSC byte address for sector 1
             write(MMC + 0x0c, 24)  # WRITE_BLOCK
             assert read(MMC + 0x00) == 3, "write command/data completion missing"
             write(MMC + 0x00, 3)
 
-            write(MMC + 0x10, 512)
+            write(MMC + 0x10, 512)  # same SDSC sector-1 byte address
             write(MMC + 0x0c, 17)  # READ_SINGLE_BLOCK
             assert read(MMC + 0x00) == 3, "read command/data completion missing"
             observed = bytes(read(0x4000 + i, 1) for i in range(len(payload)))
