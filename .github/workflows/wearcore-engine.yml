@@ -52,6 +52,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wearcore-qemu-arm-host-smoke-test
-          path: build/qemu-host/build/arm-softmmu/qemu-system-arm
+          path: build/qemu-host/build/qemu-system-arm
           if-no-files-found: error
           retention-days: 7
