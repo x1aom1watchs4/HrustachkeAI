@@ -2,8 +2,9 @@
  *
  * Legacy Android Goldfish NAND/MTD interface.
  *
- * The backing files contain interleaved page data and OOB bytes. No command
- * parameter fast path is advertised; the guest uses the legacy MMIO ABI.
+ * Wear API 20 EXT4 partitions use 512-byte pages with no OOB bytes, matching
+ * the historical Android emulator's pagesize=512,extrasize=0 configuration.
+ * The generic transfer path still handles interleaved page/OOB layouts.
  */
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
@@ -51,9 +52,11 @@ enum {
 enum {
     DEV_FLAG_READ_ONLY = 1,
     NAND_VERSION_CURRENT = 1,
-    NAND_PAGE_SIZE_DEFAULT = 2048,
-    NAND_OOB_SIZE_DEFAULT = 64,
-    NAND_ERASE_SIZE_DEFAULT = 128 * 1024,
+    /* AOSP sets pagesize=512,extrasize=0 for EXT4-backed partitions. */
+    NAND_PAGE_SIZE_DEFAULT = 512,
+    NAND_OOB_SIZE_DEFAULT = 0,
+    /* The legacy backend erases 64 pages per operation internally. */
+    NAND_ERASE_SIZE_DEFAULT = 64 * 512,
     NAND_IO_CHUNK = 64 * 1024,
     NAND_BLOCK_IO_SIZE = 512,
 };
@@ -277,10 +280,11 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
         uint32_t erased = 0;
 
         /*
-         * NAND bad-block markers are stored in the first page's OOB. Keep
-         * each marked block marked, even when a multi-block erase is issued.
+         * Real NAND keeps bad-block markers in OOB. EXT4-mode Goldfish banks
+         * expose no OOB at all, so their erase path is a flat block erase.
          */
-        if (!goldfish_nand_read_marker(bank,
+        if (bank->oob_size &&
+            !goldfish_nand_read_marker(bank,
                                       block_offset + bank->page_size,
                                       &bad_marker)) {
             g_free(buffer);
@@ -296,7 +300,7 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
             }
             erased += chunk;
         }
-        if (bad_marker != 0xff &&
+        if (bank->oob_size && bad_marker != 0xff &&
             !goldfish_nand_write_marker(bank,
                                         block_offset + bank->page_size,
                                         bad_marker)) {
@@ -316,8 +320,12 @@ static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
     uint64_t raw_erase_size;
     uint64_t marker_offset;
 
-    if (!bank || !bank->blk || bank->oob_size == 0) {
+    if (!bank || !bank->blk) {
         return UINT32_MAX;
+    }
+    /* The historical EXT4 pseudo-NAND mode has no OOB/bad-block metadata. */
+    if (bank->oob_size == 0) {
+        return 0;
     }
     raw_erase_size = (uint64_t)(bank->page_size + bank->oob_size) *
                      (bank->erase_size / bank->page_size);
@@ -395,8 +403,13 @@ static uint64_t goldfish_nand_read(void *opaque, hwaddr offset, unsigned size)
     case REG_DEV_PAGE_SIZE: return bank ? bank->page_size : 0;
     case REG_DEV_EXTRA_SIZE: return bank ? bank->oob_size : 0;
     case REG_DEV_ERASE_SIZE:
-        return bank ? (uint64_t)(bank->erase_size / bank->page_size) *
-                      (bank->page_size + bank->oob_size) : 0;
+        /*
+         * Historical emulator deliberately reports zero for EXT4 pseudo-NAND
+         * (extrasize=0); nonzero means raw data+OOB bytes per erase block.
+         */
+        return bank && bank->oob_size ?
+               (uint64_t)(bank->erase_size / bank->page_size) *
+               (bank->page_size + bank->oob_size) : 0;
     case REG_DEV_SIZE_LOW: return bank ? (uint32_t)bank->raw_size : 0;
     case REG_DEV_SIZE_HIGH: return bank ? (uint32_t)(bank->raw_size >> 32) : 0;
     case REG_RESULT: return s->result;
@@ -534,9 +547,12 @@ static void goldfish_nand_realize(DeviceState *dev, Error **errp)
             bank->raw_size % (bank->page_size + bank->oob_size) != 0 ||
             bank->raw_size % ((uint64_t)(bank->page_size + bank->oob_size) *
                               (bank->erase_size / bank->page_size)) != 0) {
-            error_setg(errp, "goldfish-nand: backend '%s' size is not aligned "
-                       "to 2048+64 byte pages and 128 KiB erase blocks",
-                       names[i]);
+            error_setg(errp,
+                       "goldfish-nand: backend '%s' size is not aligned "
+                       "to page size %u and raw erase size %" PRIu64,
+                       names[i], bank->page_size,
+                       (uint64_t)(bank->page_size + bank->oob_size) *
+                       (bank->erase_size / bank->page_size));
             return;
         }
     }
