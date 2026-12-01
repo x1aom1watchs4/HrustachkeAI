@@ -98,7 +98,8 @@ static uint32_t goldfish_nand_transfer(GoldfishLegacyNANDState *s,
         return UINT32_MAX;
     }
     raw_page_size = (uint64_t)bank->page_size + bank->oob_size;
-    if (!raw_page_size || s->address >= bank->raw_size) {
+    if (!raw_page_size || s->address >= bank->raw_size ||
+        s->transfer_size > bank->raw_size - s->address) {
         return UINT32_MAX;
     }
     if (s->data_address > UINT64_MAX - s->transfer_size) {
