@@ -44,6 +44,7 @@ typedef struct gf_device_bus {
     uint32_t next_irq;
     uint32_t irq_limit;
     uint64_t name_address_high;
+    uint64_t name_copy_address;
     bool irq_asserted;
 } gf_device_bus;
 
@@ -55,5 +56,6 @@ uint32_t gf_bus_read(gf_device_bus *bus, uint32_t offset);
 void gf_bus_write(gf_device_bus *bus, uint32_t offset, uint32_t value);
 const char *gf_bus_current_name(const gf_device_bus *bus);
 uint64_t gf_bus_name_address_high(const gf_device_bus *bus);
+uint64_t gf_bus_name_copy_address(const gf_device_bus *bus);
 
 #endif
