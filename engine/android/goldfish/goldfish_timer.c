@@ -55,7 +55,6 @@ void gf_timer_write(gf_timer *timer, uint32_t offset, uint32_t value,
         break;
     case GF_TIMER_REG_CLEAR_ALARM:
         timer->armed = false;
-        timer->irq_level = false;
         break;
     default:
         break;
