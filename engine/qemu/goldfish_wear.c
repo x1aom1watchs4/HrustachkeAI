@@ -209,9 +209,9 @@ static void goldfish_wear_init(MachineState *machine)
 static void goldfish_wear_machine_class_init(ObjectClass *oc, void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
-    mc->desc = "Legacy Android ARM Goldfish board (WearCore bring-up)";
+    mc->desc = "Legacy Android ARMv7 Goldfish board (WearCore bring-up)";
     mc->init = goldfish_wear_init;
-    mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-a8");
     /* Wear API 20 device RAM is not yet confirmed; 512 MiB is a provisional
      * ceiling/default suitable for bringing up the historical ARM guest. */
     mc->default_ram_size = 512 * MiB;
