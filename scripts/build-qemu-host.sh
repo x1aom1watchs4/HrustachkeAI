@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The 256 MiB smoke boot guards against regressing the Wear board RAM ceiling.
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$ROOT/build/qemu-host"
 SRC="$WORK/src"
