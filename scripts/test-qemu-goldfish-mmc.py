@@ -81,11 +81,11 @@ def main() -> int:
                 irq_count = read(BUS + 0x1c)
                 if base == MMC:
                     assert device_id == 0, "MMC slot 0 ID mismatch"
-                    assert irq == 14 and irq_count == 1, "MMC slot 0 IRQ metadata mismatch"
+                    assert irq == 12 and irq_count == 1, "MMC slot 0 IRQ metadata mismatch"
                     found0 = True
                 elif base == MMC1:
                     assert device_id == 1, "MMC slot 1 ID mismatch"
-                    assert irq == 16 and irq_count == 1, "MMC slot 1 IRQ metadata mismatch"
+                    assert irq == 13 and irq_count == 1, "MMC slot 1 IRQ metadata mismatch"
                     found1 = True
             if not found0 or not found1:
                 raise AssertionError("both fixed Goldfish MMC slots must be enumerated")
