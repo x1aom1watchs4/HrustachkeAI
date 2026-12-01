@@ -45,7 +45,7 @@ grep -q "goldfish-wear" <<<"$MACHINES"
 "$QEMU" -cpu help >/dev/null
 
 set +e
-timeout 5 "$QEMU" -machine goldfish-wear -m 64M -display none \
+timeout 5 "$QEMU" -machine goldfish-wear -m 256M -display none \
   -serial null -monitor none -S -no-reboot >"$OUT/goldfish-machine-smoke.log" 2>&1
 smoke_status=$?
 set -e
@@ -58,5 +58,5 @@ fi
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 
-echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus and NAND qtest coverage."
+echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus and NAND qtest coverage."
 echo "LIMITATION: framebuffer and input/events adapters pass host smoke tests, but pixel output is not validated against a booted guest. MMC/storage, pipes, exact guest compatibility and Wear OS boot remain unverified."
