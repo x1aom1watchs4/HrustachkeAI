@@ -26,7 +26,7 @@ def main() -> int:
             [
                 qemu, "-machine", "goldfish-wear", "-accel", "qtest",
                 "-m", "64M", "-display", "none", "-serial", "null",
-                "-monitor", "none", "-S",
+                "-monitor", "none",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
