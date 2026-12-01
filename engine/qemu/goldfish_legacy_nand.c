@@ -135,6 +135,7 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
                                     uint64_t offset, uint32_t length)
 {
     uint8_t *buffer;
+    uint8_t bad_marker = 0xff;
     uint32_t chunk;
     uint32_t done = 0;
     uint64_t raw_erase_size;
@@ -150,6 +151,14 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
         return UINT32_MAX;
     }
 
+    /*
+     * Preserve the bad-block marker in the first page's OOB area. Real NAND
+     * erase operations must not turn a marked-bad block back into a good one.
+     */
+    if (blk_pread(bank->blk, offset + bank->page_size, 1,
+                  &bad_marker, 0) < 0) {
+        return UINT32_MAX;
+    }
     buffer = g_malloc(NAND_IO_CHUNK);
     memset(buffer, 0xff, NAND_IO_CHUNK);
     while (done < length) {
@@ -161,6 +170,11 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
         done += chunk;
     }
     g_free(buffer);
+    if (done == length && bad_marker != 0xff &&
+        blk_pwrite(bank->blk, offset + bank->page_size, 1,
+                   &bad_marker, 0) < 0) {
+        return UINT32_MAX;
+    }
     return done;
 }
 
