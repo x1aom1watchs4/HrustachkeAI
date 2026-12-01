@@ -6,6 +6,7 @@
  */
 #include "qemu/osdep.h"
 #include "hw/arm/boot.h"
+#include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
 #include "hw/qdev-properties-system.h"
 #include "exec/address-spaces.h"
