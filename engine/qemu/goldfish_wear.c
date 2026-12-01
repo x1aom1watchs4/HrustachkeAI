@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Minimal legacy Android ARM Goldfish machine bring-up.
+ * The dynamic Goldfish platform bus, framebuffer, events and pipe devices
+ * are intentionally not advertised until their QEMU adapters are present.
+ */
+#include "qemu/osdep.h"
+#include "hw/arm/boot.h"
+#include "hw/char/goldfish_tty.h"
+#include "hw/irq.h"
+#include "hw/sysbus.h"
+#include "sysemu/char.h"
+#include "target/arm/cpu.h"
+#include "hw/intc/goldfish_legacy_pic.h"
+#include "hw/timer/goldfish_legacy_timer.h"
+
+typedef struct GoldfishWearMachineState {
+    MachineState parent;
+    struct arm_boot_info bootinfo;
+} GoldfishWearMachineState;
+
+static void goldfish_wear_init(MachineState *machine)
+{
+    GoldfishWearMachineState *s = (GoldfishWearMachineState *)machine;
+    MemoryRegion *sysmem = get_system_memory();
+    Object *cpuobj;
+    ARMCPU *cpu;
+    DeviceState *pic;
+    DeviceState *timer;
+    DeviceState *tty;
+
+    if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
+        error_report("goldfish-wear supports exactly one ARM CPU");
+        exit(1);
+    }
+    if (machine->ram_size == 0 || machine->ram_size > 0x08000000) {
+        error_report("goldfish-wear RAM must be between 1 byte and 128 MiB");
+        exit(1);
+    }
+
+    cpuobj = object_new(machine->cpu_type);
+    qdev_realize(DEVICE(cpuobj), NULL, &error_fatal);
+    cpu = ARM_CPU(cpuobj);
+    memory_region_add_subregion(sysmem, 0, machine->ram);
+
+    pic = qdev_new(TYPE_GOLDFISH_LEGACY_PIC);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(pic), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(pic), 0, 0xff000000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(pic), 0,
+                       qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_IRQ));
+
+    tty = qdev_new(TYPE_GOLDFISH_TTY);
+    qdev_prop_set_chr(tty, "chardev", serial_hd(0));
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(tty), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(tty), 0, 0xff002000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(tty), 0,
+                       qdev_get_gpio_in(pic, 4));
+
+    timer = qdev_new(TYPE_GOLDFISH_LEGACY_TIMER);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(timer), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(timer), 0, 0xff003000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(timer), 0,
+                       qdev_get_gpio_in(pic, 3));
+
+    s->bootinfo.ram_size = machine->ram_size;
+    s->bootinfo.board_id = 1441;
+    arm_load_kernel(cpu, machine, &s->bootinfo);
+}
+
+static void goldfish_wear_machine_class_init(ObjectClass *oc, const void *data)
+{
+    MachineClass *mc = MACHINE_CLASS(oc);
+    mc->desc = "Legacy Android ARM Goldfish board (WearCore bring-up)";
+    mc->init = goldfish_wear_init;
+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
+    mc->default_ram_id = "goldfish-wear.ram";
+}
+
+static const TypeInfo goldfish_wear_machine_type = {
+    .name = MACHINE_TYPE_NAME("goldfish-wear"),
+    .parent = TYPE_MACHINE,
+    .instance_size = sizeof(GoldfishWearMachineState),
+    .class_init = goldfish_wear_machine_class_init,
+};
+
+static void goldfish_wear_machine_register_types(void)
+{
+    type_register_static(&goldfish_wear_machine_type);
+}
+type_init(goldfish_wear_machine_register_types)
