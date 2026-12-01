@@ -1,11 +1,11 @@
 import Foundation
 import Combine
 
-/// Receives timestamped guest UART/serial output for the boot console.
-/// The QEMU serial chardev must be connected to appendGuestSerial(_:) by the
-/// embedded emulator runtime; the current prototype does not yet embed QEMU.
+/// Buffers timestamped guest UART output during startup.
+/// The emulator must feed appendGuestSerial(_:) from its serial chardev.
 final class WearBootLogStore: ObservableObject {
     @Published private(set) var lines: [String] = []
+    @Published private(set) var systemReady = false
 
     private let formatter: ISO8601DateFormatter = {
         let value = ISO8601DateFormatter()
@@ -19,8 +19,8 @@ final class WearBootLogStore: ObservableObject {
         appendLine("\(level) \(message)")
     }
 
-    /// Feed raw bytes from the guest's serial console. UTF-8 text and line
-    /// boundaries are retained; incomplete trailing lines are buffered.
+    /// Feed raw bytes from the guest serial console. A ready marker is only
+    /// accepted from guest output; app startup or UI state cannot fake it.
     func appendGuestSerial(_ data: Data) {
         guard let text = String(data: data, encoding: .utf8), !text.isEmpty else {
             return
@@ -29,8 +29,20 @@ final class WearBootLogStore: ObservableObject {
         let pieces = pendingSerialText.components(separatedBy: "\n")
         pendingSerialText = pieces.last ?? ""
         for piece in pieces.dropLast() {
-            appendLine("[GUEST] " + piece.trimmingCharacters(in: .newlines))
+            let line = piece.trimmingCharacters(in: .newlines)
+            appendLine("[GUEST] " + line)
+            if Self.isSystemReadyMarker(line) {
+                markSystemReady()
+            }
         }
+    }
+
+    /// Explicit completion signal for a future guest property-service bridge.
+    func markSystemReady() {
+        guard !systemReady else { return }
+        systemReady = true
+        appendLine("[HOST] Android reported system ready")
+        flushGuestSerial()
     }
 
     func flushGuestSerial() {
@@ -50,5 +62,12 @@ final class WearBootLogStore: ObservableObject {
         if lines.count > 5000 {
             lines.removeFirst(lines.count - 5000)
         }
+    }
+
+    private static func isSystemReadyMarker(_ line: String) -> Bool {
+        let marker = line.lowercased()
+        return marker.contains("sys.boot_completed=1")
+            || marker.contains("android_boot_completed")
+            || marker.contains("android system ready")
     }
 }
