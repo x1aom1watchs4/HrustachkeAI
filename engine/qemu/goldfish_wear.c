@@ -56,6 +56,7 @@ static uint64_t goldfish_wear_battery_read(void *opaque, hwaddr offset,
     GoldfishWearMachineState *s = opaque;
     uint32_t status;
 
+    (void)size;
     switch (offset) {
     case BATTERY_INT_STATUS:
         status = s->battery_int_status & s->battery_int_enable;
@@ -82,6 +83,7 @@ static void goldfish_wear_battery_write(void *opaque, hwaddr offset,
 {
     GoldfishWearMachineState *s = opaque;
 
+    (void)size;
     if (offset == BATTERY_INT_ENABLE) {
         s->battery_int_enable = value;
         qemu_set_irq(s->battery_irq,
