@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Legacy Android ARM Goldfish machine bring-up.
- * The platform bus advertises the bus, serial console, timer and RGB565
- * framebuffer and legacy evdev input. Storage and pipe devices remain future work.
+ * The platform bus advertises the bus, serial console, timer, RGB565
+ * framebuffer, legacy evdev input, optional experimental NAND and optional
+ * SD/MMC, qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
  */
 #include "qemu/osdep.h"
+#include "qemu/units.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "hw/arm/boot.h"
@@ -23,6 +25,8 @@
 #include "hw/timer/goldfish_legacy_timer.h"
 #include "hw/timer/goldfish_legacy_rtc.h"
 #include "hw/misc/goldfish_legacy_nand.h"
+#include "hw/misc/goldfish_legacy_mmc.h"
+#include "hw/misc/goldfish_legacy_pipe.h"
 #include "sysemu/block-backend.h"
 
 typedef struct GoldfishWearMachineState {
@@ -44,16 +48,19 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *fb;
     DeviceState *events;
     DeviceState *nand;
+    DeviceState *mmc;
+    DeviceState *pipe;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
+    BlockBackend *sdcard;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
         exit(1);
     }
-    if (machine->ram_size == 0 || machine->ram_size > 0x08000000) {
-        error_report("goldfish-wear RAM must be between 1 byte and 128 MiB");
+    if (machine->ram_size == 0 || machine->ram_size > 0x20000000) {
+        error_report("goldfish-wear RAM must be between 1 byte and 512 MiB");
         exit(1);
     }
 
@@ -121,16 +128,53 @@ static void goldfish_wear_init(MachineState *machine)
     nand_system = blk_by_name("wear-system");
     nand_userdata = blk_by_name("wear-data");
     nand_cache = blk_by_name("wear-cache");
+    if ((nand_userdata || nand_cache) && !nand_system) {
+        error_report("goldfish-wear NAND banks must be supplied in system, userdata, cache order");
+        exit(1);
+    }
+    if (nand_cache && !nand_userdata) {
+        error_report("goldfish-wear cache NAND requires the userdata bank");
+        exit(1);
+    }
     if (nand_system || nand_userdata || nand_cache) {
         nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
-        qdev_prop_set_drive(nand, "system", nand_system);
-        qdev_prop_set_drive(nand, "userdata", nand_userdata);
-        qdev_prop_set_drive(nand, "cache", nand_cache);
+        if (nand_system) {
+            qdev_prop_set_drive(nand, "system", nand_system);
+        }
+        if (nand_userdata) {
+            qdev_prop_set_drive(nand, "userdata", nand_userdata);
+        }
+        if (nand_cache) {
+            qdev_prop_set_drive(nand, "cache", nand_cache);
+        }
         sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
-        goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
-                                       0xff013000, 0x1000, 0, 0);
+        sysbus_connect_irq(SYS_BUS_DEVICE(nand), 0,
+                           qdev_get_gpio_in(pic, 13));
+        goldfish_legacy_bus_add_device(bus, "goldfish_nand", UINT32_MAX,
+                                       0xff013000, 0x1000, 13, 1);
     }
+
+    /* Optional removable SD card, distinct from the NAND system partitions. */
+    sdcard = blk_by_name("wear-sdcard");
+    if (sdcard) {
+        mmc = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+        qdev_prop_set_drive(mmc, "drive", sdcard);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(mmc), 0, 0xff014000);
+        sysbus_connect_irq(SYS_BUS_DEVICE(mmc), 0,
+                           qdev_get_gpio_in(pic, 14));
+        goldfish_legacy_bus_add_device(bus, "goldfish_mmc", UINT32_MAX,
+                                       0xff014000, 0x1000, 14, 1);
+    }
+
+    pipe = qdev_new(TYPE_GOLDFISH_LEGACY_PIPE);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(pipe), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(pipe), 0, 0xff015000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(pipe), 0,
+                       qdev_get_gpio_in(pic, 15));
+    goldfish_legacy_bus_add_device(bus, "qemu_pipe", UINT32_MAX,
+                                   0xff015000, 0x2000, 15, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
@@ -161,6 +205,9 @@ static void goldfish_wear_machine_class_init(ObjectClass *oc, void *data)
     mc->desc = "Legacy Android ARM Goldfish board (WearCore bring-up)";
     mc->init = goldfish_wear_init;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
+    /* Wear API 20 device RAM is not yet confirmed; 512 MiB is a provisional
+     * ceiling/default suitable for bringing up the historical ARM guest. */
+    mc->default_ram_size = 512 * MiB;
     mc->default_ram_id = "goldfish-wear.ram";
 }
 

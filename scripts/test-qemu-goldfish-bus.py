@@ -124,6 +124,7 @@ def main() -> int:
                 ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
                 ("goldfish_events", 0, 0xFF011000, 0x1000, 11, 1),
                 ("goldfish_rtc", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
+                ("qemu_pipe", 0xFFFFFFFF, 0xFF015000, 0x2000, 15, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -216,6 +217,25 @@ def main() -> int:
                 )
             if read(fb + 0x08) != 0:
                 raise AssertionError("framebuffer INT_STATUS read did not clear pending flags")
+
+            # Exercise the legacy timer alarm through the actual PIC wiring.
+            pic = 0xFF000000
+            timer = 0xFF003000
+            write(pic + 0x10, 3)  # Enable timer IRQ.
+            timer_low = read(timer + 0x00)
+            timer_high = read(timer + 0x04)
+            timer_now = (timer_high << 32) | timer_low
+            alarm_ns = timer_now + 10_000_000
+            write(timer + 0x0C, alarm_ns >> 32)  # Alarm high must be written first.
+            write(timer + 0x08, alarm_ns & 0xFFFFFFFF)
+            command("clock_step 20000000")
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != 3:
+                raise AssertionError("Goldfish timer alarm did not assert PIC IRQ 3")
+            write(timer + 0x10, 0)  # CLEAR_INTERRUPT
+            if read(pic + 0x00) != 0:
+                raise AssertionError("Goldfish timer CLEAR_INTERRUPT did not deassert PIC IRQ")
+            write(timer + 0x14, 0)  # CLEAR_ALARM
+
             if read(bus) != 0:
                 raise AssertionError("expected OP_DONE after the final platform device")
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
@@ -258,6 +278,9 @@ def main() -> int:
             if abs_x_max != 0x7fff or abs_y_max != 0x7fff:
                 raise AssertionError("Goldfish touchscreen ABS ranges are incorrect")
 
+            # Enable and verify the input IRQ through the legacy PIC.
+            write(pic + 0x10, 11)
+
             # Inject host input through QMP. The legacy device must receive
             # Linux input triplets and assert/deassert its IRQ.
             qmp_execute("input-send-event", {"events": [
@@ -274,6 +297,15 @@ def main() -> int:
                 (2, 8, 1),          # EV_REL / REL_WHEEL
                 (0, 0, 0),          # EV_SYN / SYN_REPORT
             ]
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != 11:
+                raise AssertionError("Goldfish input queue did not assert PIC IRQ 11")
+            write(pic + 0x0C, 11)  # Disable IRQ without clearing its asserted level.
+            if read(pic + 0x00) != 0:
+                raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 11")
+            write(pic + 0x10, 11)
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != 11:
+                raise AssertionError("Goldfish PIC ENABLE did not restore pending IRQ 11")
+
             delivered = []
             for _ in expected_events:
                 delivered.append((read(events), read(events), read(events)))
@@ -289,8 +321,10 @@ def main() -> int:
                     )
             if read(events) != 0 or read(events) != 0 or read(events) != 0:
                 raise AssertionError("Goldfish input queue should be empty after five events")
+            if read(pic + 0x00) != 0:
+                raise AssertionError("Goldfish input IRQ did not deassert when its FIFO became empty")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events and RTC; RTC reports whole-second host time; framebuffer MMIO/refresh works; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order; guest-memory name copies and end-of-list reads are safe.")
+            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events, RTC and qemu_pipe; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The 256 MiB smoke boot guards against regressing the Wear board RAM ceiling.
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$ROOT/build/qemu-host"
 SRC="$WORK/src"
@@ -45,7 +47,7 @@ grep -q "goldfish-wear" <<<"$MACHINES"
 "$QEMU" -cpu help >/dev/null
 
 set +e
-timeout 5 "$QEMU" -machine goldfish-wear -m 64M -display none \
+timeout 5 "$QEMU" -machine goldfish-wear -m 256M -display none \
   -serial null -monitor none -S -no-reboot >"$OUT/goldfish-machine-smoke.log" 2>&1
 smoke_status=$?
 set -e
@@ -57,6 +59,8 @@ fi
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU"
 
-echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus and NAND qtest coverage."
-echo "LIMITATION: framebuffer and input/events adapters pass host smoke tests, but pixel output is not validated against a booted guest. MMC/storage, pipes, exact guest compatibility and Wear OS boot remain unverified."
+echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus, NAND, MMC and pipe qtest coverage."
+echo "LIMITATION: MMC and the basic Goldfish pipe controller have host qtest coverage; qemud/sensor/graphics host services, exact API20 kernel integration, guest compatibility and Wear OS boot remain unverified."

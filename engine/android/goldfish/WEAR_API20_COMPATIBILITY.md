@@ -65,3 +65,44 @@ python3 scripts/inspect-wear-guest.py /path/to/sysimg_wear_arm-20_r04.zip --requ
 ```
 
 Record the archive SHA-256, package metadata, kernel/ramdisk/system image paths and hashes, then inspect the kernel config and boot parameters before changing the board implementation. The inspector intentionally performs no download, extraction, mounting, or execution.
+
+
+## Board memory note (2026-12-01)
+
+The current QEMU `goldfish-wear` machine allows up to 512 MiB of guest RAM and defaults to 512 MiB for bring-up. The host CI smoke test now initializes the board with 256 MiB, which verifies that the former 128 MiB implementation ceiling is gone. This is a provisional board limit/default, not a confirmed API 20 Wear AVD memory specification; revise it after inspecting the actual package/device profile.
+
+## Inspected guest package (user-provided, 2026-12-01)
+
+A local copy of `sysimg_wear_arm-20_r04.zip` was inspected without extracting or executing the guest images. ZIP member reads completed successfully and the archive SHA-256 is:
+
+- Archive SHA-256: `a2508341b88478a2885dae0e1af123a44b5be1c9a70e7d41a3fa6f18f305e994`
+- `armeabi-v7a/system.img`: 576,716,800 bytes; SHA-256 `c4605f69dbfe366c9fed5cecdf34ac3879abb97afc26109273ff522d20965efe`; ext4 superblock magic at offset 1080 is `53ef`.
+- `armeabi-v7a/ramdisk.img`: 383,083 bytes; SHA-256 `8609e3e8f788c961a9a692d8f016ff6950c9a3eee4601834ccf62e6b1dfe3344`; gzip-compressed newc cpio archive.
+- `armeabi-v7a/kernel-qemu`: 2,372,056 bytes; SHA-256 `a49a19dc5adf61d158e1e3481ee7844175ff6e4d96288358ef98f289dcf9c289`; ARM zImage magic `18286f01` at offset `0x24`.
+- `armeabi-v7a/userdata.img`: 209,715,200 bytes; SHA-256 `7e2dfce4ebfdf0ccb75904c99bbc6325e1705d6105b14275ee349622f43acb73`; ext4 superblock magic at offset 1080 is `53ef`.
+
+The package metadata identifies Android SDK Platform 4.4W.2, revision 4, API 20, ABI `armeabi-v7a`, tag `android-wear`. Its build properties identify build `KDX23C`, Android release `4.4W.2`, SDK `20`, and `ro.build.characteristics=nosdcard,watch`. The device definitions contain Android Wear Square (280 x 280) and Android Wear Round (320 x 320), both with 512 MiB RAM.
+
+The ramdisk's `fstab.goldfish` explicitly expects:
+- `/dev/block/mtdblock0` -> `/system` (ext4, read-only)
+- `/dev/block/mtdblock1` -> `/data` (ext4)
+- `/dev/block/mtdblock2` -> `/cache` (ext4)
+- `/devices/platform/goldfish_mmc.0` -> auto-mounted VFAT removable storage
+
+This is concrete evidence that the guest expects three MTD-backed ext4 volumes plus a Goldfish MMC device. It does not by itself prove the current QEMU NAND model matches the kernel driver's exact geometry/protocol, nor that the guest will boot.
+
+The kernel is a standalone ARM zImage, but no embedded IKCONFIG marker was found by a simple signature check. Its exact source revision, config, boot arguments, and enabled Goldfish drivers therefore remain unverified. Next compatibility work must prioritize matching the NAND driver's geometry/partition presentation and implementing the Goldfish MMC device; then test the kernel/ramdisk boot protocol under QEMU. Do not claim a successful boot until the actual guest reaches Android userspace.
+
+## Legacy Goldfish qemu_pipe transport (experimental)
+
+The Android 4.4-era QEMU source `hw/goldfish_pipe.c` and its matching `hw/goldfish_pipe.h` define a 0x2000-byte MMIO device with registers at offsets 0x00-0x20, commands OPEN/CLOSE/POLL/WRITE_BUFFER/WAKE_ON_WRITE/READ_BUFFER/WAKE_ON_READ, per-channel identifiers, and an IRQ-driven wake queue. The implementation in this repository follows those 32-bit register offsets and command values and advertises the device as `qemu_pipe` on the legacy Goldfish bus.
+
+The device is mapped provisionally at `0xff015000`, IRQ 15. It resolves guest virtual buffer addresses through QEMU's CPU debug-memory access helper and supports the batch access-parameters register. The initial host services include `pipe:zero`, `pipe:pingpong`, and `pipe:echo` for transport testing.
+
+The experimental `qemud:sensors` service implements the API-era four-hex-digit message framing. `list-sensors` advertises only one deterministic accelerometer, `wake` is echoed, `set-delay` controls a QEMU virtual-clock timer, and enabling acceleration emits an immediate sample followed by periodic acceleration/sync frames until disabled or the pipe closes. The stream is deterministic and is not connected to physical iPhone motion sensors. It does not model device orientation or provide magnetic-field, temperature, or proximity sensors. The experimental `qemud:boot-properties` service answers `list` with framed `qemu.sf.lcd_density=240` and `qemu.hw.mainkeys=0` properties followed by a framed NUL terminator. These two values are provisional Wear-profile defaults, not confirmed by an Android guest boot. GSM/GPS, camera, graphics, and control services remain unsupported and are rejected.
+
+The qemud service framing and sensor commands are based on AOSP's [ANDROID-QEMUD.TXT](https://android.googlesource.com/platform/external/qemu/+/master/docs/ANDROID-QEMUD.TXT), [ANDROID-QEMUD-SERVICES.TXT](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/ANDROID-QEMUD-SERVICES.TXT), and historical [hw-sensors.c](https://android.googlesource.com/platform/external/qemu/+/master/android/hw-sensors.c). The guest pipe connector convention is documented in [ANDROID-QEMU-PIPE.TXT](https://android.googlesource.com/platform/external/qemu/+/master/docs/ANDROID-QEMU-PIPE.TXT).
+
+This does **not** implement the complete Android Emulator host service registry. The exact API 20 kernel's register expectations, bus allocation, interrupt behavior, and actual service usage still need confirmation from the supplied guest kernel and a real boot attempt. Device-level qtest coverage is not evidence that Android userspace boots.
+
+Host qtest coverage exercises bus enumeration, channel open/close, connector negotiation, pingpong data round-trip, poll, EAGAIN/read wake signaling, zero service, unknown-service rejection, periodic qemud sensors and the framed boot-properties list/terminator.

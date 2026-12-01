@@ -3,6 +3,7 @@
 #define HW_MISC_GOLDFISH_LEGACY_NAND_H
 
 #include "hw/sysbus.h"
+#include "hw/irq.h"
 #include "sysemu/block-backend.h"
 
 #define TYPE_GOLDFISH_LEGACY_NAND "goldfish_legacy_nand"
@@ -23,6 +24,7 @@ typedef struct GoldfishNANDBank {
 struct GoldfishLegacyNANDState {
     SysBusDevice parent_obj;
     MemoryRegion iomem;
+    qemu_irq irq;
     BlockBackend *system;
     BlockBackend *userdata;
     BlockBackend *cache;
