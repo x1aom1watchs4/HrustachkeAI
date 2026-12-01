@@ -51,9 +51,9 @@ enum {
 enum {
     DEV_FLAG_READ_ONLY = 1,
     NAND_VERSION_CURRENT = 1,
-    NAND_PAGE_SIZE_DEFAULT = 2048,
-    NAND_OOB_SIZE_DEFAULT = 64,
-    NAND_ERASE_SIZE_DEFAULT = 128 * 1024,
+    NAND_PAGE_SIZE_DEFAULT = 512,
+    NAND_OOB_SIZE_DEFAULT = 0,
+    NAND_ERASE_SIZE_DEFAULT = 32 * 1024,
     NAND_IO_CHUNK = 64 * 1024,
     NAND_BLOCK_IO_SIZE = 512,
 };
@@ -280,9 +280,10 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
          * NAND bad-block markers are stored in the first page's OOB. Keep
          * each marked block marked, even when a multi-block erase is issued.
          */
-        if (!goldfish_nand_read_marker(bank,
-                                      block_offset + bank->page_size,
-                                      &bad_marker)) {
+        if (bank->oob_size &&
+            !goldfish_nand_read_marker(bank,
+                                       block_offset + bank->page_size,
+                                       &bad_marker)) {
             g_free(buffer);
             return UINT32_MAX;
         }
@@ -296,7 +297,7 @@ static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
             }
             erased += chunk;
         }
-        if (bad_marker != 0xff &&
+        if (bank->oob_size && bad_marker != 0xff &&
             !goldfish_nand_write_marker(bank,
                                         block_offset + bank->page_size,
                                         bad_marker)) {
@@ -316,8 +317,12 @@ static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
     uint64_t raw_erase_size;
     uint64_t marker_offset;
 
-    if (!bank || !bank->blk || bank->oob_size == 0) {
+    if (!bank || !bank->blk) {
         return UINT32_MAX;
+    }
+    /* The classic ext4 profile has no OOB or bad-block marker support. */
+    if (bank->oob_size == 0) {
+        return 0;
     }
     raw_erase_size = (uint64_t)(bank->page_size + bank->oob_size) *
                      (bank->erase_size / bank->page_size);
@@ -395,8 +400,13 @@ static uint64_t goldfish_nand_read(void *opaque, hwaddr offset, unsigned size)
     case REG_DEV_PAGE_SIZE: return bank ? bank->page_size : 0;
     case REG_DEV_EXTRA_SIZE: return bank ? bank->oob_size : 0;
     case REG_DEV_ERASE_SIZE:
-        return bank ? (uint64_t)(bank->erase_size / bank->page_size) *
-                      (bank->page_size + bank->oob_size) : 0;
+        /* The classic emulator reports zero for ext4 (OOB size zero) to
+         * disable guest MTD caching; internal erase operations still use
+         * the configured erase block size.
+         */
+        return bank && bank->oob_size
+               ? (uint64_t)(bank->erase_size / bank->page_size) *
+                 (bank->page_size + bank->oob_size) : 0;
     case REG_DEV_SIZE_LOW: return bank ? (uint32_t)bank->raw_size : 0;
     case REG_DEV_SIZE_HIGH: return bank ? (uint32_t)(bank->raw_size >> 32) : 0;
     case REG_RESULT: return s->result;
