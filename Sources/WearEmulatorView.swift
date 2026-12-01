@@ -12,6 +12,7 @@ struct WearEmulatorView: View {
     @State private var bluetoothEnabled = true
     @State private var batterySaver = false
     @State private var wearCore: WearCoreRuntime?
+    @State private var isTouchingWatch = false
     @State private var showBootLogs = true
     @StateObject private var bootLog = WearBootLogStore()
 
@@ -205,6 +206,28 @@ struct WearEmulatorView: View {
             }
             .frame(width: size - 34, height: size - 34)
             .clipShape(Circle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        let phase = isTouchingWatch
+                            ? WearCoreRuntime.touchMove
+                            : WearCoreRuntime.touchDown
+                        _ = wearCore?.touch(
+                            phase: phase,
+                            x: Int32(value.location.x.rounded()),
+                            y: Int32(value.location.y.rounded())
+                        )
+                        isTouchingWatch = true
+                    }
+                    .onEnded { value in
+                        _ = wearCore?.touch(
+                            phase: WearCoreRuntime.touchUp,
+                            x: Int32(value.location.x.rounded()),
+                            y: Int32(value.location.y.rounded())
+                        )
+                        isTouchingWatch = false
+                    }
+            )
         }
         .frame(width: size, height: size)
     }
