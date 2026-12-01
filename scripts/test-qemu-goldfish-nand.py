@@ -82,6 +82,9 @@ def main() -> int:
                 if op != 8:
                     raise AssertionError(f"unexpected Goldfish bus operation {op}")
                 if read(BUS + 0x10) == NAND:
+                    assert read(BUS + 0x0c) == 0xffffffff, "NAND platform ID must be -1"
+                    assert read(BUS + 0x18) == 13, "NAND IRQ base mismatch"
+                    assert read(BUS + 0x1c) == 1, "NAND IRQ count mismatch"
                     found = True
                     break
             if not found:
@@ -151,16 +154,36 @@ def main() -> int:
             erased = bytes(read(0x2200 + i, 1) for i in range(16))
             assert erased == b"\xff" * 16, f"NAND erase did not fill main data with 0xff: {erased!r}"
 
-            # Write four bytes to a later page, then confirm the backend after exit.
-            payload = b"WEAR"
-            write(0x3000, int.from_bytes(payload, "little"))
-            write(NAND + 0x50, PAGE + OOB)
-            write(NAND + 0x4c, len(payload))
+            # Main-area write crossing a page boundary must leave OOB untouched.
+            cross_page = b"PAGEBOUNDARYTEST"
+            for index in range(0, len(cross_page), 4):
+                write(0x3000 + index,
+                      int.from_bytes(cross_page[index:index + 4], "little"))
+            write(NAND + 0x50, PAGE - 8)
+            write(NAND + 0x4c, len(cross_page))
             write(NAND + 0x48, 0x3000)
+            write(NAND + 0x44, 2)
+            assert read(NAND + 0x40) == len(cross_page)
+
+            # OOB write targets spare bytes only.
+            oob_payload = b"OOB!"
+            write(0x3100, int.from_bytes(oob_payload, "little"))
+            write(NAND + 0x50, PAGE + OOB + PAGE + 4)
+            write(NAND + 0x4c, len(oob_payload))
+            write(NAND + 0x48, 0x3100)
+            write(NAND + 0x44, 2)
+            assert read(NAND + 0x40) == len(oob_payload)
+
+            # A normal page write is also persisted to the named backing file.
+            payload = b"WEAR"
+            write(0x3200, int.from_bytes(payload, "little"))
+            write(NAND + 0x50, 2 * (PAGE + OOB))
+            write(NAND + 0x4c, len(payload))
+            write(NAND + 0x48, 0x3200)
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == len(payload)
 
-            print("PASS: Goldfish NAND discovery, geometry, name, read, bad-block, erase and write commands.")
+            print("PASS: Goldfish NAND discovery, geometry, page/OOB reads and writes, bad-block and multi-block erase.")
         finally:
             client.close()
             process.terminate()
@@ -171,10 +194,22 @@ def main() -> int:
                 process.wait(timeout=5)
 
         with image.open("rb") as backing:
+            backing.seek(PAGE - 8)
+            first_page_tail = backing.read(8)
             backing.seek(PAGE + OOB)
-            actual = backing.read(4)
-        if actual != b"WEAR":
-            raise AssertionError(f"NAND write did not persist to backing file: {actual!r}")
+            second_page_head = backing.read(8)
+            backing.seek(PAGE + OOB + PAGE + 4)
+            oob_written = backing.read(4)
+            backing.seek(2 * (PAGE + OOB))
+            normal_page_write = backing.read(4)
+        if first_page_tail != b"PAGEBOUN":
+            raise AssertionError(f"first page tail mismatch: {first_page_tail!r}")
+        if second_page_head != b"DARYTEST":
+            raise AssertionError(f"second page head mismatch: {second_page_head!r}")
+        if oob_written != b"OOB!":
+            raise AssertionError(f"OOB write did not persist: {oob_written!r}")
+        if normal_page_write != b"WEAR":
+            raise AssertionError(f"NAND write did not persist to backing file: {normal_page_write!r}")
 
     return 0
 
