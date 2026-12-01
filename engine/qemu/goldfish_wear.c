@@ -59,6 +59,16 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_FIQ));
 
     bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
+    /*
+     * Register static devices before realizing the bus. The legacy ARM
+     * kernel discovers these entries through the platform-bus protocol.
+     */
+    goldfish_legacy_bus_add_device(bus, "goldfish_device_bus", UINT32_MAX,
+                                   0xff001000, 0x1000, 1, 1);
+    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
+                                   0xff002000, 0x1000, 4, 1);
+    goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
+                                   0xff003000, 0x1000, 3, 1);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
     sysbus_connect_irq(SYS_BUS_DEVICE(bus), 0,
@@ -76,18 +86,6 @@ static void goldfish_wear_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(timer), 0, 0xff003000);
     sysbus_connect_irq(SYS_BUS_DEVICE(timer), 0,
                        qdev_get_gpio_in(pic, 3));
-
-    /*
-     * The legacy ARM kernel discovers Goldfish platform devices through the
-     * bus. The bus also reports itself; the kernel's hard-coded bus driver
-     * ignores that duplicate entry, as specified by the AOSP protocol.
-     */
-    goldfish_legacy_bus_add_device(bus, "goldfish_device_bus", UINT32_MAX,
-                                   0xff001000, 0x1000, 1, 1);
-    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
-                                   0xff002000, 0x1000, 4, 1);
-    goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
-                                   0xff003000, 0x1000, 3, 1);
 
     s->bootinfo.ram_size = machine->ram_size;
     s->bootinfo.board_id = 1441;
