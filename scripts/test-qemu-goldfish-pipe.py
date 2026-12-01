@@ -167,7 +167,7 @@ def main() -> int:
             sensors_channel = CHANNEL + 3
             write(reg(0x08), sensors_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:sensors\\0"
+            invite = b"pipe:qemud:sensors\0"
             put_bytes(RAM + 0x700, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0x700)
