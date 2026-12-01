@@ -62,7 +62,7 @@ WEAR_KERNEL_CMDLINE='VERIFIED_KERNEL_ARGUMENTS' \
 bash scripts/boot-wear-guest.sh
 ```
 
-The script writes UART output to `build/wear-api20-serial.log` and QEMU guest-error diagnostics to `build/wear-api20-qemu-debug.log`. It does not claim success simply because QEMU starts.
+The script exposes both legacy serial ports: ttyGF0 is captured in `build/wear-api20-serial.log`, and ttyGF1 (the legacy qemud serial channel) is captured in `build/wear-api20-qemud-serial.log`. The second chardev is a write-only file capture, not a host qemud responder; qemud service replies over ttyGF1 are not implemented yet. QEMU guest-error diagnostics go to `build/wear-api20-qemu-debug.log`. It does not claim success simply because QEMU starts.
 
 ## 5. Boot acceptance criteria
 
