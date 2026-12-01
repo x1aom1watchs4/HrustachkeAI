@@ -100,7 +100,7 @@ def main() -> int:
                 return int(fields[1], 0)
 
             def write(address: int, value: int, size: int = 4) -> None:
-                command(f"write 0x{address:x} 0x{value:x} {size}")
+                command(f"write 0x{address:x} {size} 0x{value:x}")
 
             bus = 0xFF001000
             write(bus, 0)  # BUS_OP: start enumeration
