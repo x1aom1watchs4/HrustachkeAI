@@ -6,6 +6,7 @@ WORK="$ROOT/build/qemu-host"
 SRC="$WORK/src"
 OUT="$WORK/build"
 QEMU_TAG="${QEMU_TAG:-v9.2.0}"
+QEMU="$OUT/arm-softmmu/qemu-system-arm"
 
 if ! command -v git >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
   echo "Missing build tools. Install git, ninja-build, make, gcc, pkg-config, Python 3, libglib2.0-dev and libpixman-1-dev." >&2
@@ -34,8 +35,16 @@ cd "$OUT"
   --disable-spice
 
 ninja qemu-system-arm
-"$OUT/arm-softmmu/qemu-system-arm" --version
-"$OUT/arm-softmmu/qemu-system-arm" -machine help >/dev/null
+"$QEMU" --version
+"$QEMU" -machine help >/dev/null
 
-echo "PASS: upstream QEMU ARM system emulator built and starts."
-echo "NOTE: this is a host-side engine smoke test, not an Android Wear boot test."
+DEVICE_LIST="$("$QEMU" -device help)"
+for device in goldfish_pic goldfish_tty goldfish_rtc; do
+  if ! grep -Fq "$device" <<<"$DEVICE_LIST"; then
+    echo "Missing expected upstream Goldfish device: $device" >&2
+    exit 1
+  fi
+done
+
+echo "PASS: upstream QEMU ARM emulator builds and registers Goldfish PIC, TTY and RTC devices."
+echo "NOTE: no Goldfish ARM board, framebuffer device or Android Wear guest boot is proven by this smoke test."
