@@ -101,33 +101,55 @@ def main() -> int:
             name = bytes(read(0x1000 + i, 1) for i in range(len("system")))
             assert name == b"system", f"bank name mismatch: {name!r}"
 
-            # Read a known prefix from the backing image into guest RAM.
-            write(NAND + 0x50, 0)
-            write(NAND + 0x54, 0)
-            write(NAND + 0x4c, 16)
+            # Main-area reads spanning a page must skip the intervening OOB.
+            write(NAND + 0x50, PAGE - 8)
+            write(NAND + 0x4c, 24)
             write(NAND + 0x48, 0x2000)
             write(NAND + 0x44, 1)
-            assert read(NAND + 0x40) == 16
-            observed = bytes(read(0x2000 + i, 1) for i in range(16))
-            expected = bytes((i % 251 for i in range(16)))
-            assert observed == expected, f"NAND read mismatch: {observed!r}"
+            assert read(NAND + 0x40) == 24
+            observed = bytes(read(0x2000 + i, 1) for i in range(24))
+            expected = bytes((i % 251 for i in range(PAGE - 8, PAGE))) + bytes(
+                (i % 251 for i in range(PAGE + OOB, PAGE + OOB + 16))
+            )
+            assert observed == expected, f"page-crossing NAND read included OOB: {observed!r}"
 
-            # Mark the first erase block bad and query its marker.
-            write(NAND + 0x50, 0)
-            write(NAND + 0x4c, 0)
-            write(NAND + 0x44, 5)
-            assert read(NAND + 0x40) == 1
-            write(NAND + 0x44, 4)
-            assert read(NAND + 0x40) == 1
+            # OOB reads address the spare area directly and do not page-skip.
+            write(NAND + 0x50, PAGE)
+            write(NAND + 0x4c, 8)
+            write(NAND + 0x48, 0x2100)
+            write(NAND + 0x44, 1)
+            assert read(NAND + 0x40) == 8
+            oob = bytes(read(0x2100 + i, 1) for i in range(8))
+            assert oob == bytes((i % 251 for i in range(PAGE, PAGE + 8)))
 
-            # Erase is NAND-style 0xff, not zero-fill.
+            # Mark both erase blocks bad, then verify multi-block erase retains
+            # each block's first-page OOB marker.
+            for block_offset in (0, ERASE_RAW):
+                write(NAND + 0x50, block_offset)
+                write(NAND + 0x4c, 0)
+                write(NAND + 0x44, 5)
+                assert read(NAND + 0x40) == 1
+                write(NAND + 0x44, 4)
+                assert read(NAND + 0x40) == 1
+
+            # Erase both blocks using NAND 0xff semantics.
             write(NAND + 0x50, 0)
-            write(NAND + 0x4c, ERASE_RAW)
+            write(NAND + 0x4c, IMAGE_SIZE)
             write(NAND + 0x44, 3)
-            assert read(NAND + 0x40) == ERASE_RAW
-            write(NAND + 0x4c, 0)
-            write(NAND + 0x44, 4)
-            assert read(NAND + 0x40) == 1, "erase incorrectly cleared the bad-block marker"
+            assert read(NAND + 0x40) == IMAGE_SIZE
+            for block_offset in (0, ERASE_RAW):
+                write(NAND + 0x50, block_offset)
+                write(NAND + 0x4c, 0)
+                write(NAND + 0x44, 4)
+                assert read(NAND + 0x40) == 1, "erase cleared a bad-block marker"
+
+            write(NAND + 0x50, 0)
+            write(NAND + 0x4c, 16)
+            write(NAND + 0x48, 0x2200)
+            write(NAND + 0x44, 1)
+            assert read(NAND + 0x40) == 16
+            erased = bytes(read(0x2200 + i, 1) for i in range(16))
+            assert erased == b"\\xff" * 16, f"NAND erase did not fill main data with 0xff: {erased!r}"
 
             # Write four bytes to a later page, then confirm the backend after exit.
             payload = b"WEAR"
