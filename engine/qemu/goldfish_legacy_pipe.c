@@ -74,18 +74,6 @@ struct GoldfishPipeChannel {
     GByteArray *buffer;
 };
 
-static GoldfishPipeChannel *pipe_find(GoldfishLegacyPipeState *s,
-                                      uint32_t channel)
-{
-    GoldfishPipeChannel *p;
-    for (p = s->pipes; p; p = p->next) {
-        if (p->channel == channel) {
-            return p;
-        }
-    }
-    return NULL;
-}
-
 static void pipe_update_irq(GoldfishLegacyPipeState *s)
 {
     qemu_set_irq(s->irq, s->signaled_head != NULL);
