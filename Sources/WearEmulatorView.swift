@@ -1,0 +1,341 @@
+import SwiftUI
+
+struct WearEmulatorView: View {
+    @State private var isPoweredOn = true
+    @State private var page = "face"
+    @State private var selectedApp = "Settings"
+    @State private var selectedIndex = 0
+    @State private var volume = 65
+    @State private var brightness = 80
+    @State private var wifiEnabled = true
+    @State private var bluetoothEnabled = true
+    @State private var batterySaver = false
+
+    private let apps: [(name: String, icon: String, color: Color)] = [
+        ("Assistant", "mic.fill", .cyan),
+        ("Calendar", "calendar", .orange),
+        ("Maps", "map.fill", .green),
+        ("Music", "music.note", .pink),
+        ("Settings", "gearshape.fill", .gray),
+        ("Timer", "timer", .yellow)
+    ]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let watchSize = min(geometry.size.width * 0.76, geometry.size.height * 0.53)
+            VStack(spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("WEAR OS EMULATOR")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .tracking(1.4)
+                        Text("Virtual watch • iPhone edition")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Circle()
+                        .fill(isPoweredOn ? Color.green : Color.gray)
+                        .frame(width: 8, height: 8)
+                    Text(isPoweredOn ? "ON" : "OFF")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 20)
+                Spacer(minLength: 4)
+                HStack(spacing: 12) {
+                    watchBody(size: watchSize)
+                    sideControls
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle")
+                    Text("Interactive Wear OS-style environment • system image not loaded")
+                }
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0.08, green: 0.09, blue: 0.15), Color.black],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func watchBody(size: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color(white: 0.34), Color(white: 0.08), Color(white: 0.22)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 2))
+                .shadow(color: .black.opacity(0.7), radius: 18, x: 8, y: 12)
+
+            Circle()
+                .fill(Color.black)
+                .padding(9)
+
+            Group {
+                if !isPoweredOn {
+                    VStack(spacing: 8) {
+                        Image(systemName: "power")
+                            .font(.system(size: 28, weight: .light))
+                        Text("Powered off")
+                            .font(.caption)
+                    }
+                    .foregroundColor(.gray)
+                } else {
+                    screenContent
+                }
+            }
+            .frame(width: size - 34, height: size - 34)
+            .clipShape(Circle())
+        }
+        .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
+    private var screenContent: some View {
+        switch page {
+        case "apps":
+            appDrawer
+        case "quick":
+            quickSettings
+        case "settings":
+            settingsScreen
+        case "app":
+            appDetail
+        default:
+            watchFace
+        }
+    }
+
+    private var watchFace: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(spacing: 5) {
+                HStack(spacing: 4) {
+                    Image(systemName: " wifi")
+                    Image(systemName: "battery.75")
+                }
+                .font(.system(size: 9))
+                .foregroundColor(.green)
+                Text(context.date, style: .time)
+                    .font(.system(size: 42, weight: .light, design: .rounded))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                Text(context.date.formatted(date: .abbreviated, time: .omitted).uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1)
+                    .foregroundColor(.gray)
+                HStack(spacing: 12) {
+                    Image(systemName: "heart.fill").foregroundColor(.pink)
+                    Image(systemName: "figure.walk").foregroundColor(.cyan)
+                    Image(systemName: "cloud.sun.fill").foregroundColor(.yellow)
+                }
+                .font(.system(size: 15))
+                .padding(.top, 8)
+                Text("Tap crown for apps")
+                    .font(.system(size: 8))
+                    .foregroundColor(.gray)
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var appDrawer: some View {
+        VStack(spacing: 5) {
+            HStack {
+                Text("APPS").font(.system(size: 9, weight: .bold)).tracking(1)
+                Spacer()
+                Button { page = "face" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+                }
+            }
+            .foregroundColor(.white)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(Array(apps.enumerated()), id: \.offset) { index, app in
+                    Button {
+                        selectedIndex = index
+                        selectedApp = app.name
+                        page = "app"
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: app.icon)
+                                .font(.system(size: 18))
+                                .foregroundColor(app.color)
+                            Text(app.name)
+                                .font(.system(size: 8, weight: .medium))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(selectedIndex == index ? Color.white.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            Text("Rotate crown to browse")
+                .font(.system(size: 7))
+                .foregroundColor(.gray)
+        }
+        .padding(12)
+    }
+
+    private var quickSettings: some View {
+        VStack(spacing: 9) {
+            Text("QUICK SETTINGS").font(.system(size: 9, weight: .bold)).tracking(0.8)
+            Toggle(isOn: $wifiEnabled) {
+                Label("Wi-Fi", systemImage: "wifi").font(.system(size: 10))
+            }
+            .toggleStyle(SwitchToggleStyle(tint: .cyan))
+            Toggle(isOn: $bluetoothEnabled) {
+                Label("Bluetooth", systemImage: "bluetooth").font(.system(size: 10))
+            }
+            .toggleStyle(SwitchToggleStyle(tint: .cyan))
+            Toggle(isOn: $batterySaver) {
+                Label("Battery saver", systemImage: "battery.25").font(.system(size: 10))
+            }
+            .toggleStyle(SwitchToggleStyle(tint: .green))
+            Button("Back to watch") { page = "face" }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.cyan)
+        }
+        .padding(12)
+    }
+
+    private var settingsScreen: some View {
+        VStack(spacing: 8) {
+            Text("SETTINGS").font(.system(size: 10, weight: .bold)).tracking(1)
+            Image(systemName: "gearshape.fill").font(.system(size: 24)).foregroundColor(.gray)
+            Text("Virtual watch settings")
+                .font(.system(size: 9))
+                .multilineTextAlignment(.center)
+            HStack {
+                Text("Brightness")
+                Spacer()
+                Text("\(brightness)%")
+            }.font(.system(size: 8))
+            Slider(value: Binding(
+                get: { Double(brightness) },
+                set: { brightness = Int($0) }
+            ), in: 10...100)
+            Button("Back") { page = "face" }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.cyan)
+        }
+        .padding(12)
+    }
+
+    private var appDetail: some View {
+        let app = apps.first(where: { $0.name == selectedApp }) ?? apps[0]
+        return VStack(spacing: 9) {
+            Image(systemName: app.icon)
+                .font(.system(size: 30))
+                .foregroundColor(app.color)
+            Text(app.name).font(.system(size: 12, weight: .bold))
+            Text(appDescription)
+                .font(.system(size: 8))
+                .foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+            Button("Back to apps") { page = "apps" }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.cyan)
+        }
+        .padding(12)
+    }
+
+    private var appDescription: String {
+        switch selectedApp {
+        case "Assistant": return "Voice assistant preview"
+        case "Calendar": return "Your upcoming events"
+        case "Maps": return "Map app preview"
+        case "Music": return "Music controls preview"
+        case "Timer": return "Timer app preview"
+        default: return "System settings preview"
+        }
+    }
+
+    private var sideControls: some View {
+        VStack(spacing: 13) {
+            Button {
+                isPoweredOn.toggle()
+                if isPoweredOn { page = "face" }
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(isPoweredOn ? .white : .green)
+                    .frame(width: 39, height: 39)
+                    .background(Color(white: 0.2), in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
+            }
+            .accessibilityLabel("Power")
+
+            Button {
+                volume = min(100, volume + 5)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 34, height: 34)
+                    .background(Color(white: 0.17), in: Circle())
+            }
+            .accessibilityLabel("Volume up")
+
+            Button {
+                volume = max(0, volume - 5)
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 34, height: 34)
+                    .background(Color(white: 0.17), in: Circle())
+            }
+            .accessibilityLabel("Volume down")
+
+            Button {
+                guard isPoweredOn else { return }
+                if page == "face" { page = "apps" }
+                else if page == "apps" { page = "quick" }
+                else { page = "face" }
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "circle.grid.3x3.fill")
+                        .font(.system(size: 12))
+                    Text("CROWN")
+                        .font(.system(size: 6, weight: .bold))
+                }
+                .frame(width: 42, height: 48)
+                .background(Color(white: 0.25), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.2), lineWidth: 1))
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8).onEnded { value in
+                    guard isPoweredOn, page == "apps" else { return }
+                    if value.translation.height < 0 {
+                        selectedIndex = min(apps.count - 1, selectedIndex + 1)
+                    } else {
+                        selectedIndex = max(0, selectedIndex - 1)
+                    }
+                }
+            )
+            .accessibilityLabel("Digital crown")
+        }
+        .foregroundColor(.white)
+        .overlay(alignment: .bottom) {
+            Text("\(volume)%")
+                .font(.system(size: 8, weight: .medium))
+                .foregroundColor(.secondary)
+                .offset(y: 15)
+        }
+    }
+}
