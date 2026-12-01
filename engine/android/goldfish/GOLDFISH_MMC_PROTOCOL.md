@@ -26,7 +26,7 @@ The linked driver is a later Goldfish source reference, not yet proven to be the
 | 0x28 | BLOCK_COUNT | stored as value + 1 |
 | 0x2c | STATE | inserted/read-only flags |
 
-The model advertises card inserted state, reflects backend read-only state, services common card-identification/configuration commands, and copies sector data between guest RAM and a raw host image. The machine exposes it only when a `wear-sdcard` backend is supplied, at the current provisional board map 0xff014000 / IRQ 14.
+The model advertises card inserted state, reflects backend read-only state, services common card-identification/configuration commands, and copies sector data between guest RAM and a raw host image. The 2015 classic board uses the fixed MMC MMIO base 0xff005000, platform ID 0, and allocates its IRQ dynamically after RTC/framebuffer and any optional NIC/audio devices. In this project's current no-NIC/no-audio layout, MMC is IRQ 12. It is exposed only when a `wear-sdcard` backend is supplied.
 
 ## Host verification
 
