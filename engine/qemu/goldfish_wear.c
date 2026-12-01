@@ -26,6 +26,7 @@
 #include "hw/timer/goldfish_legacy_rtc.h"
 #include "hw/misc/goldfish_legacy_nand.h"
 #include "hw/misc/goldfish_legacy_mmc.h"
+#include "hw/misc/goldfish_legacy_pipe.h"
 #include "sysemu/block-backend.h"
 
 typedef struct GoldfishWearMachineState {
@@ -48,6 +49,7 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *events;
     DeviceState *nand;
     DeviceState *mmc;
+    DeviceState *pipe;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
@@ -165,6 +167,14 @@ static void goldfish_wear_init(MachineState *machine)
         goldfish_legacy_bus_add_device(bus, "goldfish_mmc", UINT32_MAX,
                                        0xff014000, 0x1000, 14, 1);
     }
+
+    pipe = qdev_new(TYPE_GOLDFISH_LEGACY_PIPE);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(pipe), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(pipe), 0, 0xff015000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(pipe), 0,
+                       qdev_get_gpio_in(pic, 15));
+    goldfish_legacy_bus_add_device(bus, "qemu_pipe", UINT32_MAX,
+                                   0xff015000, 0x2000, 15, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
