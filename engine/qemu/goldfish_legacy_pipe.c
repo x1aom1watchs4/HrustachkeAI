@@ -242,12 +242,13 @@ static void pipe_sensors_emit(GoldfishPipeChannel *p)
                                    "acceleration:0:0:9.81");
     sync_len = g_snprintf(sync, sizeof(sync), "sync:%" PRIu64,
                           p->sensor_time_us);
-    if (!pipe_sensors_reply(p, (const uint8_t *)acceleration,
-                            acceleration_len) ||
-        !pipe_sensors_reply(p, (const uint8_t *)sync, sync_len)) {
-        /* Drop this sample atomically if the guest has not drained the queue. */
+    /* Reserve space for both frames before appending either one. */
+    if (p->buffer->len > PIPE_BUFFER_LIMIT -
+        (size_t)acceleration_len - (size_t)sync_len - 8U) {
         return;
     }
+    pipe_sensors_reply(p, (const uint8_t *)acceleration, acceleration_len);
+    pipe_sensors_reply(p, (const uint8_t *)sync, sync_len);
     if (p->owner) {
         pipe_wake(p->owner, p, PIPE_WAKE_READ);
     }
@@ -279,10 +280,19 @@ static bool pipe_boot_properties_command(GoldfishPipeChannel *p,
         return false;
     }
 
-    /* Wear API 20's supplied AVD profile is hdpi; main keys are not exposed. */
-    return pipe_sensors_reply(p, density, sizeof(density) - 1) &&
-           pipe_sensors_reply(p, mainkeys, sizeof(mainkeys) - 1) &&
-           pipe_sensors_reply(p, terminator, sizeof(terminator) - 1);
+    /* Wear API 20's supplied AVD profile is hdpi; main keys are not exposed.
+     * Reserve the complete response so a full queue never gets a partial list.
+     */
+    if (p->buffer->len > PIPE_BUFFER_LIMIT -
+        (sizeof(density) - 1 + 4) -
+        (sizeof(mainkeys) - 1 + 4) -
+        (sizeof(terminator) - 1 + 4)) {
+        return false;
+    }
+    pipe_sensors_reply(p, density, sizeof(density) - 1);
+    pipe_sensors_reply(p, mainkeys, sizeof(mainkeys) - 1);
+    pipe_sensors_reply(p, terminator, sizeof(terminator) - 1);
+    return true;
 }
 
 static bool pipe_sensors_command(GoldfishPipeChannel *p,
