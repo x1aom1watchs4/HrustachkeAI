@@ -57,13 +57,15 @@ The optional command-parameter path is enabled only when NAND_DEV_FLAGS includes
 
 ## Device geometry and backing-store semantics
 
-The guest reads per-bank flags, name length, page size, extra/OOB size, erase size, and 64-bit total size. It converts the raw physical layout to MTD geometry using page size plus OOB size. The model must preserve OOB bytes, erase behavior, and bad-block queries/updates; treating NAND as a plain flat disk image would not satisfy this interface.
+The guest reads per-bank flags, name length, page size, extra/OOB size, erase size, and 64-bit raw size. It converts the raw physical layout to MTD geometry using page size plus OOB size. The erase-size register is the raw page-plus-OOB byte count for one erase block; the guest divides by raw-page size and multiplies by page data size to obtain MTD erasesize. The size registers likewise describe the raw interleaved page+OOB backing length, not logical MTD data length.
+
+The command address is a raw offset into the interleaved backing store, while transfer size is a logical byte count. For main-area reads/writes that cross page boundaries, the device must skip each page's OOB slice. OOB operations start within the OOB slice and transfer only within that slice. A flat contiguous read/write of transfer_size bytes would incorrectly copy spare bytes into main-area data when a request spans pages. The QEMU model and host test now explicitly exercise this page-crossing behavior.
 
 Read-only banks must set READ_ONLY and reject writes/erase. Bounds, integer overflow, invalid bank IDs, invalid page alignment, and guest-memory access failures must return deterministic errors rather than access host memory outside the configured image.
 
 ## Board registration evidence
 
-The classic `android_arm.c` reference registers a `goldfish_nand` device dynamically only when CONFIG_NAND is enabled, after framebuffer and events initialization. Its static descriptor has ID 0 and a 0x1000 MMIO window; IRQ count is left at zero in that source. The precise dynamic address therefore depends on the device-allocation sequence. Do not hard-code an assumed address or IRQ for the current board without matching the selected guest kernel and board source.
+The AOSP Goldfish hardware document identifies the platform device as `goldfish_nand`, ID -1, with one IRQ. The current WearCore bring-up maps its optional instance at 0xff013000 and advertises IRQ 13/count 1, following the local board's fixed allocation sequence. This is a board-specific provisional map, not proof that the unknown Wear API 20 kernel expects the same dynamic allocation.
 
 ## Implementation checklist
 
@@ -71,7 +73,7 @@ The classic `android_arm.c` reference registers a `goldfish_nand` device dynamic
 - [ ] Verify device enumeration ID, base address, IRQ count, and allocation order against that exact kernel.
 - [ ] Add a QEMU SysBus model with explicit named bank backends; do not silently create or truncate images.
 - [ ] Implement version/count/geometry/name discovery and legacy commands first.
-- [ ] Implement page data plus OOB storage, erase blocks, bad-block metadata, and read-only flags.
+- [x] Implement page data plus OOB storage, erase blocks, bad-block metadata, and read-only flags (pending QEMU CI and guest validation).
 - [ ] Add QTest for every register, command, bank boundary, guest-buffer boundary, read-only behavior, OOB, erase, and bad-block operation.
 - [ ] Only enable optional command-parameter mode after its guest-memory ABI is validated.
 - [ ] Boot a legally usable matching guest and verify MTD partitions appear and system/data/cache images mount.
