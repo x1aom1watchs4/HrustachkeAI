@@ -40,7 +40,7 @@ jobs:
             engine/android/goldfish/goldfish_fb.c \
             engine/android/goldfish/goldfish_interrupt.c \
             engine/android/goldfish/goldfish_bus.c \
-            engine/android/goldfish/goldfish_legacy_board.c \\
+            engine/android/goldfish/goldfish_legacy_board.c \
             engine/android/goldfish/goldfish_timer.c; do
             object="build/ios-arm64/$(basename "${source%.c}").o"
             xcrun --sdk iphoneos clang \
