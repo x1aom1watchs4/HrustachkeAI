@@ -10,6 +10,7 @@
 #include "hw/arm/boot.h"
 #include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
+#include "hw/display/goldfish_legacy_fb.h"
 #include "hw/misc/goldfish_legacy_bus.h"
 #include "hw/qdev-properties-system.h"
 #include "exec/address-spaces.h"
@@ -35,6 +36,7 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *timer;
     DeviceState *tty;
     DeviceState *bus;
+    DeviceState *fb;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -69,6 +71,17 @@ static void goldfish_wear_init(MachineState *machine)
                                    0xff002000, 0x1000, 4, 1);
     goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
                                    0xff003000, 0x1000, 3, 1);
+
+    fb = qdev_new(TYPE_GOLDFISH_LEGACY_FB);
+    object_property_set_link(OBJECT(fb), "framebuffer-memory",
+                             OBJECT(sysmem), &error_fatal);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(fb), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(fb), 0, 0xff010000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(fb), 0,
+                       qdev_get_gpio_in(pic, 10));
+    goldfish_legacy_bus_add_device(bus, "goldfish_fb", 0,
+                                   0xff010000, 0x1000, 10, 1);
+
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
     sysbus_connect_irq(SYS_BUS_DEVICE(bus), 0,
