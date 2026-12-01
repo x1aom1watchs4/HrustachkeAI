@@ -33,6 +33,10 @@ This file separates facts supported by AOSP/Android documentation from assumptio
    https://android.googlesource.com/platform/external/qemu/+/master/docs/GOLDFISH-VIRTUAL-HARDWARE.TXT
    Describes the legacy Goldfish virtual hardware and its corresponding guest drivers.
 
+6. Historical emulator CPU selection:
+   https://android.googlesource.com/platform/external/qemu/+/emu-2.0-release/android/main-common.c
+   The ABI selection logic chooses `cortex-a8` when the selected ARM ABI is `armeabi-v7a`. The WearCore API 20 machine uses that target-specific CPU default. This is separate from the generic legacy Goldfish board model's ARM926 fallback.
+
 ## Not yet verified
 
 The user-provided Wear API 20 package has been inspected at the archive/member level, but it is not a known-good boot package: the kernel source/config, board contract, and boot arguments have not been established together. Therefore these values remain deliberately unset:
