@@ -24,6 +24,7 @@ def main() -> int:
             [
                 qemu,
                 "-machine", "goldfish-wear",
+                "-accel", "qtest",
                 "-m", "64M",
                 "-display", "none",
                 "-serial", "null",
