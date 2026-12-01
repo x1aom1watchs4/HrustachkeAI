@@ -2,6 +2,7 @@
 """Exercise legacy Goldfish bus enumeration through QEMU's qtest interface."""
 from pathlib import Path
 import socket
+import json
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ def main() -> int:
     qemu = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="wearcore-qtest-") as temp_dir:
         socket_path = str(Path(temp_dir) / "qtest.sock")
+        qmp_path = str(Path(temp_dir) / "qmp.sock")
         process = subprocess.Popen(
             [
                 qemu,
@@ -28,12 +30,14 @@ def main() -> int:
                 "-monitor", "none",
                 "-S",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
+                "-qmp", f"unix:{qmp_path},server=on,wait=off",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
         )
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        qmp = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             deadline = time.monotonic() + 15
             while True:
@@ -49,6 +53,35 @@ def main() -> int:
                     time.sleep(0.05)
 
             client.settimeout(5)
+            qmp.settimeout(5)
+            qmp_deadline = time.monotonic() + 15
+            while True:
+                try:
+                    qmp.connect(qmp_path)
+                    break
+                except OSError:
+                    if time.monotonic() >= qmp_deadline:
+                        raise TimeoutError("timed out waiting for QEMU QMP socket")
+                    time.sleep(0.05)
+            qmp_stream = qmp.makefile("rwb", buffering=0)
+            qmp_greeting = json.loads(qmp_stream.readline())
+            if "QMP" not in qmp_greeting:
+                raise RuntimeError(f"unexpected QMP greeting: {qmp_greeting!r}")
+
+            def qmp_execute(name: str, arguments=None):
+                request = {"execute": name}
+                if arguments is not None:
+                    request["arguments"] = arguments
+                qmp_stream.write((json.dumps(request) + "\\r\\n").encode("utf-8"))
+                while True:
+                    response = json.loads(qmp_stream.readline())
+                    if "return" in response:
+                        return response["return"]
+                    if "error" in response:
+                        raise RuntimeError(f"QMP {name} failed: {response['error']!r}")
+
+            qmp_execute("qmp_capabilities")
+
             stream = client.makefile("rwb", buffering=0)
             greeting = stream.readline().decode("utf-8", errors="replace").strip()
             if not greeting.startswith("OK"):
@@ -186,10 +219,44 @@ def main() -> int:
             if abs_x_max != 0x7fff or abs_y_max != 0x7fff:
                 raise AssertionError("Goldfish touchscreen ABS ranges are incorrect")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer and events; framebuffer MMIO/refresh works; input device exposes legacy name, key/touch capability bits and ABS axis metadata; guest-memory name copies and end-of-list reads are safe.")
+            # Start the guest and inject host input through QMP. The legacy
+            # device must receive Linux input triplets and assert/deassert its IRQ.
+            qmp_execute("cont")
+            qmp_execute("input-send-event", {"events": [
+                {"type": "abs", "data": {"axis": "x", "value": 20000}},
+                {"type": "abs", "data": {"axis": "y", "value": 40000}},
+                {"type": "btn", "data": {"button": "left", "down": True}},
+                {"type": "rel", "data": {"axis": "z", "value": 1}},
+            ]})
+
+            expected_events = [
+                (3, 0, None),       # EV_ABS / ABS_X
+                (3, 1, None),       # EV_ABS / ABS_Y
+                (1, BTN_TOUCH, 1),  # EV_KEY / BTN_TOUCH down
+                (2, 8, 1),          # EV_REL / REL_WHEEL
+                (0, 0, 0),          # EV_SYN / SYN_REPORT
+            ]
+            delivered = []
+            for _ in expected_events:
+                delivered.append((read(events), read(events), read(events)))
+            for index, (actual, expected_event) in enumerate(zip(delivered, expected_events)):
+                if actual[0] != expected_event[0] or actual[1] != expected_event[1]:
+                    raise AssertionError(
+                        f"input event {index}: got type/code {actual[:2]}, "
+                        f"expected {expected_event[:2]}"
+                    )
+                if expected_event[2] is not None and actual[2] != expected_event[2]:
+                    raise AssertionError(
+                        f"input event {index}: got value {actual[2]}, expected {expected_event[2]}"
+                    )
+            if read(events) != 0 or read(events) != 0 or read(events) != 0:
+                raise AssertionError("Goldfish input queue should be empty after five events")
+
+            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer and events; framebuffer MMIO/refresh works; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()
+            qmp.close()
             if process.poll() is None:
                 process.terminate()
                 try:
