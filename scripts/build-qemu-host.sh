@@ -21,6 +21,8 @@ else
   git -C "$SRC" checkout --detach "$QEMU_TAG"
 fi
 
+python3 "$ROOT/scripts/integrate-qemu-goldfish.py" "$SRC" "$ROOT"
+
 mkdir -p "$OUT"
 cd "$OUT"
 "$SRC/configure" \
@@ -37,15 +39,24 @@ cd "$OUT"
 
 ninja qemu-system-arm
 "$QEMU" --version
-"$QEMU" -machine help >/dev/null
+MACHINES="$("$QEMU" -machine help)"
+grep -q "versatilepb" <<<"$MACHINES"
+grep -q "goldfish-wear" <<<"$MACHINES"
+"$QEMU" -cpu help >/dev/null
 
-DEVICE_LIST="$("$QEMU" -device help)"
-for device in goldfish_pic goldfish_tty goldfish_rtc; do
-  if ! grep -Fq "$device" <<<"$DEVICE_LIST"; then
-    echo "Missing expected upstream Goldfish device: $device" >&2
-    exit 1
-  fi
-done
+set +e
+timeout 5 "$QEMU" -machine goldfish-wear -m 64M -display none \
+  -serial null -monitor none -S -no-reboot >"$OUT/goldfish-machine-smoke.log" 2>&1
+smoke_status=$?
+set -e
+if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
+  cat "$OUT/goldfish-machine-smoke.log"
+  echo "FAIL: goldfish-wear machine failed to initialize (status $smoke_status)." >&2
+  exit 1
+fi
 
-echo "PASS: upstream QEMU ARM emulator builds and registers Goldfish PIC, TTY and RTC devices."
-echo "NOTE: no Goldfish ARM board, framebuffer device or Android Wear guest boot is proven by this smoke test."
+python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
+
+echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus and NAND qtest coverage."
+echo "LIMITATION: framebuffer and input/events adapters pass host smoke tests, but pixel output is not validated against a booted guest. MMC/storage, pipes, exact guest compatibility and Wear OS boot remain unverified."

@@ -7,11 +7,20 @@ on:
     paths:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
+      - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-bus.py"
+      - "scripts/test-qemu-goldfish-nand.py"
+      - "scripts/inspect-wear-guest.py"
+      - "scripts/test-inspect-wear-guest.py"
       - ".github/workflows/wearcore-engine.yml"
   pull_request:
     paths:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
+      - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-bus.py"
+      - "scripts/inspect-wear-guest.py"
+      - "scripts/test-inspect-wear-guest.py"
       - ".github/workflows/wearcore-engine.yml"
   workflow_dispatch:
 
@@ -39,7 +48,9 @@ jobs:
             engine/src/wearcore_device.c \
             engine/android/goldfish/goldfish_fb.c \
             engine/android/goldfish/goldfish_interrupt.c \
-            engine/android/goldfish/goldfish_bus.c; do
+            engine/android/goldfish/goldfish_bus.c \
+            engine/android/goldfish/goldfish_legacy_board.c \
+            engine/android/goldfish/goldfish_timer.c; do
             object="build/ios-arm64/$(basename "${source%.c}").o"
             xcrun --sdk iphoneos clang \
               -std=c11 -Wall -Wextra -Werror -pedantic \
@@ -74,6 +85,9 @@ jobs:
           sudo apt-get install -y \
             git ninja-build make gcc pkg-config python3 cmake \
             libglib2.0-dev libpixman-1-dev
+
+      - name: Validate Wear guest package inspection tool
+        run: python3 scripts/test-inspect-wear-guest.py
 
       - name: Build and test WearCore device models
         run: |

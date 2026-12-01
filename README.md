@@ -1,22 +1,19 @@
 # WearOS Emulator (iPhone)
 
-An iOS 15-compatible interactive watch-interface prototype for iPhone 7.
+An iOS 15-compatible Wear OS-style interface prototype for iPhone 7, accompanied by an actively developed native C device model and a host-side QEMU Goldfish bring-up.
 
 ## Current implementation
 
-- Round virtual watch body with a simulated display.
-- Side power, volume-up, volume-down and digital-crown controls.
-- Watch face with live time and date.
-- App drawer with selectable preview screens.
-- Quick settings for Wi-Fi, Bluetooth and battery-saver state.
-- Brightness control and a simulated volume indicator.
-- Built with SwiftUI and targeted at iOS 15.0 or later.
+- SwiftUI round watch interface with live time/date, app drawer, quick settings and simulated controls.
+- Native C device/event model bridged into the iOS app.
+- Host-side QEMU 9.2 ARM machine bring-up for the legacy Goldfish board, including PIC, bus, TTY, timer, framebuffer and input-event adapters.
+- CI tests for the standalone C models, QEMU host integration and iOS ARM64 C-core compilation.
 
 ## Important: emulator status
 
-This version is an interactive Wear OS-style interface prototype. It does **not** boot the genuine Wear OS operating system, run Wear OS APKs, or include a QEMU/Android virtualization core yet.
+The iOS app **does not yet boot genuine Wear OS, run Wear OS APKs, or execute the QEMU CPU/device loop**. The QEMU integration currently builds and passes host-side smoke tests, but no matching Android Wear 4.4W / API 20 ARM guest has been booted.
 
-A genuine system emulator is a separate engineering stage. On iPhone 7, hardware virtualization is not available; any Android/Wear OS guest would need software CPU emulation, and performance, graphics, device drivers and compatibility would need to be validated. The current iOS app should not be described as a full Wear OS emulator until that guest system can actually boot and be used.
+The next major milestone is to establish a legally usable guest package whose kernel, ramdisk, system image and boot parameters are verified together, then boot it on the host-side QEMU machine. After that, the CPU emulator and device loop would still need to be integrated into the iOS app and measured on iPhone 7. Hardware virtualization is not available to an ordinary iOS app on iPhone 7, so any guest execution there would require software CPU emulation and may be slow.
 
 ## Build
 
@@ -32,4 +29,4 @@ xcodebuild -project HrustachkeAI.xcodeproj -scheme HrustachkeAI -sdk iphoneos -c
 
 Push to `main` or run **Actions → iOS Build → Run workflow**. The workflow uploads an unsigned IPA artifact named `WearOSEmulator-unsigned-ipa`.
 
-The IPA is unsigned and must be installed using a compatible signing/installation workflow. A successful CI build only confirms compilation; it does not prove that the app runs correctly on an iPhone 7.
+The IPA is unsigned and must be signed through a compatible installation workflow. A successful CI build confirms compilation; it does not prove that the app runs correctly on an iPhone 7 or boots Wear OS.

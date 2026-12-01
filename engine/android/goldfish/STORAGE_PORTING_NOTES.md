@@ -1,0 +1,51 @@
+# Goldfish storage porting notes (API 20 investigation)
+
+## Do not confuse MMC with the Android system disk
+
+The legacy Goldfish devices expose two distinct storage paths:
+
+- **Goldfish MMC** (goldfish_mmc) is the higher-level SD-card interface. The classic AOSP QEMU source explicitly describes it as being used for the virtual SDCard device.
+- **Goldfish NAND** (goldfish_nand) is the flash-backed virtual partition interface. The Goldfish hardware documentation identifies the Android virtual partition images system.img, data.img, and cache.img as NAND-backed.
+
+Therefore, adding an MMC controller alone would not make an Android Wear guest able to mount its system partition. The NAND device and the guest's matching MTD/NAND driver are a separate required investigation.
+
+## Verified legacy MMC register contract
+
+The classic AOSP implementation at commit c973b058ebe38bb585a9a6026e39519db1f91c33 defines:
+
+| Offset | Register | Meaning |
+|---:|---|---|
+| 0x00 | INT_STATUS | W1C interrupt status |
+| 0x04 | INT_ENABLE | Interrupt mask |
+| 0x08 | SET_BUFFER | Guest physical buffer address |
+| 0x0c | CMD | MMC/SD command opcode |
+| 0x10 | ARG | Command argument |
+| 0x14–0x20 | RESP_0..RESP_3 | 128-bit response words |
+| 0x24 | BLOCK_LENGTH | Block length register |
+| 0x28 | BLOCK_COUNT | Block count register |
+| 0x2c | STATE | Inserted/read-only flags |
+
+Status bits: END_OF_CMD (bit 0), END_OF_DATA (bit 1), STATE_CHANGE (bit 2).
+State bits: INSERTED (bit 0), READ_ONLY (bit 1).
+
+The classic model performs 512-byte block transfers between guest physical memory and a QEMU block backend. It implements SD/MMC command responses, capacity-dependent CSD values, and SDHC block addressing. A modern adapter must preserve the guest-visible semantics while using the QEMU 9.2 block and address-space APIs; copying the old QEMU1 implementation verbatim is not compatible.
+
+## References
+
+1. Classic AOSP Goldfish MMC implementation (GPL-2.0):
+   https://android.googlesource.com/platform/external/qemu/+/c973b058ebe38bb585a9a6026e39519db1f91c33/hw/goldfish_mmc.c
+2. Goldfish virtual hardware documentation:
+   https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/GOLDFISH-VIRTUAL-HARDWARE.TXT
+3. Classic emulator source architecture:
+   https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/DEVELOPMENT.md
+
+## Implementation gates
+
+- [ ] Inspect the actual Wear API 20 kernel config and determine whether it enables CONFIG_MMC_GOLDFISH, CONFIG_MTD_GOLDFISH_NAND, or equivalent driver symbols.
+- [ ] Confirm the guest's expected device-bus IDs, allocation order, IRQs, and buffer-address semantics from the matching kernel source.
+- [ ] Implement MMC as an SD-card device backed by an explicit QEMU block backend; never silently create or overwrite a host image.
+- [ ] Implement NAND separately for the system/data/cache images only after its exact register protocol and partition layout are verified.
+- [ ] Add QTest coverage for command responses, status/IRQ behavior, bounds checks, read-only media, and guest-memory transfers.
+- [ ] Boot the matching guest and verify it discovers and mounts the intended storage devices.
+
+Until these gates pass, the current QEMU board has no working guest storage device and cannot claim to boot Android Wear userspace.

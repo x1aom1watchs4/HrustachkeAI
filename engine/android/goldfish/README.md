@@ -1,29 +1,39 @@
 # Goldfish compatibility layer
 
-This folder contains independently written C models of selected Goldfish MMIO protocols, informed by the public AOSP hardware specification and historical Android ARM emulator source.
+This folder contains independently written C models of selected legacy Goldfish MMIO protocols, informed by AOSP hardware documentation and historical Android ARM emulator source.
 
-## Implemented and tested standalone models
+## Implemented standalone models
 
-- `goldfish_bus.c`: platform device enumeration, dynamic MMIO base and IRQ allocation, device metadata registers and enumeration interrupt state.
-- `goldfish_fb.c`: RGB565 framebuffer register model, dimensions, base address, rotation, blank state, VSYNC and base-flushed status.
-- `goldfish_interrupt.c`: 32-line level/enable interrupt controller model.
+- `goldfish_legacy_board.c`: validates the classic 32-bit ARM fixed map, dynamic IRQ allocation marker, dynamic allocation window and Linux machine ID 1441. Historical one-CPU / ARM926 defaults still need validation against a specific Wear API 20 guest package.
+- `goldfish_bus.c`: models platform-device enumeration, dynamic MMIO base and IRQ allocation, metadata registers and enumeration interrupt state. MMIO allocations are checked for overlap.
+- `goldfish_fb.c`: models selected RGB565 framebuffer registers and status.
+- `goldfish_interrupt.c`: models the legacy 32-line level/enable PIC protocol, including the legacy interrupt-number read.
+- `goldfish_timer.c`: models the legacy virtual-time timer, latched high/low time reads, alarm programming, expiry and IRQ clearing. The caller supplies virtual time.
 
-## Reused upstream QEMU components
+## QEMU 9.2 integration status
 
-QEMU 9.2 already supplies Goldfish PIC, TTY and RTC as SysBus devices. The host build smoke script verifies these device types are present in the compiled ARM system emulator. WearCore should instantiate these upstream devices rather than carry duplicate implementations.
+The `engine/qemu` sources provide QEMU `MemoryRegion` / `SysBusDevice` adapters for the legacy PIC, timer, platform bus and RGB565 framebuffer, plus an initial ARM machine and a legacy evdev input device. The machine maps RAM, PIC, bus, TTY and timer at the historical fixed addresses. It registers a 320x320 framebuffer in the dynamic device region at `0xff010000`, IRQ 10, and advertises it through the legacy platform bus. The framebuffer reads the guest-selected physical buffer, converts RGB565 pixels for QEMU display, supports quarter-turn rotation and blanking, and reports VSYNC / BASE_FLUSHED status.
 
-## Not integrated yet
+CI builds `qemu-system-arm` and uses qtest to exercise bus enumeration, guest-memory name copies, framebuffer MMIO registers, a virtual refresh from guest RAM and framebuffer status clearing, and input-device capability/name pages. This verifies the QEMU device path in a host test; it does **not** verify compatibility with the exact Wear API 20 kernel, guest kernel boot, a real watch framebuffer mode or a running Wear OS userspace. The 320x320 dimensions and dynamic IRQ assignment are bring-up defaults pending confirmation against the selected API 20 image.
 
-The standalone models are **not yet QEMU `MemoryRegion` / `SysBusDevice` adapters**, are not mapped into a virtual machine, and cannot boot Android by themselves. The device bus model currently exposes the selected device name to a future QEMU adapter; it does not yet copy that name into guest physical memory.
+## Remaining work
 
-## Next Goldfish work
+1. Validate the board map and CPU configuration against the exact Android Wear API 20 kernel source/configuration.
+2. Validate framebuffer dimensions/IRQ and input capabilities/event delivery against the target guest; storage and required host/guest transport devices remain future work.
+3. Obtain or build a legally redistributable matching guest kernel, ramdisk and system image.
+4. Boot the guest and verify serial output, bus enumeration, interrupt handling, input and display updates.
+5. Measure TCG performance before deciding whether the iPhone 7 can provide a usable experience.
 
-1. Add QEMU adapters for the device bus and framebuffer, and connect bus/PIC/device IRQ lines to an Android ARM board.
-2. Instantiate upstream Goldfish PIC, TTY and RTC devices at the addresses expected by the selected API 20 guest.
-3. Add storage and input/event devices required by the actual guest kernel.
-4. Boot a matching guest kernel and system image, then add only the peripherals shown to be required by its boot logs.
+## Compatibility warning
 
-References:
+AOSP documents the classic emulator as a heavily modified QEMU 1.10-based runtime under `android/qemu1`. Its old Goldfish protocols are not automatically interchangeable with modern QEMU's devices. In particular, stock QEMU 9.2's Goldfish PIC exposes a pending bitmask at register 0x04 and its DISABLE_ALL write clears the enabled mask; the legacy PIC contract returns the lowest pending IRQ number at 0x04 and clears interrupt levels while retaining enable settings. The legacy timer uses CLEAR_INTERRUPT at 0x10 and CLEAR_ALARM at 0x14, unlike the modern QEMU RTC register layout. The project therefore uses explicit legacy-compatible device adapters rather than assuming modern devices are drop-in replacements.
+
+## References
+
 - [AOSP Goldfish virtual hardware specification](https://android.googlesource.com/platform/external/qemu/+/master/docs/GOLDFISH-VIRTUAL-HARDWARE.TXT)
-- [AOSP legacy Android ARM machine](https://android.googlesource.com/platform/external/qemu/+/master/hw/android/android_arm.c)
-- [AOSP Goldfish device bus](https://android.googlesource.com/platform/external/qemu/+/master/hw/android/goldfish/device.c)
+- [Linux Goldfish framebuffer driver](https://android.googlesource.com/kernel/common/+/6be2ad4f0073c541146caa66c5ae936c955a8224/drivers/video/fbdev/goldfishfb.c)
+- [AOSP classic emulator QEMU1 source layout](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/DEVELOPMENT.md)
+- [AOSP legacy ARM machine](https://android.googlesource.com/platform/external/qemu/+/eclair-release/hw/android_arm.c)
+- [AOSP legacy Goldfish timer implementation](https://android.googlesource.com/platform/external/qemu/+/dcda949/hw/android/goldfish/timer.c)
+- [QEMU 9.2 Goldfish PIC implementation](https://github.com/qemu/qemu/blob/v9.2.0/hw/intc/goldfish_pic.c)
+- [QEMU 9.2 Goldfish RTC implementation](https://github.com/qemu/qemu/blob/v9.2.0/hw/rtc/goldfish_rtc.c)

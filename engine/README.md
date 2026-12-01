@@ -1,26 +1,36 @@
 # WearCore Engine
 
-This directory is the native emulator-engine work area. The SwiftUI watch shell is not the guest system and must never be treated as proof of emulation.
+This directory contains the native engine work. The SwiftUI watch shell is a separate presentation layer and is not the guest operating system.
 
-## Current implementation state
+## Verified implementation state
 
-- A portable C11 virtual-watch device model exists for the 320 × 320 RGB565 framebuffer, touch, side buttons, and crown events.
-- Standalone Goldfish framebuffer and legacy interrupt-controller behavior models exist with unit tests. They are protocol-development fixtures, not yet QEMU devices.
-- CMake builds the portable device-model libraries and CTest runs their host tests.
-- Upstream QEMU 9.2 already contains reusable Goldfish PIC, TTY and RTC SysBus devices. The host build script checks that these device types are present in the compiled ARM emulator.
-- No Goldfish ARM board, Goldfish framebuffer QEMU device, Android/Wear OS guest boot, iOS engine binary or iPhone 7 performance result exists yet.
+- A portable C11 virtual-watch device model exists for a 320 × 320 RGB565 framebuffer, touch, side buttons and crown events.
+- Standalone Goldfish framebuffer, interrupt-controller and device-bus protocol models exist with host unit tests. They are fixtures for the port, not QEMU devices.
+- The C device models compile for iOS 15 arm64 in CI.
+- A generic upstream QEMU 9.2 ARM host binary can be built in CI. This only proves the generic ARM emulator builds; it does not prove Android Goldfish compatibility.
+- The actual legacy Android ARM Goldfish machine, guest kernel boot, Wear OS system image boot and iPhone 7 execution are not yet implemented or verified.
 
-## Guest compatibility warning
+## Correct guest compatibility target
 
-The historic Android Wear API 20 emulator profile was an ARM `armeabi-v7a` virtual device configured by Android's emulator tooling. A generic upstream QEMU ARM board is **not automatically compatible** with that image: Android's legacy emulator used Goldfish virtual hardware.
+The intended first guest is historic Android Wear 4.4W / API 20 on ARM. AOSP documents two distinct emulator generations: the classic emulator is a heavily modified QEMU 1.10 tree using the legacy Goldfish board; the newer emulator generation uses the Ranchu board. Ranchu is not a drop-in replacement for the 32-bit ARM `android_arm` Goldfish machine.
 
-The selected approach is to reuse upstream QEMU's ARM TCG core and its existing Goldfish PIC/TTY/RTC implementations, then add the remaining board wiring, memory map, framebuffer and peripherals required by the actual guest kernel. The independent C models in this repository are not a complete virtual board and must not be presented as one.
+The modern Android QEMU mirror inspected during development is based on QEMU 2.12 and provides an ARM64 Ranchu board. It is useful as a reference for some individual devices, but it is not the correct machine baseline for this guest.
 
-The upstream QEMU host build and device-registration check are feasibility tests only; they do not prove guest compatibility or Android boot.
+AOSP's kernel guidance maps KitKat 4.4 to the Goldfish 3.4 kernel family. The exact guest boot image, kernel config, machine ID and device requirements still need to be identified and matched before implementation is considered compatible.
 
-The project must not bundle proprietary Google Play services or a copyrighted system image without appropriate rights. A user-supplied, legally obtained image can be tested locally; CI should use only redistributable test fixtures.
+See [PORTING_PLAN.md](android/goldfish/PORTING_PLAN.md) and [ANDROID_ARM_BOARD.md](android/goldfish/ANDROID_ARM_BOARD.md).
 
-## Build the portable device models
+## Integration strategy
+
+1. Identify and pin the exact API 20 Wear guest kernel and matching classic AOSP QEMU1 revision.
+2. Build the classic Goldfish ARM machine for desktop TCG.
+3. Port the legacy ARM board, interrupt controller, device bus, timer/RTC, serial console and framebuffer/input devices.
+4. Boot a legally obtained matching kernel and system image on desktop and verify Android userspace and the Wear UI.
+5. Only after a reproducible desktop boot, integrate the engine into iOS and test an interpreter-only path on iPhone 7.
+
+The independent C models in this repository are not a complete virtual board. A generic QEMU smoke-test binary is not a guest boot test. The app must not be labelled a working Wear OS emulator until the guest actually boots.
+
+## Build portable device models
 
 On a host with CMake and a C11 compiler:
 
@@ -30,7 +40,7 @@ cmake --build build/wearcore --parallel
 ctest --test-dir build/wearcore --output-on-failure
 ```
 
-## Build the upstream ARM host emulator
+## Build generic upstream QEMU ARM
 
 On Ubuntu with the dependencies listed in `scripts/build-qemu-host.sh`:
 
@@ -38,12 +48,10 @@ On Ubuntu with the dependencies listed in `scripts/build-qemu-host.sh`:
 ./scripts/build-qemu-host.sh
 ```
 
-The result is a host executable under `build/qemu-host/build/qemu-system-arm`.
+The result is a generic host executable under `build/qemu-host/build/qemu-system-arm`. It is a build prerequisite and API reference only, not the Wear OS runtime.
 
-## Next engineering steps
+## Guest image and performance
 
-1. Add a QEMU ARM machine with the memory map and board wiring expected by a selected Android Wear 4.4W kernel.
-2. Connect QEMU's Goldfish PIC, TTY and RTC devices, then implement framebuffer, timer and input peripherals still missing from upstream QEMU.
-3. Boot a legally obtained, matching Android Wear-era kernel and system image on desktop QEMU; use serial logs to resolve missing devices.
-4. Port the engine to arm64 iOS using an interpreter-first execution path and verify iOS 15 build compatibility.
-5. Benchmark boot time, RAM, frame rate and thermal behavior on iPhone 7 before making any performance claims.
+The project must not bundle proprietary Google Play services or a copyrighted system image without appropriate rights. Guest testing should use a legally obtained image supplied for local testing and should not publish that image in CI artifacts.
+
+The iPhone 7 port also needs separate verification for memory use, interpreter speed, frame rate, startup time and thermal behavior. No performance claim is valid until measured on-device.

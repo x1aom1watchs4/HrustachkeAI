@@ -1,0 +1,428 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Legacy Android Goldfish NAND/MTD interface.
+ *
+ * The backing files contain interleaved page data and OOB bytes. No command
+ * parameter fast path is advertised; the guest uses the legacy MMIO ABI.
+ */
+#include "qemu/osdep.h"
+#include "hw/sysbus.h"
+#include "hw/qdev-properties-system.h"
+#include "qemu/bitops.h"
+#include "exec/address-spaces.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "sysemu/block-backend.h"
+#include "block/block.h"
+#include "hw/misc/goldfish_legacy_nand.h"
+
+enum {
+    REG_VERSION = 0x000,
+    REG_NUM_DEV = 0x004,
+    REG_DEV = 0x008,
+    REG_DEV_FLAGS = 0x010,
+    REG_DEV_NAME_LEN = 0x014,
+    REG_DEV_PAGE_SIZE = 0x018,
+    REG_DEV_EXTRA_SIZE = 0x01c,
+    REG_DEV_ERASE_SIZE = 0x020,
+    REG_DEV_SIZE_LOW = 0x028,
+    REG_DEV_SIZE_HIGH = 0x02c,
+    REG_RESULT = 0x040,
+    REG_COMMAND = 0x044,
+    REG_DATA = 0x048,
+    REG_TRANSFER_SIZE = 0x04c,
+    REG_ADDR_LOW = 0x050,
+    REG_ADDR_HIGH = 0x054,
+    REG_CMD_PARAMS_ADDR_LOW = 0x058,
+    REG_CMD_PARAMS_ADDR_HIGH = 0x05c,
+    REG_DATA_HIGH = 0x100,
+};
+
+enum {
+    CMD_GET_DEV_NAME = 0,
+    CMD_READ = 1,
+    CMD_WRITE = 2,
+    CMD_ERASE = 3,
+    CMD_BLOCK_BAD_GET = 4,
+    CMD_BLOCK_BAD_SET = 5,
+};
+
+enum {
+    DEV_FLAG_READ_ONLY = 1,
+    NAND_VERSION_CURRENT = 1,
+    NAND_PAGE_SIZE_DEFAULT = 2048,
+    NAND_OOB_SIZE_DEFAULT = 64,
+    NAND_ERASE_SIZE_DEFAULT = 128 * 1024,
+    NAND_IO_CHUNK = 64 * 1024,
+};
+
+static GoldfishNANDBank *goldfish_nand_bank(GoldfishLegacyNANDState *s)
+{
+    if (s->selected_bank >= s->bank_count) {
+        return NULL;
+    }
+    return &s->banks[s->selected_bank];
+}
+
+static bool goldfish_nand_guest_copy(uint64_t guest_addr, void *buffer,
+                                     size_t length, bool to_guest)
+{
+    MemTxResult result;
+
+    if (length == 0) {
+        return true;
+    }
+    if (to_guest) {
+        result = address_space_write(&address_space_memory, guest_addr,
+                                     MEMTXATTRS_UNSPECIFIED, buffer, length);
+    } else {
+        result = address_space_read(&address_space_memory, guest_addr,
+                                    MEMTXATTRS_UNSPECIFIED, buffer, length);
+    }
+    return result == MEMTX_OK;
+}
+
+static uint32_t goldfish_nand_transfer(GoldfishLegacyNANDState *s,
+                                       GoldfishNANDBank *bank,
+                                       bool write_to_backend)
+{
+    uint8_t *buffer;
+    uint64_t end;
+
+    if (!bank || !bank->blk || s->transfer_size == 0 ||
+        s->transfer_size > 16 * 1024 * 1024) {
+        return UINT32_MAX;
+    }
+    if (s->address > bank->raw_size ||
+        s->transfer_size > bank->raw_size - s->address) {
+        return UINT32_MAX;
+    }
+    end = s->data_address + s->transfer_size;
+    if (end < s->data_address) {
+        return UINT32_MAX;
+    }
+
+    buffer = g_try_malloc(s->transfer_size);
+    if (!buffer) {
+        return UINT32_MAX;
+    }
+
+    if (write_to_backend) {
+        if (bank->flags & DEV_FLAG_READ_ONLY) {
+            g_free(buffer);
+            return UINT32_MAX;
+        }
+        if (!goldfish_nand_guest_copy(s->data_address, buffer,
+                                      s->transfer_size, false) ||
+            blk_pwrite(bank->blk, s->address, s->transfer_size, buffer, 0) < 0) {
+            g_free(buffer);
+            return UINT32_MAX;
+        }
+    } else {
+        if (blk_pread(bank->blk, s->address, s->transfer_size, buffer, 0) < 0 ||
+            !goldfish_nand_guest_copy(s->data_address, buffer,
+                                      s->transfer_size, true)) {
+            g_free(buffer);
+            return UINT32_MAX;
+        }
+    }
+
+    g_free(buffer);
+    return s->transfer_size;
+}
+
+static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
+                                    uint64_t offset, uint32_t length)
+{
+    uint8_t *buffer;
+    uint8_t bad_marker = 0xff;
+    uint32_t chunk;
+    uint32_t done = 0;
+    uint64_t raw_erase_size;
+
+    if (!bank || !bank->blk || (bank->flags & DEV_FLAG_READ_ONLY)) {
+        return UINT32_MAX;
+    }
+    raw_erase_size = (uint64_t)(bank->page_size + bank->oob_size) *
+                     (bank->erase_size / bank->page_size);
+    if (!raw_erase_size || offset % raw_erase_size ||
+        length == 0 || length % raw_erase_size ||
+        offset > bank->raw_size || length > bank->raw_size - offset) {
+        return UINT32_MAX;
+    }
+
+    /*
+     * Preserve the bad-block marker in the first page's OOB area. Real NAND
+     * erase operations must not turn a marked-bad block back into a good one.
+     */
+    if (blk_pread(bank->blk, offset + bank->page_size, 1,
+                  &bad_marker, 0) < 0) {
+        return UINT32_MAX;
+    }
+    buffer = g_malloc(NAND_IO_CHUNK);
+    memset(buffer, 0xff, NAND_IO_CHUNK);
+    while (done < length) {
+        chunk = MIN((uint32_t)NAND_IO_CHUNK, length - done);
+        if (blk_pwrite(bank->blk, offset + done, chunk, buffer, 0) < 0) {
+            g_free(buffer);
+            return done;
+        }
+        done += chunk;
+    }
+    g_free(buffer);
+    if (done == length && bad_marker != 0xff &&
+        blk_pwrite(bank->blk, offset + bank->page_size, 1,
+                   &bad_marker, 0) < 0) {
+        return UINT32_MAX;
+    }
+    return done;
+}
+
+static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
+                                        uint64_t offset, bool mark_bad)
+{
+    uint8_t marker;
+    uint64_t raw_erase_size;
+    uint64_t marker_offset;
+
+    if (!bank || !bank->blk || bank->oob_size == 0) {
+        return UINT32_MAX;
+    }
+    raw_erase_size = (uint64_t)(bank->page_size + bank->oob_size) *
+                     (bank->erase_size / bank->page_size);
+    if (!raw_erase_size || offset % raw_erase_size ||
+        offset > bank->raw_size ||
+        bank->page_size + 1 > bank->raw_size - offset) {
+        return UINT32_MAX;
+    }
+    marker_offset = offset + bank->page_size;
+    if (blk_pread(bank->blk, marker_offset, 1, &marker, 0) < 0) {
+        return UINT32_MAX;
+    }
+    if (mark_bad) {
+        if (bank->flags & DEV_FLAG_READ_ONLY) {
+            return UINT32_MAX;
+        }
+        marker = 0;
+        if (blk_pwrite(bank->blk, marker_offset, 1, &marker, 0) < 0) {
+            return UINT32_MAX;
+        }
+        return 1;
+    }
+    return marker == 0xff ? 0 : 1;
+}
+
+static void goldfish_nand_execute(GoldfishLegacyNANDState *s, uint32_t command)
+{
+    GoldfishNANDBank *bank = goldfish_nand_bank(s);
+    uint32_t result = UINT32_MAX;
+
+    switch (command) {
+    case CMD_GET_DEV_NAME:
+        if (bank && s->data_address <= UINT64_MAX - strlen(bank->name) &&
+            goldfish_nand_guest_copy(s->data_address, (void *)bank->name,
+                                     strlen(bank->name), true)) {
+            result = strlen(bank->name);
+        }
+        break;
+    case CMD_READ:
+        result = goldfish_nand_transfer(s, bank, false);
+        break;
+    case CMD_WRITE:
+        result = goldfish_nand_transfer(s, bank, true);
+        break;
+    case CMD_ERASE:
+        result = goldfish_nand_erase(bank, s->address, s->transfer_size);
+        break;
+    case CMD_BLOCK_BAD_GET:
+        result = goldfish_nand_bad_block(bank, s->address, false);
+        break;
+    case CMD_BLOCK_BAD_SET:
+        result = goldfish_nand_bad_block(bank, s->address, true);
+        break;
+    default:
+        qemu_log_mask(LOG_UNIMP, "goldfish-nand: unsupported command %u\n",
+                      command);
+        break;
+    }
+    s->result = result;
+}
+
+static uint64_t goldfish_nand_read(void *opaque, hwaddr offset, unsigned size)
+{
+    GoldfishLegacyNANDState *s = opaque;
+    GoldfishNANDBank *bank = goldfish_nand_bank(s);
+
+    switch (offset) {
+    case REG_VERSION: return NAND_VERSION_CURRENT;
+    case REG_NUM_DEV: return s->bank_count;
+    case REG_DEV: return s->selected_bank;
+    case REG_DEV_FLAGS: return bank ? bank->flags : 0;
+    case REG_DEV_NAME_LEN: return bank ? strlen(bank->name) : 0;
+    case REG_DEV_PAGE_SIZE: return bank ? bank->page_size : 0;
+    case REG_DEV_EXTRA_SIZE: return bank ? bank->oob_size : 0;
+    case REG_DEV_ERASE_SIZE:
+        return bank ? (uint64_t)(bank->erase_size / bank->page_size) *
+                      (bank->page_size + bank->oob_size) : 0;
+    case REG_DEV_SIZE_LOW: return bank ? (uint32_t)bank->raw_size : 0;
+    case REG_DEV_SIZE_HIGH: return bank ? (uint32_t)(bank->raw_size >> 32) : 0;
+    case REG_RESULT: return s->result;
+    case REG_DATA: return (uint32_t)s->data_address;
+    case REG_DATA_HIGH: return (uint32_t)(s->data_address >> 32);
+    case REG_TRANSFER_SIZE: return s->transfer_size;
+    case REG_ADDR_LOW: return (uint32_t)s->address;
+    case REG_ADDR_HIGH: return (uint32_t)(s->address >> 32);
+    default:
+        qemu_log_mask(LOG_UNIMP, "goldfish-nand: read at 0x%" HWADDR_PRIx "\n",
+                      offset);
+        return 0;
+    }
+}
+
+static void goldfish_nand_write(void *opaque, hwaddr offset,
+                                uint64_t value, unsigned size)
+{
+    GoldfishLegacyNANDState *s = opaque;
+
+    switch (offset) {
+    case REG_DEV:
+        s->selected_bank = value;
+        break;
+    case REG_COMMAND:
+        goldfish_nand_execute(s, value);
+        break;
+    case REG_DATA:
+        s->data_address = deposit64(s->data_address, 0, 32, value);
+        break;
+    case REG_DATA_HIGH:
+        s->data_address = deposit64(s->data_address, 32, 32, value);
+        break;
+    case REG_TRANSFER_SIZE:
+        s->transfer_size = value;
+        break;
+    case REG_ADDR_LOW:
+        s->address = deposit64(s->address, 0, 32, value);
+        break;
+    case REG_ADDR_HIGH:
+        s->address = deposit64(s->address, 32, 32, value);
+        break;
+    case REG_CMD_PARAMS_ADDR_LOW:
+    case REG_CMD_PARAMS_ADDR_HIGH:
+        /* CMD_PARAMS_CAP is deliberately not advertised. */
+        break;
+    default:
+        qemu_log_mask(LOG_UNIMP, "goldfish-nand: write at 0x%" HWADDR_PRIx "\n",
+                      offset);
+        break;
+    }
+}
+
+static const MemoryRegionOps goldfish_nand_ops = {
+    .read = goldfish_nand_read,
+    .write = goldfish_nand_write,
+    .endianness = DEVICE_NATIVE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+    .impl = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+static void goldfish_nand_reset(DeviceState *dev)
+{
+    GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(dev);
+    s->selected_bank = 0;
+    s->result = UINT32_MAX;
+    s->transfer_size = 0;
+    s->address = 0;
+    s->data_address = 0;
+}
+
+static void goldfish_nand_realize(DeviceState *dev, Error **errp)
+{
+    GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(dev);
+    BlockBackend *backends[GOLDFISH_NAND_MAX_BANKS] = {
+        s->system, s->userdata, s->cache
+    };
+    const char *names[GOLDFISH_NAND_MAX_BANKS] = {
+        "system", "userdata", "cache"
+    };
+    size_t i;
+
+    for (i = 0; i < GOLDFISH_NAND_MAX_BANKS; i++) {
+        GoldfishNANDBank *bank;
+        int64_t length;
+
+        if (!backends[i]) {
+            continue;
+        }
+        length = blk_getlength(backends[i]);
+        if (length <= 0) {
+            error_setg(errp, "goldfish-nand: backend '%s' has invalid size",
+                       names[i]);
+            return;
+        }
+        bank = &s->banks[s->bank_count++];
+        bank->blk = backends[i];
+        bank->name = names[i];
+        bank->flags = blk_is_writable(backends[i]) ? 0 : DEV_FLAG_READ_ONLY;
+        bank->page_size = NAND_PAGE_SIZE_DEFAULT;
+        bank->oob_size = NAND_OOB_SIZE_DEFAULT;
+        bank->erase_size = NAND_ERASE_SIZE_DEFAULT;
+        bank->raw_size = length;
+
+        if (bank->erase_size % bank->page_size != 0 ||
+            bank->raw_size % (bank->page_size + bank->oob_size) != 0 ||
+            bank->raw_size % ((uint64_t)(bank->page_size + bank->oob_size) *
+                              (bank->erase_size / bank->page_size)) != 0) {
+            error_setg(errp, "goldfish-nand: backend '%s' size is not aligned "
+                       "to 2048+64 byte pages and 128 KiB erase blocks",
+                       names[i]);
+            return;
+        }
+    }
+
+    memory_region_init_io(&s->iomem, OBJECT(s), &goldfish_nand_ops, s,
+                          TYPE_GOLDFISH_LEGACY_NAND, 0x1000);
+    sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
+}
+
+static const VMStateDescription vmstate_goldfish_nand = {
+    .name = TYPE_GOLDFISH_LEGACY_NAND,
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(selected_bank, GoldfishLegacyNANDState),
+        VMSTATE_UINT32(result, GoldfishLegacyNANDState),
+        VMSTATE_UINT32(transfer_size, GoldfishLegacyNANDState),
+        VMSTATE_UINT64(address, GoldfishLegacyNANDState),
+        VMSTATE_UINT64(data_address, GoldfishLegacyNANDState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static Property goldfish_nand_properties[] = {
+    DEFINE_PROP_DRIVE("system", GoldfishLegacyNANDState, system),
+    DEFINE_PROP_DRIVE("userdata", GoldfishLegacyNANDState, userdata),
+    DEFINE_PROP_DRIVE("cache", GoldfishLegacyNANDState, cache),
+    DEFINE_PROP_END_OF_LIST(),
+};
+
+static void goldfish_nand_class_init(ObjectClass *oc, void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(oc);
+    dc->realize = goldfish_nand_realize;
+    dc->reset = goldfish_nand_reset;
+    dc->vmsd = &vmstate_goldfish_nand;
+    device_class_set_props(dc, goldfish_nand_properties);
+}
+
+static const TypeInfo goldfish_nand_info = {
+    .name = TYPE_GOLDFISH_LEGACY_NAND,
+    .parent = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(GoldfishLegacyNANDState),
+    .class_init = goldfish_nand_class_init,
+};
+
+static void goldfish_nand_register_types(void)
+{
+    type_register_static(&goldfish_nand_info);
+}
+type_init(goldfish_nand_register_types)

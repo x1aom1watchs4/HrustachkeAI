@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Integrate the WearCore legacy Goldfish devices into a QEMU source checkout."""
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 3:
+    raise SystemExit("usage: integrate-qemu-goldfish.py QEMU_SOURCE REPO_ROOT")
+qemu = Path(sys.argv[1]).resolve()
+repo = Path(sys.argv[2]).resolve()
+if not (qemu / "hw/arm/meson.build").is_file():
+    raise SystemExit(f"not a QEMU source tree: {qemu}")
+
+copies = {
+    "engine/qemu/goldfish_legacy_pic.c": "hw/intc/goldfish_legacy_pic.c",
+    "engine/qemu/goldfish_legacy_pic.h": "include/hw/intc/goldfish_legacy_pic.h",
+    "engine/qemu/goldfish_legacy_timer.c": "hw/timer/goldfish_legacy_timer.c",
+    "engine/qemu/goldfish_legacy_timer.h": "include/hw/timer/goldfish_legacy_timer.h",
+    "engine/qemu/goldfish_legacy_rtc.c": "hw/timer/goldfish_legacy_rtc.c",
+    "engine/qemu/goldfish_legacy_rtc.h": "include/hw/timer/goldfish_legacy_rtc.h",
+    "engine/qemu/goldfish_legacy_bus.c": "hw/misc/goldfish_legacy_bus.c",
+    "engine/qemu/goldfish_legacy_bus.h": "include/hw/misc/goldfish_legacy_bus.h",
+    "engine/qemu/goldfish_legacy_nand.c": "hw/misc/goldfish_legacy_nand.c",
+    "engine/qemu/goldfish_legacy_nand.h": "include/hw/misc/goldfish_legacy_nand.h",
+    "engine/qemu/goldfish_legacy_fb.c": "hw/display/goldfish_legacy_fb.c",
+    "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
+    "engine/qemu/goldfish_legacy_events.c": "hw/input/goldfish_legacy_events.c",
+    "engine/qemu/goldfish_legacy_events.h": "include/hw/input/goldfish_legacy_events.h",
+}
+for source, target in copies.items():
+    destination = qemu / target
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text((repo / source).read_text())
+
+def insert_once(path: Path, needle: str, addition: str) -> None:
+    data = path.read_text()
+    if addition.strip() in data:
+        return
+    if needle not in data:
+        raise SystemExit(f"expected integration anchor missing in {path}: {needle!r}")
+    path.write_text(data.replace(needle, needle + addition, 1))
+
+# The machine Kconfig symbol is defined once in hw/arm/Kconfig and consumed
+# by the device and machine Meson source sets.
+insert_once(qemu / "hw/intc/meson.build",
+            "system_ss.add(files('intc.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_pic.c'))\n")
+insert_once(qemu / "hw/timer/meson.build",
+            "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c', 'goldfish_legacy_rtc.c'))\n")
+insert_once(qemu / "hw/misc/meson.build",
+            "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c', 'goldfish_legacy_nand.c'))\n")
+insert_once(qemu / "hw/arm/meson.build",
+            "arm_ss.add(files('boot.c'))\n",
+            "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
+insert_once(qemu / "hw/input/meson.build",
+            "system_ss.add(files('hid.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_events.c'))\n")
+insert_once(qemu / "hw/display/meson.build",
+            "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_fb.c'))\n")
+insert_once(qemu / "hw/arm/Kconfig",
+            "config ARM_VIRT\n",
+            "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
+(qemu / "hw/arm/goldfish_wear.c").write_text(
+    (repo / "engine/qemu/goldfish_wear.c").read_text())
+print("Integrated WearCore legacy Goldfish PIC/timer/RTC/bus/NAND/framebuffer/events and ARM board sources.")
