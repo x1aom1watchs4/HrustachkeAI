@@ -212,24 +212,34 @@ struct WearEmulatorView: View {
                         let phase = isTouchingWatch
                             ? WearCoreRuntime.touchMove
                             : WearCoreRuntime.touchDown
+                        let point = logicalTouchPoint(value.location, screenSize: size - 34)
                         _ = wearCore?.touch(
                             phase: phase,
-                            x: Int32(value.location.x.rounded()),
-                            y: Int32(value.location.y.rounded())
+                            x: point.x,
+                            y: point.y
                         )
                         isTouchingWatch = true
                     }
                     .onEnded { value in
+                        let point = logicalTouchPoint(value.location, screenSize: size - 34)
                         _ = wearCore?.touch(
                             phase: WearCoreRuntime.touchUp,
-                            x: Int32(value.location.x.rounded()),
-                            y: Int32(value.location.y.rounded())
+                            x: point.x,
+                            y: point.y
                         )
                         isTouchingWatch = false
                     }
             )
         }
         .frame(width: size, height: size)
+    }
+
+    private func logicalTouchPoint(_ point: CGPoint, screenSize: CGFloat) -> (x: Int32, y: Int32) {
+        let logicalSize: CGFloat = 320
+        let scale = logicalSize / max(screenSize, 1)
+        let x = min(logicalSize - 1, max(0, point.x * scale))
+        let y = min(logicalSize - 1, max(0, point.y * scale))
+        return (Int32(x.rounded()), Int32(y.rounded()))
     }
 
     @ViewBuilder
