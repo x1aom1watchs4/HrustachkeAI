@@ -158,9 +158,11 @@ def main() -> int:
                 write(NAND + 0x50, block_offset)
                 write(NAND + 0x4c, 0)
                 write(NAND + 0x44, 5)
-                assert read(NAND + 0x40) == 1
+                mark_result = read(NAND + 0x40)
+                assert mark_result == 1, f"BLOCK_BAD_SET at 0x{block_offset:x} returned 0x{mark_result:08x}"
                 write(NAND + 0x44, 4)
-                assert read(NAND + 0x40) == 1
+                bad_result = read(NAND + 0x40)
+                assert bad_result == 1, f"BLOCK_BAD_GET at 0x{block_offset:x} returned 0x{bad_result:08x}"
 
             # Erase both blocks using NAND 0xff semantics.
             write(NAND + 0x50, 0)
