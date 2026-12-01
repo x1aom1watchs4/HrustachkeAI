@@ -79,54 +79,92 @@ static void goldfish_wear_init(MachineState *machine)
     sysbus_connect_irq(SYS_BUS_DEVICE(pic), 1,
                        qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_FIQ));
 
-    bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
     /*
-     * Register static devices before realizing the bus. The legacy ARM
-     * kernel discovers these entries through the platform-bus protocol.
+     * Reproduce the classic Android ARM board's registration order. The
+     * historical allocator starts at 0xff010000 / IRQ 10:
+     * RTC, framebuffer, MMC slot 0, MMC slot 1, events, NAND, then qemu_pipe.
+     * Fixed-address devices (bus, timer, TTY, MMC) keep their specified bases.
      */
+    bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
     goldfish_legacy_bus_add_device(bus, "goldfish_device_bus", UINT32_MAX,
                                    0xff001000, 0x1000, 1, 1);
-    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
-                                   0xff002000, 0x1000, 4, 1);
+
+    timer = qdev_new(TYPE_GOLDFISH_LEGACY_TIMER);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(timer), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(timer), 0, 0xff003000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(timer), 0,
+                       qdev_get_gpio_in(pic, 3));
     goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
                                    0xff003000, 0x1000, 3, 1);
+
+    /* RTC is the first dynamically allocated legacy Goldfish device. */
+    rtc = qdev_new(TYPE_GOLDFISH_LEGACY_RTC);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(rtc), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(rtc), 0, 0xff010000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(rtc), 0,
+                       qdev_get_gpio_in(pic, 10));
+    goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
+                                   0xff010000, 0x1000, 10, 1);
+
+    tty = qdev_new(TYPE_GOLDFISH_TTY);
+    qdev_prop_set_chr(tty, "chardev", serial_hd(0));
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(tty), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(tty), 0, 0xff002000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(tty), 0,
+                       qdev_get_gpio_in(pic, 4));
+    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
+                                   0xff002000, 0x1000, 4, 1);
 
     fb = qdev_new(TYPE_GOLDFISH_LEGACY_FB);
     object_property_set_link(OBJECT(fb), "framebuffer-memory",
                              OBJECT(sysmem), &error_fatal);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(fb), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(fb), 0, 0xff010000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(fb), 0, 0xff011000);
     sysbus_connect_irq(SYS_BUS_DEVICE(fb), 0,
-                       qdev_get_gpio_in(pic, 10));
-    goldfish_legacy_bus_add_device(bus, "goldfish_fb", 0,
-                                   0xff010000, 0x1000, 10, 1);
-
-    events = qdev_new(TYPE_GOLDFISH_LEGACY_EVENTS);
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(events), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(events), 0, 0xff011000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(events), 0,
                        qdev_get_gpio_in(pic, 11));
-    goldfish_legacy_bus_add_device(bus, "goldfish_events", 0,
+    goldfish_legacy_bus_add_device(bus, "goldfish_fb", 0,
                                    0xff011000, 0x1000, 11, 1);
 
     /*
-     * The legacy RTC is a separate, dynamically enumerated Goldfish device.
-     * This bring-up assigns the next free slot after framebuffer and events.
+     * Classic Goldfish exposes two fixed SD/MMC slot windows. Their IRQs are
+     * assigned in init order by the legacy allocator: 12, then 13.
      */
-    rtc = qdev_new(TYPE_GOLDFISH_LEGACY_RTC);
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(rtc), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(rtc), 0, 0xff012000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(rtc), 0,
+    sdcard0 = blk_by_name("wear-sdcard");
+    sdcard1 = blk_by_name("wear-sdcard2");
+
+    mmc0 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+    if (sdcard0) {
+        qdev_prop_set_drive(mmc0, "drive", sdcard0);
+    }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc0), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(mmc0), 0, 0xff005000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(mmc0), 0,
                        qdev_get_gpio_in(pic, 12));
-    goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
-                                   0xff012000, 0x1000, 12, 1);
+    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 0,
+                                   0xff005000, 0x1000, 12, 1);
+
+    mmc1 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+    if (sdcard1) {
+        qdev_prop_set_drive(mmc1, "drive", sdcard1);
+    }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc1), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(mmc1), 0, 0xff007000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(mmc1), 0,
+                       qdev_get_gpio_in(pic, 13));
+    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 1,
+                                   0xff007000, 0x1000, 13, 1);
+
+    events = qdev_new(TYPE_GOLDFISH_LEGACY_EVENTS);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(events), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(events), 0, 0xff012000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(events), 0,
+                       qdev_get_gpio_in(pic, 14));
+    goldfish_legacy_bus_add_device(bus, "goldfish_events", 0,
+                                   0xff012000, 0x1000, 14, 1);
 
     /*
-     * API 20 EXT4 pseudo-NAND banks are flat ext4 images (512-byte pages,
-     * no OOB); pass raw system, userdata and cache files directly:
-     * -drive if=none,id=wear-system,file=system.img,format=raw,readonly=on
-     * -drive if=none,id=wear-data,file=userdata.img,format=raw
-     * -drive if=none,id=wear-cache,file=cache.img,format=raw
+     * The historical ARM board registers NAND with ID 0 and no IRQ line.
+     * Its dynamic MMIO slot follows the events device at 0xff013000.
      */
     nand_system = blk_by_name("wear-system");
     nand_userdata = blk_by_name("wear-data");
@@ -139,80 +177,28 @@ static void goldfish_wear_init(MachineState *machine)
     }
     if (nand_system) {
         nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
-        if (nand_system) {
-            qdev_prop_set_drive(nand, "system", nand_system);
-        }
-        if (nand_userdata) {
-            qdev_prop_set_drive(nand, "userdata", nand_userdata);
-        }
-        if (nand_cache) {
-            qdev_prop_set_drive(nand, "cache", nand_cache);
-        }
+        qdev_prop_set_drive(nand, "system", nand_system);
+        qdev_prop_set_drive(nand, "userdata", nand_userdata);
+        qdev_prop_set_drive(nand, "cache", nand_cache);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
-        sysbus_connect_irq(SYS_BUS_DEVICE(nand), 0,
-                           qdev_get_gpio_in(pic, 13));
-        goldfish_legacy_bus_add_device(bus, "goldfish_nand", UINT32_MAX,
-                                       0xff013000, 0x1000, 13, 1);
+        goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
+                                       0xff013000, 0x1000, 0, 0);
     }
 
-    /*
-     * Classic Goldfish ARM exposes two fixed SD/MMC slot windows. Devices are
-     * enumerated even without media; wear-sdcard and wear-sdcard2 are optional
-     * raw 512-byte-sector backends for slot IDs 0 and 1 respectively.
-     * The current IRQ lines are unique bring-up assignments; exact allocation
-     * ordering still needs comparison against the API 20 kernel's bus probe.
-     */
-    sdcard0 = blk_by_name("wear-sdcard");
-    sdcard1 = blk_by_name("wear-sdcard2");
-
-    mmc0 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
-    if (sdcard0) {
-        qdev_prop_set_drive(mmc0, "drive", sdcard0);
-    }
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc0), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(mmc0), 0, 0xff005000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(mmc0), 0,
-                       qdev_get_gpio_in(pic, 14));
-    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 0,
-                                   0xff005000, 0x1000, 14, 1);
-
-    mmc1 = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
-    if (sdcard1) {
-        qdev_prop_set_drive(mmc1, "drive", sdcard1);
-    }
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc1), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(mmc1), 0, 0xff007000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(mmc1), 0,
-                       qdev_get_gpio_in(pic, 16));
-    goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 1,
-                                   0xff007000, 0x1000, 16, 1);
-
+    /* qemu_pipe is a later classic-emulator device and follows NAND. */
     pipe = qdev_new(TYPE_GOLDFISH_LEGACY_PIPE);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(pipe), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(pipe), 0, 0xff015000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(pipe), 0, 0xff014000);
     sysbus_connect_irq(SYS_BUS_DEVICE(pipe), 0,
                        qdev_get_gpio_in(pic, 15));
     goldfish_legacy_bus_add_device(bus, "qemu_pipe", UINT32_MAX,
-                                   0xff015000, 0x2000, 15, 1);
+                                   0xff014000, 0x2000, 15, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
     sysbus_connect_irq(SYS_BUS_DEVICE(bus), 0,
                        qdev_get_gpio_in(pic, 1));
-
-    tty = qdev_new(TYPE_GOLDFISH_TTY);
-    qdev_prop_set_chr(tty, "chardev", serial_hd(0));
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(tty), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(tty), 0, 0xff002000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(tty), 0,
-                       qdev_get_gpio_in(pic, 4));
-
-    timer = qdev_new(TYPE_GOLDFISH_LEGACY_TIMER);
-    sysbus_realize_and_unref(SYS_BUS_DEVICE(timer), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(timer), 0, 0xff003000);
-    sysbus_connect_irq(SYS_BUS_DEVICE(timer), 0,
-                       qdev_get_gpio_in(pic, 3));
 
     s->bootinfo.ram_size = machine->ram_size;
     s->bootinfo.board_id = 1441;
