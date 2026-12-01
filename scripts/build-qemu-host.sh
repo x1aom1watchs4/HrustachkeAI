@@ -59,9 +59,9 @@ fi
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
-WEARCORE_NAND_PAGE_SIZE=4096 \
-WEARCORE_NAND_OOB_SIZE=128 \
-WEARCORE_NAND_ERASE_SIZE=262144 \
+WEARCORE_NAND_PAGE_SIZE=2048 \
+WEARCORE_NAND_OOB_SIZE=64 \
+WEARCORE_NAND_ERASE_SIZE=131072 \
   python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU"
