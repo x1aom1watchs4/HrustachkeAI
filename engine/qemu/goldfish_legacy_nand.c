@@ -509,7 +509,8 @@ static void goldfish_nand_realize(DeviceState *dev, Error **errp)
         bank = &s->banks[s->bank_count++];
         bank->blk = backends[i];
         bank->name = names[i];
-        bank->flags = blk_is_writable(backends[i]) ? 0 : DEV_FLAG_READ_ONLY;
+        bank->flags = bdrv_is_read_only(blk_bs(backends[i])) ?
+                      DEV_FLAG_READ_ONLY : 0;
         bank->page_size = NAND_PAGE_SIZE_DEFAULT;
         bank->oob_size = NAND_OOB_SIZE_DEFAULT;
         bank->erase_size = NAND_ERASE_SIZE_DEFAULT;
