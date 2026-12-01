@@ -91,8 +91,8 @@ def main() -> int:
                     raise AssertionError(f"unexpected Goldfish bus operation {op}")
                 if read(BUS + 0x10) == NAND:
                     assert read(BUS + 0x0c) == 0xffffffff, "NAND platform ID must be -1"
-                    assert read(BUS + 0x18) == 13, "NAND IRQ base mismatch"
-                    assert read(BUS + 0x1c) == 1, "NAND IRQ count mismatch"
+                    assert read(BUS + 0x18) == 0, "NAND must not advertise an IRQ on classic ARM board"
+                    assert read(BUS + 0x1c) == 0, "NAND IRQ count must be zero on classic ARM board"
                     found = True
                     break
             if not found:
