@@ -6,6 +6,7 @@
 #include "hw/irq.h"
 #include "hw/sysbus.h"
 #include "hw/core/cpu.h"
+#include "exec/address-spaces.h"
 #include "system/qtest.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
