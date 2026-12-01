@@ -16,12 +16,12 @@ final class WearCoreRuntime {
 
     @discardableResult
     func touch(phase: Int32, x: Int32, y: Int32) -> Bool {
-        wc_bridge_touch(handle, Int(phase), x, y)
+        wc_bridge_touch(handle, phase, x, y)
     }
 
     @discardableResult
     func button(_ button: Int32, pressed: Bool) -> Bool {
-        wc_bridge_button(handle, Int(button), pressed)
+        wc_bridge_button(handle, button, pressed)
     }
 
     @discardableResult
