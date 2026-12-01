@@ -64,6 +64,56 @@ def main() -> int:
         if (log_dir / "cache.img").exists():
             raise AssertionError("dry-run must not create cache.img")
 
+        # Existing cache images must be raw ext4 and 32 KiB aligned.
+        valid_cache = root / "valid-cache.img"
+        make_ext4_stub(valid_cache)
+        cache_run = subprocess.run(
+            [
+                "bash", str(SCRIPT), str(guest),
+                "--qemu", str(qemu),
+                "--cache-image", str(valid_cache),
+                "--log-dir", str(root / "cache-logs"),
+                "--dry-run",
+            ],
+            text=True, capture_output=True, check=False,
+        )
+        if cache_run.returncode:
+            raise AssertionError(f"valid cache image was rejected: {cache_run.stderr}")
+
+        invalid_cache = root / "invalid-cache.img"
+        cache_data = bytearray(32769)
+        cache_data[1080:1082] = b"\x53\xef"
+        invalid_cache.write_bytes(cache_data)
+        rejected_cache = subprocess.run(
+            [
+                "bash", str(SCRIPT), str(guest),
+                "--qemu", str(qemu),
+                "--cache-image", str(invalid_cache),
+                "--log-dir", str(root / "bad-cache-logs"),
+                "--dry-run",
+            ],
+            text=True, capture_output=True, check=False,
+        )
+        if rejected_cache.returncode == 0 or "32 KiB" not in rejected_cache.stderr:
+            raise AssertionError("boot runner did not reject misaligned cache image")
+
+        # The removable MMC image must satisfy the device's sector/capacity limits.
+        too_small_sd = root / "small-sdcard.img"
+        too_small_sd.write_bytes(bytes(1024 * 1024))
+        rejected_sd = subprocess.run(
+            [
+                "bash", str(SCRIPT), str(guest),
+                "--qemu", str(qemu),
+                "--cache-image", str(valid_cache),
+                "--sdcard", str(too_small_sd),
+                "--log-dir", str(root / "bad-sd-logs"),
+                "--dry-run",
+            ],
+            text=True, capture_output=True, check=False,
+        )
+        if rejected_sd.returncode == 0 or "9 MiB" not in rejected_sd.stderr:
+            raise AssertionError("boot runner did not reject undersized SD-card image")
+
         bad_guest = root / "bad-guest"
         bad_guest.mkdir()
         for filename in ("kernel-qemu", "ramdisk.img", "system.img", "userdata.img"):
