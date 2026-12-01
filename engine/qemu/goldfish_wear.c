@@ -2,7 +2,7 @@
  *
  * Legacy Android ARM Goldfish machine bring-up.
  * The platform bus advertises the bus, serial console, timer and RGB565
- * framebuffer. Events, storage and pipe devices remain future work.
+ * framebuffer and legacy evdev input. Storage and pipe devices remain future work.
  */
 #include "qemu/osdep.h"
 #include "qapi/error.h"
@@ -11,6 +11,7 @@
 #include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
 #include "hw/display/goldfish_legacy_fb.h"
+#include "hw/input/goldfish_legacy_events.h"
 #include "hw/misc/goldfish_legacy_bus.h"
 #include "hw/qdev-properties-system.h"
 #include "exec/address-spaces.h"
@@ -37,6 +38,7 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *tty;
     DeviceState *bus;
     DeviceState *fb;
+    DeviceState *events;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -81,6 +83,14 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(pic, 10));
     goldfish_legacy_bus_add_device(bus, "goldfish_fb", 0,
                                    0xff010000, 0x1000, 10, 1);
+
+    events = qdev_new(TYPE_GOLDFISH_LEGACY_EVENTS);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(events), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(events), 0, 0xff011000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(events), 0,
+                       qdev_get_gpio_in(pic, 11));
+    goldfish_legacy_bus_add_device(bus, "goldfish_events", 0,
+                                   0xff011000, 0x1000, 11, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
