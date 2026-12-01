@@ -7,6 +7,8 @@
 #include "qemu/osdep.h"
 #include "hw/arm/boot.h"
 #include "hw/char/goldfish_tty.h"
+#include "hw/qdev-properties-system.h"
+#include "exec/address-spaces.h"
 #include "hw/irq.h"
 #include "hw/sysbus.h"
 #include "sysemu/char.h"
