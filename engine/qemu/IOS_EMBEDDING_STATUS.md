@@ -28,10 +28,7 @@ script builds a matching iOS sysroot and applies its QEMU 10.0.12 patch set.
 Reference checkout and documented build entry point:
 
 ```sh
-git clone https://github.com/utmapp/UTM.git
-cd UTM
-git checkout 3d4b8d8cb1ce93a8b1a9610695c12487685f0c15
-./scripts/build_dependencies.sh -p ios-tci -a arm64
+bash scripts/build-qemu-ios-utm.sh ../UTM
 ```
 
 This is a macOS/Xcode/Homebrew build, not a Linux cross-compile command. UTM's
