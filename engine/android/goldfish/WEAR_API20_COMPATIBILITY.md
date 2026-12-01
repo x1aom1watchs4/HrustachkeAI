@@ -123,3 +123,12 @@ The qemud service framing and sensor commands are based on AOSP's [ANDROID-QEMUD
 This does **not** implement the complete Android Emulator host service registry. The exact API 20 kernel's register expectations, bus allocation, interrupt behavior, and actual service usage still need confirmation from the supplied guest kernel and a real boot attempt. Device-level qtest coverage is not evidence that Android userspace boots.
 
 Host qtest coverage exercises bus enumeration, channel open/close, connector negotiation, pingpong data round-trip, poll, EAGAIN/read wake signaling, zero service, unknown-service rejection, periodic qemud sensors and the framed boot-properties list/terminator.
+
+
+## Historical Goldfish EXT4 storage mode (verified against emulator source)
+
+The inspected API 20 archive's system and userdata members are ext4 images. Historical AOSP emulator code adds `pagesize=512,extrasize=0` for EXT4-backed Goldfish NAND partitions. This is the flat pseudo-NAND mode: no OOB interleave or ECC packer is used for these volumes. The current QEMU model now defaults to 512-byte pages, zero OOB, and reports a zero MTD erase-size register in this mode; host erase operations retain an internal 64-page granularity.
+
+The API 20 ramdisk fstab requires three ordered MTD devices (system, data, cache). The QEMU machine now rejects partial bank configuration, and the NAND qtest supplies and checks all three banks. The guest package does not provide a cache image, so a separate ext4 cache file must be created for an actual boot attempt.
+
+Primary historical reference: https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (EXT4 pseudo-NAND parameters).
