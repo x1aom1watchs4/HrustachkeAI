@@ -6,7 +6,7 @@ This file separates facts supported by AOSP/Android documentation from assumptio
 
 - Historical Android Wear target: **Android 4.4W / API 20**.
 - Documented Wear AVD CPU/ABI: **ARM / armeabi-v7a**.
-- Documented device profiles: **Android Wear Round** and **Android Wear Square**, each 320 x 320 (hdpi). This project targets the round profile first.
+- The inspected API 20 package's `devices.xml` defines **Android Wear Round** at 320 x 320 and **Android Wear Square** at 280 x 280; both declare 512 MiB RAM. These package-specific values take precedence over generic historical SDK documentation for this target.
 - Documented AVD skin names: `AndroidWearRound` and `AndroidWearSquare`.
 - Android's emulator kernel guidance maps Android 4.4.x (KitKat) to the **Goldfish 3.4 kernel family**. This is a version-family clue, not proof that every Wear API 20 image uses a particular 3.4 branch or config.
 - The matching legacy emulator architecture is the **classic QEMU1 Goldfish** platform. The newer Ranchu board is a different virtual hardware contract.
@@ -35,7 +35,7 @@ This file separates facts supported by AOSP/Android documentation from assumptio
 
 ## Not yet verified
 
-The repository does not yet have a known-good Wear API 20 guest package whose kernel, ramdisk, system image, board config, and boot arguments have been inspected together. Therefore these values remain deliberately unset:
+The user-provided Wear API 20 package has been inspected at the archive/member level, but it is not a known-good boot package: the kernel source/config, board contract, and boot arguments have not been established together. Therefore these values remain deliberately unset:
 
 - exact kernel repository branch and commit;
 - exact ARM defconfig/config fragment;
@@ -48,7 +48,7 @@ Do not pin a kernel commit based only on the generic KitKat-to-3.4 mapping. Firs
 
 ## Next acceptance step
 
-Establish a legally usable API 20 Wear ARM guest package, inspect its boot image and kernel configuration, and record exact source revisions and hashes. Only then pin the emulator source and implement the QEMU ARM board against that guest contract.
+Use the inspected API 20 package to identify the exact kernel source revision/configuration and boot arguments; compare its enabled Goldfish drivers and expected device discovery with the classic QEMU board. Then validate kernel-to-ramdisk boot and UART output under QEMU. Do not treat archive inspection or device-level qtests as a successful guest boot.
 
 ## Historical SDK package lead (not yet verified)
 
@@ -81,7 +81,7 @@ A local copy of `sysimg_wear_arm-20_r04.zip` was inspected without extracting or
 - `armeabi-v7a/kernel-qemu`: 2,372,056 bytes; SHA-256 `a49a19dc5adf61d158e1e3481ee7844175ff6e4d96288358ef98f289dcf9c289`; ARM zImage magic `18286f01` at offset `0x24`.
 - `armeabi-v7a/userdata.img`: 209,715,200 bytes; SHA-256 `7e2dfce4ebfdf0ccb75904c99bbc6325e1705d6105b14275ee349622f43acb73`; ext4 superblock magic at offset 1080 is `53ef`.
 
-The package metadata identifies Android SDK Platform 4.4W.2, revision 4, API 20, ABI `armeabi-v7a`, tag `android-wear`. Its build properties identify build `KDX23C`, Android release `4.4W.2`, SDK `20`, and `ro.build.characteristics=nosdcard,watch`. The device definitions contain Android Wear Square (280 x 280) and Android Wear Round (320 x 320), both with 512 MiB RAM.
+The package metadata identifies Android SDK Platform 4.4W.2, revision 4, API 20, ABI `armeabi-v7a`, tag `android-wear`. Its build properties identify build `KDX23C`, Android release `4.4W.2`, SDK `20`, and `ro.build.characteristics=nosdcard,watch`. The package's `devices.xml` defines Android Wear Square (280 x 280) and Android Wear Round (320 x 320), both with 512 MiB RAM. These are package metadata, not proof that the current QEMU board is compatible.
 
 The ramdisk's `fstab.goldfish` explicitly expects:
 - `/dev/block/mtdblock0` -> `/system` (ext4, read-only)
