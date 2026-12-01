@@ -8,7 +8,8 @@ import tempfile
 import time
 
 BUS = 0xFF001000
-MMC = 0xFF014000
+MMC = 0xFF005000
+MMC1 = 0xFF007000
 IMAGE_SIZE = 16 * 1024 * 1024
 
 
@@ -63,25 +64,34 @@ def main() -> int:
                 raw = value.to_bytes(size, byteorder="little")
                 command(f"write 0x{address:x} {size} 0x{raw.hex()}")
 
-            # Enumerate the optional MMC device on the legacy Goldfish bus.
+            # The classic ARM board exposes two fixed MMC slots. Slot 0 has
+            # media here; slot 1 is still enumerated with no card inserted.
             write(BUS, 0)
-            found = False
+            found0 = False
+            found1 = False
             for _ in range(16):
                 op = read(BUS)
                 if op == 0:
                     break
                 if op != 8:
                     raise AssertionError(f"unexpected Goldfish bus operation {op}")
-                if read(BUS + 0x10) == MMC:
-                    assert read(BUS + 0x0c) == 0xffffffff
-                    assert read(BUS + 0x18) == 14
-                    assert read(BUS + 0x1c) == 1
-                    found = True
-                    break
-            if not found:
-                raise AssertionError("Goldfish MMC was not enumerated at 0xff014000")
+                device_id = read(BUS + 0x0c)
+                base = read(BUS + 0x10)
+                irq = read(BUS + 0x18)
+                irq_count = read(BUS + 0x1c)
+                if base == MMC:
+                    assert device_id == 0, "MMC slot 0 ID mismatch"
+                    assert irq == 14 and irq_count == 1, "MMC slot 0 IRQ metadata mismatch"
+                    found0 = True
+                elif base == MMC1:
+                    assert device_id == 1, "MMC slot 1 ID mismatch"
+                    assert irq == 16 and irq_count == 1, "MMC slot 1 IRQ metadata mismatch"
+                    found1 = True
+            if not found0 or not found1:
+                raise AssertionError("both fixed Goldfish MMC slots must be enumerated")
 
             assert read(MMC + 0x2c) == 1, "SD card should be inserted and writable"
+            assert read(MMC1 + 0x2c) == 0, "empty second slot must report no inserted card"
             write(MMC + 0x04, 0x3)  # enable end-of-command and end-of-data IRQs
             write(MMC + 0x10, 0x1aa)
             write(MMC + 0x0c, 8)  # SEND_IF_COND
@@ -108,7 +118,7 @@ def main() -> int:
             observed = bytes(read(0x4000 + i, 1) for i in range(len(payload)))
             assert observed == payload, "MMC read data differs from written sector"
 
-            print("PASS: Goldfish MMC enumeration, card state, command response, IRQs, and sector read/write.")
+            print("PASS: fixed Goldfish MMC slot 0/1 enumeration, absent-card state, slot 0 command response, IRQs, and sector read/write.")
         finally:
             client.close()
             process.terminate()
