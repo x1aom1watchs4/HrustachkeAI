@@ -53,6 +53,7 @@ enum {
     SERVICE_PINGPONG = 2,
     SERVICE_SENSORS = 3,
     SERVICE_BOOT_PROPERTIES = 4,
+    SERVICE_HW_CONTROL = 5,
 };
 
 typedef struct GoldfishPipeAccessParams {
@@ -186,6 +187,10 @@ static int pipe_connect(GoldfishPipeChannel *p)
                                        pipe_sensors_timer_cb, p);
     } else if (strcmp(name, "qemud:boot-properties") == 0) {
         p->service = SERVICE_BOOT_PROPERTIES;
+        p->buffer = g_byte_array_new();
+        p->input = g_byte_array_new();
+    } else if (strcmp(name, "qemud:hw-control") == 0) {
+        p->service = SERVICE_HW_CONTROL;
         p->buffer = g_byte_array_new();
         p->input = g_byte_array_new();
     } else {
@@ -353,9 +358,15 @@ static int pipe_sensors_send(GoldfishPipeChannel *p,
         if (p->service == SERVICE_BOOT_PROPERTIES) {
             accepted = pipe_boot_properties_command(
                 p, p->input->data + offset + 4, frame_length);
-        } else {
+        } else if (p->service == SERVICE_SENSORS) {
             accepted = pipe_sensors_command(
                 p, p->input->data + offset + 4, frame_length);
+        } else if (p->service == SERVICE_HW_CONTROL) {
+            /* Accept the API-era endpoint, but do not claim to control
+             * backlight or vibration until those devices are modeled. */
+            accepted = true;
+        } else {
+            accepted = false;
         }
         offset += 4 + frame_length;
         if (!accepted) {
@@ -392,7 +403,8 @@ static int pipe_send(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
         return length;
     }
     if (p->service == SERVICE_SENSORS ||
-        p->service == SERVICE_BOOT_PROPERTIES) {
+        p->service == SERVICE_BOOT_PROPERTIES ||
+        p->service == SERVICE_HW_CONTROL) {
         int result = pipe_sensors_send(p, data, length);
         if (result > 0 && p->buffer->len) {
             pipe_wake(s, p, PIPE_WAKE_READ);
