@@ -98,7 +98,7 @@ def main() -> int:
                     found = True
                     break
             if not found:
-                raise AssertionError("Goldfish NAND was not enumerated at 0xff013000")
+                raise AssertionError("Goldfish NAND was not enumerated at 0xff014000")
 
             assert read(NAND + 0x00) == 1, "NAND protocol version mismatch"
             assert read(NAND + 0x04) == 2, "expected system and userdata NAND banks"
