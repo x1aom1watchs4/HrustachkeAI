@@ -11,6 +11,8 @@ struct WearEmulatorView: View {
     @State private var bluetoothEnabled = true
     @State private var batterySaver = false
     @State private var wearCore: WearCoreRuntime?
+    @State private var showBootLogs = false
+    @StateObject private var bootLog = WearBootLogStore()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
         ("Assistant", "mic.fill", .cyan),
@@ -41,6 +43,14 @@ struct WearEmulatorView: View {
                     Text(isPoweredOn ? "ON" : "OFF")
                         .font(.caption2.weight(.bold))
                         .foregroundColor(.secondary)
+                    Button { showBootLogs = true } label: {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.cyan)
+                            .padding(8)
+                            .background(Color.white.opacity(0.08), in: Circle())
+                    }
+                    .accessibilityLabel("Boot logs")
                 }
                 .padding(.horizontal, 20)
                 Spacer(minLength: 4)
@@ -68,7 +78,17 @@ struct WearEmulatorView: View {
             )
         }
         .preferredColorScheme(.dark)
-        .onAppear { wearCore = WearCoreRuntime() }
+        .onAppear {
+            wearCore = WearCoreRuntime()
+            if bootLog.lines.isEmpty {
+                bootLog.record("WearCore app started")
+                bootLog.record("Native input-device model initialized")
+                bootLog.record("Guest serial: not connected — QEMU is not embedded in this iOS prototype", level: "WARN")
+            }
+        }
+        .overlay {
+            if showBootLogs { bootLogScreen }
+        }
     }
 
 
@@ -104,7 +124,8 @@ struct WearEmulatorView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
-                        ForEach(Array(bootLog.lines.enumerated()), id: \\.offset) { index, line in
+                        ForEach(bootLog.lines.indices, id: \.self) { index in
+                            let line = bootLog.lines[index]
                             Text(line)
                                 .font(.system(size: 10, weight: .regular, design: .monospaced))
                                 .foregroundColor(line.contains(" WARN ") ? .orange : .green)
