@@ -1,6 +1,6 @@
 # Experimental Wear API 20 NAND image packer
 
-`scripts/pack-wear-nand.py` converts a **raw** ext4 image into the interleaved
+`scripts/pack-goldfish-nand.py` converts a **raw** ext4 image into the interleaved
 page-data + OOB layout consumed by the project's experimental Goldfish NAND
 backend. It copies each main-area page unchanged and fills that page's OOB bytes
 with `0xff` (erased state).
