@@ -10,9 +10,13 @@ static const gf_legacy_device_desc k_devices[] = {
     { GF_LEGACY_DEVICE_TIMER_RTC, "goldfish_timer",
       GF_LEGACY_TIMER_BASE, GF_LEGACY_MMIO_PAGE_SIZE, 3u, 1u },
     { GF_LEGACY_DEVICE_AUDIO, "goldfish_audio",
-      GF_LEGACY_AUDIO_BASE, GF_LEGACY_MMIO_PAGE_SIZE, 0u, 0u },
+      GF_LEGACY_AUDIO_BASE, GF_LEGACY_MMIO_PAGE_SIZE, GF_LEGACY_IRQ_DYNAMIC, 1u },
     { GF_LEGACY_DEVICE_MMC, "goldfish_mmc",
-      GF_LEGACY_MMC_BASE, GF_LEGACY_MMIO_PAGE_SIZE, 0u, 0u }
+      GF_LEGACY_MMC0_BASE, GF_LEGACY_MMIO_PAGE_SIZE, GF_LEGACY_IRQ_DYNAMIC, 1u },
+    { GF_LEGACY_DEVICE_MEMLOG, "goldfish_memlog",
+      GF_LEGACY_MEMLOG_BASE, GF_LEGACY_MMIO_PAGE_SIZE, 0u, 0u },
+    { GF_LEGACY_DEVICE_MMC, "goldfish_mmc",
+      GF_LEGACY_MMC1_BASE, GF_LEGACY_MMIO_PAGE_SIZE, GF_LEGACY_IRQ_DYNAMIC, 1u }
 };
 
 const gf_legacy_device_desc *gf_legacy_board_devices(size_t *count)
@@ -60,10 +64,22 @@ bool gf_legacy_board_validate(void)
            k_devices[2].base == GF_LEGACY_TTY_BASE &&
            k_devices[3].base == GF_LEGACY_TIMER_BASE &&
            k_devices[4].base == GF_LEGACY_AUDIO_BASE &&
-           k_devices[5].base == GF_LEGACY_MMC_BASE;
+           k_devices[5].base == GF_LEGACY_MMC0_BASE &&
+           k_devices[6].base == GF_LEGACY_MEMLOG_BASE &&
+           k_devices[7].base == GF_LEGACY_MMC1_BASE;
 }
 
 uint32_t gf_legacy_board_machine_id(void)
 {
     return GF_LEGACY_LINUX_MACHINE_ID;
+}
+
+const char *gf_legacy_board_default_cpu(void)
+{
+    return "arm926";
+}
+
+uint32_t gf_legacy_board_cpu_count(void)
+{
+    return 1u;
 }
