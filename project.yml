@@ -8,7 +8,7 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: YES
-    INFOPLIST_KEY_CFBundleDisplayName: HrustachkeAI
+    INFOPLIST_KEY_CFBundleDisplayName: "WearOS Emulator"
 targets:
   HrustachkeAI:
     type: application
@@ -17,8 +17,7 @@ targets:
       - path: Sources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.hrustachke.ai
+        PRODUCT_BUNDLE_IDENTIFIER: com.hrustachke.wearosemulator
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Choose photos to share with HrustachkeAI."
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
