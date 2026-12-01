@@ -1,8 +1,11 @@
 # Experimental Wear API 20 NAND image packer
 
-`scripts/pack-wear-nand.py` is a generic utility for converting a raw data image
-into interleaved page-data + OOB bytes. It is **not required for the inspected
-Wear API 20 EXT4 partitions**.
+`scripts/pack-wear-nand.py` and `scripts/pack-goldfish-nand.py` are generic
+utilities for converting a raw data image into interleaved page-data + OOB
+bytes. Both require explicit page/OOB/erase geometry; there are no hidden
+2048/64 defaults. They are **not required for the inspected Wear API 20 EXT4
+partitions**. The `pack-goldfish-nand.py` regression test also verifies the
+API 20 flat 512/0 configuration produces a byte-identical image.
 
 Historical Android Emulator source configures EXT4-backed Goldfish NAND banks
 with `pagesize=512,extrasize=0`. In that mode the backing files are flat: pass
@@ -28,6 +31,7 @@ Tests:
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_pack_wear_nand.py'
+python3 scripts/test-pack-goldfish-nand.py
 ```
 
 This packer only prepares host-side images. It does not validate NAND register
