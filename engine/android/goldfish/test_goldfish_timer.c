@@ -18,7 +18,7 @@ int main(void)
     assert(gf_timer_is_armed(&timer));
     assert(!gf_timer_irq_level(&timer));
 
-    gf_timer_advance(&timer, UINT64_C(0x10000ffff));
+    gf_timer_advance(&timer, UINT64_C(0x100000fff));
     assert(gf_timer_is_armed(&timer));
     assert(!gf_timer_irq_level(&timer));
 
