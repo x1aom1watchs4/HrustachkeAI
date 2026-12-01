@@ -197,10 +197,20 @@ static bool goldfish_nand_read_marker(GoldfishNANDBank *bank,
     uint64_t sector_offset = marker_offset & ~(uint64_t)(NAND_BLOCK_IO_SIZE - 1);
     size_t in_sector = marker_offset - sector_offset;
 
+    int ret;
+
     if (!bank || !bank->blk || in_sector >= sizeof(sector) ||
         sector_offset > bank->raw_size ||
-        sizeof(sector) > bank->raw_size - sector_offset ||
-        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) < 0) {
+        sizeof(sector) > bank->raw_size - sector_offset) {
+        qemu_log("goldfish-nand: marker read bounds failure offset=0x%" PRIx64
+                 " raw=0x%" PRIx64 "\\n", marker_offset,
+                 bank ? bank->raw_size : 0);
+        return false;
+    }
+    ret = blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0);
+    if (ret < 0) {
+        qemu_log("goldfish-nand: marker sector read failed offset=0x%" PRIx64
+                 " ret=%d\\n", sector_offset, ret);
         return false;
     }
     *marker = sector[in_sector];
@@ -215,14 +225,30 @@ static bool goldfish_nand_write_marker(GoldfishNANDBank *bank,
     uint64_t sector_offset = marker_offset & ~(uint64_t)(NAND_BLOCK_IO_SIZE - 1);
     size_t in_sector = marker_offset - sector_offset;
 
+    int ret;
+
     if (!bank || !bank->blk || in_sector >= sizeof(sector) ||
         sector_offset > bank->raw_size ||
-        sizeof(sector) > bank->raw_size - sector_offset ||
-        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) < 0) {
+        sizeof(sector) > bank->raw_size - sector_offset) {
+        qemu_log("goldfish-nand: marker write bounds failure offset=0x%" PRIx64
+                 " raw=0x%" PRIx64 "\\n", marker_offset,
+                 bank ? bank->raw_size : 0);
+        return false;
+    }
+    ret = blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0);
+    if (ret < 0) {
+        qemu_log("goldfish-nand: marker RMW read failed offset=0x%" PRIx64
+                 " ret=%d\\n", sector_offset, ret);
         return false;
     }
     sector[in_sector] = marker;
-    return blk_pwrite(bank->blk, sector_offset, sizeof(sector), sector, 0) >= 0;
+    ret = blk_pwrite(bank->blk, sector_offset, sizeof(sector), sector, 0);
+    if (ret < 0) {
+        qemu_log("goldfish-nand: marker sector write failed offset=0x%" PRIx64
+                 " ret=%d\\n", sector_offset, ret);
+        return false;
+    }
+    return true;
 }
 
 static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
@@ -306,6 +332,8 @@ static uint32_t goldfish_nand_bad_block(GoldfishNANDBank *bank,
     }
     if (mark_bad) {
         if (bank->flags & DEV_FLAG_READ_ONLY) {
+            qemu_log("goldfish-nand: BLOCK_BAD_SET rejected read-only bank %s\\n",
+                     bank->name);
             return UINT32_MAX;
         }
         marker = 0;
