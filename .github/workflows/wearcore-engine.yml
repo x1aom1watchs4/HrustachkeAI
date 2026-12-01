@@ -39,7 +39,8 @@ jobs:
             engine/src/wearcore_device.c \
             engine/android/goldfish/goldfish_fb.c \
             engine/android/goldfish/goldfish_interrupt.c \
-            engine/android/goldfish/goldfish_bus.c; do
+            engine/android/goldfish/goldfish_bus.c \\
+            engine/android/goldfish/goldfish_legacy_board.c; do
             object="build/ios-arm64/$(basename "${source%.c}").o"
             xcrun --sdk iphoneos clang \
               -std=c11 -Wall -Wextra -Werror -pedantic \
