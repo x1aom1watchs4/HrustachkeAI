@@ -332,6 +332,8 @@ static void gf_events_init(Object *obj)
     gf_events_set_bit(s, EV_ABS, ABS_X);
     gf_events_set_bit(s, EV_ABS, ABS_Y);
     gf_events_set_bit(s, EV_ABS, ABS_Z);
+    gf_events_set_bit(s, EV_REL, REL_DIAL);
+    gf_events_set_bit(s, EV_REL, REL_WHEEL);
 
     s->abs_info[1] = 0x7fff;
     s->abs_info[5] = 0x7fff;
