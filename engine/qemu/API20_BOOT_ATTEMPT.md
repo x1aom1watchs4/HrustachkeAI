@@ -25,7 +25,7 @@ python3 scripts/test-boot-wear-api20.py
 scripts/boot-wear-api20.sh /path/to/extracted/system-image --qemu /path/to/qemu-system-arm --dry-run
 ```
 
-The dry run verifies required files, raw ext4 superblock signatures, image alignment, QEMU executable presence, and prints the final QEMU command without starting a guest or creating a cache image.
+The dry run verifies required files, raw ext4 superblock signatures, system/data/cache image alignment, optional SD-card capacity and sector alignment, QEMU executable presence, and prints the final QEMU command without starting a guest or creating a cache image.
 
 ## Start the diagnostic boot
 
