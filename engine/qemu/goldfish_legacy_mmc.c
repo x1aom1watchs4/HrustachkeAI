@@ -7,6 +7,7 @@
  * system/data/cache remain on the separate Goldfish NAND controller.
  */
 #include "qemu/osdep.h"
+#include "qapi/error.h"
 #include "hw/sysbus.h"
 #include "hw/irq.h"
 #include "hw/qdev-properties-system.h"
@@ -71,7 +72,7 @@ static bool goldfish_mmc_transfer(GoldfishLegacyMMCState *s,
 
     if (!count || count > 65536 || sector > sectors ||
         count > sectors - sector ||
-        (write_to_card && blk_is_read_only(s->drive))) {
+        (write_to_card && bdrv_is_read_only(blk_bs(s->drive)))) {
         return false;
     }
 
