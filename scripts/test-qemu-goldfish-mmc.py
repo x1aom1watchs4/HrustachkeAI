@@ -8,7 +8,7 @@ import tempfile
 import time
 
 BUS = 0xFF001000
-MMC = 0xFF014000
+MMC = 0xFF005000
 IMAGE_SIZE = 16 * 1024 * 1024
 
 
