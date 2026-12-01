@@ -8,6 +8,7 @@
 #include "hw/sysbus.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
+#include "qemu/bitops.h"
 #include "qemu/timer.h"
 #include "hw/timer/goldfish_legacy_timer.h"
 
