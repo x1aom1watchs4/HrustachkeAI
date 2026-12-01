@@ -5,7 +5,7 @@ This file separates facts supported by AOSP/Android documentation from assumptio
 ## Confirmed target properties
 
 - Historical Android Wear target: **Android 4.4W / API 20**.
-- Documented Wear AVD CPU/ABI: **ARM / armeabi-v7a**.
+- Documented Wear AVD CPU/ABI: **ARM / armeabi-v7a**. The historical emulator selects **Cortex-A8** for this ABI; the bring-up machine now uses that CPU model rather than the ARM926/ARMv5 default.
 - The inspected API 20 package's `devices.xml` defines **Android Wear Round** at 320 x 320 and **Android Wear Square** at 280 x 280; both declare 512 MiB RAM. These package-specific values take precedence over generic historical SDK documentation for this target.
 - Documented AVD skin names: `AndroidWearRound` and `AndroidWearSquare`.
 - Android's emulator kernel guidance maps Android 4.4.x (KitKat) to the **Goldfish 3.4 kernel family**. This is a version-family clue, not proof that every Wear API 20 image uses a particular 3.4 branch or config.
