@@ -2,7 +2,8 @@
  *
  * Legacy Android ARM Goldfish machine bring-up.
  * The platform bus advertises the bus, serial console, timer and RGB565
- * framebuffer and legacy evdev input. Storage and pipe devices remain future work.
+ * framebuffer and legacy evdev input. NAND is experimental; MMC and pipes
+ * are not implemented, and the guest boot contract remains unverified.
  */
 #include "qemu/osdep.h"
 #include "qapi/error.h"
@@ -52,8 +53,8 @@ static void goldfish_wear_init(MachineState *machine)
         error_report("goldfish-wear supports exactly one ARM CPU");
         exit(1);
     }
-    if (machine->ram_size == 0 || machine->ram_size > 0x08000000) {
-        error_report("goldfish-wear RAM must be between 1 byte and 128 MiB");
+    if (machine->ram_size == 0 || machine->ram_size > 0x20000000) {
+        error_report("goldfish-wear RAM must be between 1 byte and 512 MiB");
         exit(1);
     }
 
@@ -177,6 +178,9 @@ static void goldfish_wear_machine_class_init(ObjectClass *oc, void *data)
     mc->desc = "Legacy Android ARM Goldfish board (WearCore bring-up)";
     mc->init = goldfish_wear_init;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
+    /* Wear API 20 device RAM is not yet confirmed; 512 MiB is a provisional
+     * ceiling/default suitable for bringing up the historical ARM guest. */
+    mc->default_ram_size = 512 * MiB;
     mc->default_ram_id = "goldfish-wear.ram";
 }
 
