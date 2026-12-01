@@ -24,6 +24,8 @@ on:
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
+      - "scripts/pack-goldfish-nand.py"
+      - "scripts/test-pack-goldfish-nand.py"
       - ".github/workflows/wearcore-engine.yml"
   workflow_dispatch:
 
