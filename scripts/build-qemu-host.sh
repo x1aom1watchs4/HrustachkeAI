@@ -58,4 +58,4 @@ fi
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 
 echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus qtest enumeration."
-echo "LIMITATION: framebuffer, input/events, storage, guest image and Wear OS boot are not integrated or verified yet."
+echo "LIMITATION: framebuffer MMIO and QEMU display path are included; pixel rendering is not yet validated against a booted guest. Input/events, storage, guest image and Wear OS boot remain unverified."
