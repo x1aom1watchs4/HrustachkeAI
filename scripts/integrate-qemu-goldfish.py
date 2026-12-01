@@ -15,6 +15,8 @@ copies = {
     "engine/qemu/goldfish_legacy_pic.h": "include/hw/intc/goldfish_legacy_pic.h",
     "engine/qemu/goldfish_legacy_timer.c": "hw/timer/goldfish_legacy_timer.c",
     "engine/qemu/goldfish_legacy_timer.h": "include/hw/timer/goldfish_legacy_timer.h",
+    "engine/qemu/goldfish_legacy_rtc.c": "hw/timer/goldfish_legacy_rtc.c",
+    "engine/qemu/goldfish_legacy_rtc.h": "include/hw/timer/goldfish_legacy_rtc.h",
     "engine/qemu/goldfish_legacy_bus.c": "hw/misc/goldfish_legacy_bus.c",
     "engine/qemu/goldfish_legacy_bus.h": "include/hw/misc/goldfish_legacy_bus.h",
     "engine/qemu/goldfish_legacy_fb.c": "hw/display/goldfish_legacy_fb.c",
@@ -42,7 +44,7 @@ insert_once(qemu / "hw/intc/meson.build",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_pic.c'))\n")
 insert_once(qemu / "hw/timer/meson.build",
             "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n",
-            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c'))\n")
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c', 'goldfish_legacy_rtc.c'))\n")
 insert_once(qemu / "hw/misc/meson.build",
             "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c'))\n")
@@ -60,4 +62,4 @@ insert_once(qemu / "hw/arm/Kconfig",
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
 (qemu / "hw/arm/goldfish_wear.c").write_text(
     (repo / "engine/qemu/goldfish_wear.c").read_text())
-print("Integrated WearCore legacy Goldfish PIC/timer/bus/framebuffer/events and ARM board sources.")
+print("Integrated WearCore legacy Goldfish PIC/timer/RTC/bus/framebuffer/events and ARM board sources.")
