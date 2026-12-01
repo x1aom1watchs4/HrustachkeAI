@@ -292,7 +292,7 @@ static uint64_t goldfish_mmc_read(void *opaque, hwaddr offset, unsigned size)
     case REG_RESPONSE2: return s->response[2];
     case REG_RESPONSE3: return s->response[3];
     case REG_STATE:
-        return STATE_INSERTED | (blk_is_read_only(s->drive) ? STATE_READ_ONLY : 0);
+        return STATE_INSERTED | (bdrv_is_read_only(blk_bs(s->drive)) ? STATE_READ_ONLY : 0);
     default:
         qemu_log_mask(LOG_UNIMP, "goldfish-mmc: read at 0x%" HWADDR_PRIx "\n",
                       offset);
@@ -374,7 +374,7 @@ static void goldfish_mmc_realize(DeviceState *dev, Error **errp)
         return;
     }
     perm = BLK_PERM_CONSISTENT_READ |
-           (blk_is_read_only(s->drive) ? 0 : BLK_PERM_WRITE);
+           (bdrv_is_read_only(blk_bs(s->drive)) ? 0 : BLK_PERM_WRITE);
     if (blk_set_perm(s->drive, perm, BLK_PERM_ALL, errp) < 0) {
         return;
     }
