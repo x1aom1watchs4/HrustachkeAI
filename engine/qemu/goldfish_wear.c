@@ -25,6 +25,7 @@
 #include "hw/timer/goldfish_legacy_timer.h"
 #include "hw/timer/goldfish_legacy_rtc.h"
 #include "hw/misc/goldfish_legacy_nand.h"
+#include "hw/misc/goldfish_legacy_mmc.h"
 #include "sysemu/block-backend.h"
 
 typedef struct GoldfishWearMachineState {
@@ -46,9 +47,11 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *fb;
     DeviceState *events;
     DeviceState *nand;
+    DeviceState *mmc;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
+    BlockBackend *sdcard;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -148,6 +151,19 @@ static void goldfish_wear_init(MachineState *machine)
                            qdev_get_gpio_in(pic, 13));
         goldfish_legacy_bus_add_device(bus, "goldfish_nand", UINT32_MAX,
                                        0xff013000, 0x1000, 13, 1);
+    }
+
+    /* Optional removable SD card, distinct from the NAND system partitions. */
+    sdcard = blk_by_name("wear-sdcard");
+    if (sdcard) {
+        mmc = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
+        qdev_prop_set_drive(mmc, "drive", sdcard);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(mmc), 0, 0xff014000);
+        sysbus_connect_irq(SYS_BUS_DEVICE(mmc), 0,
+                           qdev_get_gpio_in(pic, 14));
+        goldfish_legacy_bus_add_device(bus, "goldfish_mmc", UINT32_MAX,
+                                       0xff014000, 0x1000, 14, 1);
     }
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
