@@ -6,7 +6,7 @@ WORK="$ROOT/build/qemu-host"
 SRC="$WORK/src"
 OUT="$WORK/build"
 QEMU_TAG="${QEMU_TAG:-v9.2.0}"
-QEMU="$OUT/arm-softmmu/qemu-system-arm"
+QEMU="$OUT/qemu-system-arm"
 
 if ! command -v git >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
   echo "Missing build tools. Install git, ninja-build, make, gcc, pkg-config, Python 3, libglib2.0-dev and libpixman-1-dev." >&2
