@@ -112,7 +112,7 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
                 qemu_log_mask(LOG_GUEST_ERROR,
                               "goldfish-legacy-bus: no guest CPU for GET_NAME\n");
             } else if (qtest_enabled()) {
-                result = address_space_write(&address_space_memory,
+                result = address_space_write(cpu->as,
                                              s->name_address,
                                              MEMTXATTRS_UNSPECIFIED,
                                              (const uint8_t *)entry->name,
