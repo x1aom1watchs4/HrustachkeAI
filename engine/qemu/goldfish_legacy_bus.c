@@ -51,18 +51,24 @@ static uint64_t goldfish_legacy_bus_read(void *opaque, hwaddr offset,
         s->advance_pending = true;
         return OP_ADD_DEVICE;
     case REG_NAME_LEN:
-        entry = &s->devices[s->current];
-        return strlen(entry->name);
     case REG_ID:
-        return s->devices[s->current].id;
     case REG_IO_BASE:
-        return s->devices[s->current].base;
     case REG_IO_SIZE:
-        return s->devices[s->current].size;
     case REG_IRQ_BASE:
-        return s->devices[s->current].irq;
     case REG_IRQ_COUNT:
-        return s->devices[s->current].irq_count;
+        if (s->current >= s->device_count) {
+            return 0;
+        }
+        entry = &s->devices[s->current];
+        switch (offset) {
+        case REG_NAME_LEN: return strlen(entry->name);
+        case REG_ID: return entry->id;
+        case REG_IO_BASE: return entry->base;
+        case REG_IO_SIZE: return entry->size;
+        case REG_IRQ_BASE: return entry->irq;
+        case REG_IRQ_COUNT: return entry->irq_count;
+        default: g_assert_not_reached();
+        }
     default:
         qemu_log_mask(LOG_UNIMP, "goldfish-legacy-bus: read at 0x%" HWADDR_PRIx "\n",
                       offset);
