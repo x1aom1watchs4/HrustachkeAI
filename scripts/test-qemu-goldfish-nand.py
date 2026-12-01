@@ -23,10 +23,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="wearcore-nand-") as temp_dir:
         image = Path(temp_dir) / "system.nand"
         userdata_image = Path(temp_dir) / "userdata.nand"
+        cache_image = Path(temp_dir) / "cache.nand"
         socket_path = str(Path(temp_dir) / "qtest.sock")
         qemu_log = Path(temp_dir) / "qemu.log"
         image.write_bytes(bytes((i % 251 for i in range(IMAGE_SIZE))))
         userdata_image.write_bytes(bytes([0x5a]) * IMAGE_SIZE)
+        cache_image.write_bytes(bytes([0xff]) * IMAGE_SIZE)
 
         process = subprocess.Popen(
             [
@@ -35,6 +37,7 @@ def main() -> int:
                 "-monitor", "none", "-S",
                 "-drive", f"if=none,id=wear-system,file={image},format=raw",
                 "-drive", f"if=none,id=wear-data,file={userdata_image},format=raw,readonly=on",
+                "-drive", f"if=none,id=wear-cache,file={cache_image},format=raw",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
                 "-d", "guest_errors", "-D", str(qemu_log),
             ],
@@ -96,7 +99,7 @@ def main() -> int:
                 raise AssertionError("Goldfish NAND was not enumerated at 0xff013000")
 
             assert read(NAND + 0x00) == 1, "NAND protocol version mismatch"
-            assert read(NAND + 0x04) == 2, "expected system and userdata NAND banks"
+            assert read(NAND + 0x04) == 3, "expected system, userdata and cache NAND banks"
             assert read(NAND + 0x18) == PAGE
             assert read(NAND + 0x1c) == OOB
             assert read(NAND + 0x20) == 0, "EXT4 pseudo-NAND must report zero MTD erase size"
@@ -124,6 +127,16 @@ def main() -> int:
             write(NAND + 0x48, 0x1200)
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == 0xffffffff, "read-only NAND accepted a write"
+            # The third bank must be named cache and writable, matching
+            # the supplied ramdisk's mtdblock2 -> /cache entry.
+            write(NAND + 0x08, 2)
+            assert read(NAND + 0x10) == 0, "cache bank should be writable"
+            assert read(NAND + 0x14) == len("cache")
+            write(NAND + 0x48, 0x1180)
+            write(NAND + 0x44, 0)
+            assert read(NAND + 0x40) == len("cache")
+            cache_name = bytes(read(0x1180 + i, 1) for i in range(len("cache")))
+            assert cache_name == b"cache"
             write(NAND + 0x08, 0)
 
             # Invalid oversized transfers must fail before touching the backend.
