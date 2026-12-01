@@ -47,7 +47,7 @@ insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
-            "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select GOLDFISH_TTY\n\n")
+            "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
 (qemu / "hw/arm/goldfish_wear.c").write_text(
     (repo / "engine/qemu/goldfish_wear.c").read_text())
 print("Integrated WearCore legacy Goldfish PIC/timer and ARM board source.")
