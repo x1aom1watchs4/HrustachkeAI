@@ -82,7 +82,7 @@ static void goldfish_wear_init(MachineState *machine)
     arm_load_kernel(cpu, machine, &s->bootinfo);
 }
 
-static void goldfish_wear_machine_class_init(ObjectClass *oc, const void *data)
+static void goldfish_wear_machine_class_init(ObjectClass *oc, void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
     mc->desc = "Legacy Android ARM Goldfish board (WearCore bring-up)";
