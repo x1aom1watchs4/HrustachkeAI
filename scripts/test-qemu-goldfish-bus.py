@@ -72,7 +72,7 @@ def main() -> int:
                 request = {"execute": name}
                 if arguments is not None:
                     request["arguments"] = arguments
-                qmp_stream.write((json.dumps(request) + "\\r\\n").encode("utf-8"))
+                qmp_stream.write((json.dumps(request) + "\r\n").encode("utf-8"))
                 while True:
                     response = json.loads(qmp_stream.readline())
                     if "return" in response:
