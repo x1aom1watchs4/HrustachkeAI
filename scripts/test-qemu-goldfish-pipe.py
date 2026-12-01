@@ -300,7 +300,7 @@ def main() -> int:
             bad_qemud_channel = CHANNEL + 6
             write(reg(0x08), bad_qemud_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:not-registered\\0"
+            invite = b"pipe:qemud:not-registered\0"
             put_bytes(RAM + 0x1500, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0x1500)
