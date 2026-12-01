@@ -1,6 +1,6 @@
 # Goldfish NAND protocol: verified guest-side contract
 
-Status: protocol research only. No QEMU NAND implementation is present yet.
+Status: QEMU SysBus NAND model is implemented and host-qtested. Exact compatibility with the supplied Wear API 20 kernel remains unverified.
 
 ## Source pairing
 
@@ -71,11 +71,26 @@ The AOSP Goldfish hardware document identifies the platform device as `goldfish_
 
 - [ ] Inspect the actual Wear API 20 kernel config/source and confirm the Goldfish NAND driver and register-header revision.
 - [ ] Verify device enumeration ID, base address, IRQ count, and allocation order against that exact kernel.
-- [ ] Add a QEMU SysBus model with explicit named bank backends; do not silently create or truncate images.
-- [ ] Implement version/count/geometry/name discovery and legacy commands first.
-- [x] Implement page data plus OOB storage, erase blocks, bad-block metadata, and read-only flags (pending QEMU CI and guest validation).
-- [ ] Add QTest for every register, command, bank boundary, guest-buffer boundary, read-only behavior, OOB, erase, and bad-block operation.
+- [x] Add a QEMU SysBus model with explicit named bank backends; do not silently create or truncate images.
+- [x] Implement version/count/geometry/name discovery and legacy commands.
+- [x] Implement page data plus OOB storage, erase blocks, bad-block metadata, and read-only flags.
+- [x] Add host qtest coverage for discovery, named banks, geometry, page-boundary reads/writes, OOB access, read-only behavior, erase, and bad-block operations.
+- [x] Make page/OOB/erase geometry configurable as QOM properties; CI exercises default and alternate geometry.
+- [ ] Verify the actual API 20 kernel's expected geometry and board enumeration against its exact matching historical QEMU/kernel sources.
 - [ ] Only enable optional command-parameter mode after its guest-memory ABI is validated.
 - [ ] Boot a legally usable matching guest and verify MTD partitions appear and system/data/cache images mount.
 
-Until these tests and the guest boot pass, NAND is not implemented and the project cannot claim Android Wear userspace boot.
+Host qtests establish that the current model implements the tested register/data paths for configured geometries. They do not establish that the API 20 kernel expects the default geometry, that ECC/bad-block conventions match the historical emulator, or that the guest mounts system/data/cache. NAND guest compatibility and Android Wear userspace boot remain unverified.
+
+
+## Current QEMU geometry controls
+
+The `goldfish_legacy_nand` device exposes QOM properties `page-size`, `oob-size`, and `erase-size` (logical MTD erase size). Defaults remain 2048, 64, and 131072 bytes and are provisional. Example:
+
+```sh
+-global goldfish_legacy_nand.page-size=4096 \\
+-global goldfish_legacy_nand.oob-size=128 \\
+-global goldfish_legacy_nand.erase-size=262144
+```
+
+All banks share one geometry. The device validates nonzero/bounded geometry, page divisibility of erase size, and raw backing-image alignment. Do not select an override for the Wear guest until the exact API 20 kernel/emulator pair confirms it.
