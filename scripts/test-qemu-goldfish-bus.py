@@ -123,6 +123,7 @@ def main() -> int:
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
                 ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
                 ("goldfish_events", 0, 0xFF011000, 0x1000, 11, 1),
+                ("goldfish_rtc", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -161,6 +162,20 @@ def main() -> int:
                         f"device name copy mismatch: got {actual_name!r}, expected {name!r}; "
                         f"QEMU diagnostics:\\n{qemu_logs}"
                     )
+
+            rtc = 0xFF012000
+            rtc_low = read(rtc + 0x00)
+            rtc_high = read(rtc + 0x04)
+            rtc_time_ns = (rtc_high << 32) | rtc_low
+            if rtc_time_ns % 1_000_000_000 != 0:
+                raise AssertionError("Goldfish RTC time must have whole-second granularity")
+            if not (1_577_836_800_000_000_000 <= rtc_time_ns <= 4_102_444_800_000_000_000):
+                raise AssertionError(f"Goldfish RTC returned implausible Unix time: {rtc_time_ns}")
+            # The legacy RTC accepts alarm writes for compatibility but does
+            # not arm an alarm; CLEAR_INTERRUPT remains a valid register.
+            write(rtc + 0x0C, 0)
+            write(rtc + 0x08, 0)
+            write(rtc + 0x10, 0)
 
             fb = 0xFF010000
             registers = {
@@ -275,7 +290,7 @@ def main() -> int:
             if read(events) != 0 or read(events) != 0 or read(events) != 0:
                 raise AssertionError("Goldfish input queue should be empty after five events")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer and events; framebuffer MMIO/refresh works; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order; guest-memory name copies and end-of-list reads are safe.")
+            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events and RTC; RTC reports whole-second host time; framebuffer MMIO/refresh works; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()
