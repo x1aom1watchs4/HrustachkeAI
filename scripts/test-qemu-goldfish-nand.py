@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Exercise Goldfish NAND discovery and data commands through QEMU qtest."""
 from pathlib import Path
+import os
 import socket
 import subprocess
 import sys
 import tempfile
 import time
 
-PAGE = 2048
-OOB = 64
-ERASE_RAW = (PAGE + OOB) * 64
+PAGE = int(os.environ.get("WEARCORE_NAND_PAGE_SIZE", "2048"))
+OOB = int(os.environ.get("WEARCORE_NAND_OOB_SIZE", "64"))
+ERASE_LOGICAL = int(os.environ.get("WEARCORE_NAND_ERASE_SIZE", str(128 * 1024)))
+ERASE_RAW = (PAGE + OOB) * (ERASE_LOGICAL // PAGE)
 IMAGE_SIZE = ERASE_RAW * 2
 BUS = 0xFF001000
 NAND = 0xFF013000
@@ -33,6 +35,9 @@ def main() -> int:
                 qemu, "-machine", "goldfish-wear", "-accel", "qtest",
                 "-m", "64M", "-display", "none", "-serial", "null",
                 "-monitor", "none", "-S",
+                "-global", f"goldfish_legacy_nand.page-size={PAGE}",
+                "-global", f"goldfish_legacy_nand.oob-size={OOB}",
+                "-global", f"goldfish_legacy_nand.erase-size={ERASE_LOGICAL}",
                 "-drive", f"if=none,id=wear-system,file={image},format=raw",
                 "-drive", f"if=none,id=wear-data,file={userdata_image},format=raw,readonly=on",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
