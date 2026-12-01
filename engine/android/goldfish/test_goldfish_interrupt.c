@@ -18,6 +18,7 @@ int main(void)
     assert(gf_irq_read(&controller, GF_IRQ_REG_NUMBER) == 5u);
 
     gf_irq_set_level(&controller, 2u, true);
+    gf_irq_write(&controller, GF_IRQ_REG_ENABLE, 2u);
     assert(gf_irq_read(&controller, GF_IRQ_REG_STATUS) == 2u);
     assert(gf_irq_read(&controller, GF_IRQ_REG_NUMBER) == 2u);
 
