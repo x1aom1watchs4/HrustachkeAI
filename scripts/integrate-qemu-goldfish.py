@@ -15,6 +15,8 @@ copies = {
     "engine/qemu/goldfish_legacy_pic.h": "include/hw/intc/goldfish_legacy_pic.h",
     "engine/qemu/goldfish_legacy_timer.c": "hw/timer/goldfish_legacy_timer.c",
     "engine/qemu/goldfish_legacy_timer.h": "include/hw/timer/goldfish_legacy_timer.h",
+    "engine/qemu/goldfish_legacy_bus.c": "hw/misc/goldfish_legacy_bus.c",
+    "engine/qemu/goldfish_legacy_bus.h": "include/hw/misc/goldfish_legacy_bus.h",
 }
 for source, target in copies.items():
     destination = qemu / target
@@ -37,6 +39,9 @@ insert_once(qemu / "hw/intc/meson.build",
 insert_once(qemu / "hw/timer/meson.build",
             "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c'))\n")
+insert_once(qemu / "hw/misc/meson.build",
+            "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c'))\n")
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
             "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
