@@ -25,7 +25,7 @@ The ramdisk's `fstab.goldfish` expects three MTD partitions (system/data/cache) 
 After geometry is verified, pack system and userdata with explicit values:
 
 ```sh
-python3 scripts/pack-wear-nand.py system.img system.nand \
+python3 scripts/pack-goldfish-nand.py system.img system.nand \
   --page-size 512 --oob-size 0 --erase-size 32768
 python3 scripts/pack-wear-nand.py userdata.img userdata.nand \
   --page-size PAGE --oob-size OOB --erase-size ERASE
