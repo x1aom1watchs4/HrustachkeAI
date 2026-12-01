@@ -28,6 +28,9 @@ struct GoldfishLegacyNANDState {
     BlockBackend *system;
     BlockBackend *userdata;
     BlockBackend *cache;
+    uint32_t page_size;
+    uint32_t oob_size;
+    uint32_t erase_size;
     GoldfishNANDBank banks[GOLDFISH_NAND_MAX_BANKS];
     uint32_t bank_count;
     uint32_t selected_bank;
