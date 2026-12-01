@@ -169,6 +169,11 @@ static int pipe_connect(GoldfishPipeChannel *p)
         p->connector[p->connector_len - 1] != '\0') {
         return PIPE_ERROR_AGAIN;
     }
+    /* The connector is one complete NUL-terminated string, not a prefix. */
+    if (memchr(p->connector, '\0', p->connector_len) !=
+        p->connector + p->connector_len - 1) {
+        return PIPE_ERROR_INVAL;
+    }
     if (!g_str_has_prefix(p->connector, "pipe:")) {
         return PIPE_ERROR_INVAL;
     }
@@ -201,15 +206,28 @@ static int pipe_connect(GoldfishPipeChannel *p)
     return 0;
 }
 
-static void pipe_sensors_reply(GoldfishPipeChannel *p,
+static bool pipe_sensors_reply(GoldfishPipeChannel *p,
                                 const uint8_t *payload, size_t length)
 {
     char header[5];
+    size_t framed_length;
+
+    /* QEMUD uses a four-hex-digit payload length. Bound the queue too:
+     * a guest that never drains sensor data must not grow host memory forever.
+     */
+    if (length > 0xffffU || length > PIPE_BUFFER_LIMIT - 4U) {
+        return false;
+    }
+    framed_length = length + 4U;
+    if (p->buffer->len > PIPE_BUFFER_LIMIT - framed_length) {
+        return false;
+    }
     g_snprintf(header, sizeof(header), "%04x", (unsigned)length);
     g_byte_array_append(p->buffer, (const uint8_t *)header, 4);
     if (length) {
         g_byte_array_append(p->buffer, payload, length);
     }
+    return true;
 }
 
 static void pipe_sensors_emit(GoldfishPipeChannel *p)
@@ -224,6 +242,11 @@ static void pipe_sensors_emit(GoldfishPipeChannel *p)
                                    "acceleration:0:0:9.81");
     sync_len = g_snprintf(sync, sizeof(sync), "sync:%" PRIu64,
                           p->sensor_time_us);
+    /* Reserve space for both frames before appending either one. */
+    if (p->buffer->len > PIPE_BUFFER_LIMIT -
+        (size_t)acceleration_len - (size_t)sync_len - 8U) {
+        return;
+    }
     pipe_sensors_reply(p, (const uint8_t *)acceleration, acceleration_len);
     pipe_sensors_reply(p, (const uint8_t *)sync, sync_len);
     if (p->owner) {
@@ -257,7 +280,15 @@ static bool pipe_boot_properties_command(GoldfishPipeChannel *p,
         return false;
     }
 
-    /* Wear API 20's supplied AVD profile is hdpi; main keys are not exposed. */
+    /* Wear API 20's supplied AVD profile is hdpi; main keys are not exposed.
+     * Reserve the complete response so a full queue never gets a partial list.
+     */
+    if (p->buffer->len > PIPE_BUFFER_LIMIT -
+        (sizeof(density) - 1 + 4) -
+        (sizeof(mainkeys) - 1 + 4) -
+        (sizeof(terminator) - 1 + 4)) {
+        return false;
+    }
     pipe_sensors_reply(p, density, sizeof(density) - 1);
     pipe_sensors_reply(p, mainkeys, sizeof(mainkeys) - 1);
     pipe_sensors_reply(p, terminator, sizeof(terminator) - 1);
@@ -270,14 +301,12 @@ static bool pipe_sensors_command(GoldfishPipeChannel *p,
     if (length == sizeof("list-sensors") - 1 &&
         memcmp(message, "list-sensors", length) == 0) {
         static const uint8_t mask[] = "1";
-        pipe_sensors_reply(p, mask, sizeof(mask) - 1);
-        return true;
+        return pipe_sensors_reply(p, mask, sizeof(mask) - 1);
     }
     if (length == sizeof("wake") - 1 &&
         memcmp(message, "wake", length) == 0) {
         static const uint8_t wake[] = "wake";
-        pipe_sensors_reply(p, wake, sizeof(wake) - 1);
-        return true;
+        return pipe_sensors_reply(p, wake, sizeof(wake) - 1);
     }
     if (length > sizeof("set-delay:") - 1 &&
         memcmp(message, "set-delay:", sizeof("set-delay:") - 1) == 0) {
