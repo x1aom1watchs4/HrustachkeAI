@@ -56,6 +56,7 @@ if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
 fi
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 
-echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus qtest enumeration."
+echo "PASS: upstream QEMU ARM builds, starts the WearCore Goldfish machine, and passes platform-bus and NAND qtest coverage."
 echo "LIMITATION: framebuffer and input/events adapters pass host smoke tests, but pixel output is not validated against a booted guest. MMC/storage, pipes, exact guest compatibility and Wear OS boot remain unverified."
