@@ -6,7 +6,7 @@ Build a new, standalone emulator engine for iPhone 7 (A10, arm64, iOS 15.8.x) wh
 
 ## First guest target
 
-Use **Android Wear 1.0-era / API 20 (Android 4.4W)** as the first research target. "Android Wear" was the original product name; it was later renamed Wear OS.
+Use **Android Wear 4.4W (API level 20, June 2014)** as the first research target. Android Wear was the original product name; Google later renamed the platform Wear OS. The first SDK release specifically targeted Android Wear at API 20, with round and square watch profiles.
 
 Important qualification: do not assume that a complete, redistributable Google Wear OS image or all Google system applications/services are available as open source. The first boot target may need to be an AOSP-compatible Android 4.4W-era base with an independently implemented watch system layer. Any proprietary Google components must remain outside the project unless their licensing explicitly permits use and redistribution.
 
@@ -34,7 +34,7 @@ The engine should be isolated from the iOS front end so it can be built and test
 ## Hard constraints / risks
 
 - iPhone 7 has no user-accessible hardware virtualization path for this guest. ARM guest execution therefore needs software emulation and may be very slow.
-- A 32-bit ARM guest is a plausible first experiment, but it does not guarantee acceptable performance on the phone.
+- The original Android Wear API 20 emulator target used the ARM `armeabi-v7a` ABI; emulating this 32-bit guest on the phone is only a starting experiment and does not guarantee acceptable performance.
 - iOS code-signing and executable-memory rules constrain dynamic translation. The initial iOS proof should not depend on generating executable code at runtime.
 - Modern Wear OS images are not interchangeable with old Android Wear images. Current official emulator images use the Android Emulator's AVD stack and specific device profiles.
 - Google Play services, Play Store and other proprietary components are not part of a generic AOSP build and must not be represented as included when they are not.
@@ -42,8 +42,9 @@ The engine should be isolated from the iOS front end so it can be built and test
 ## Reference material
 
 - AOSP: [Android Emulator virtual devices and custom system images](https://source.android.com/docs/setup/test/avd)
+- Android Developers: [Android 4.4W (API level 20) platform release notes](https://developer.android.com/tools/releases/platforms)
+- Android Developers: [Original Android Wear API 20 development documentation](https://android.googlesource.com/platform/frameworks/base/+/3f7dac5a1ccf5d464070c1a067d1d50741bdbd0e/docs/html/training/wearables/apps/creating.jd)
 - Android Developers: [Testing on the Wear OS emulator](https://developer.android.com/training/wearables/get-started/emulator)
-- Android Developers: [Wear OS emulator system images and setup](https://developer.android.com/training/wearables/versions/6/setup)
 
 ## Current status
 
