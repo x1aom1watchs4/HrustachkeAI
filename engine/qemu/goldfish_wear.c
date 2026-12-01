@@ -175,16 +175,17 @@ static void goldfish_wear_init(MachineState *machine)
                      "system, userdata, cache (in that order)");
         exit(1);
     }
+    /* The NAND controller exists on the board even when no banks are attached. */
+    nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
     if (nand_system) {
-        nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
         qdev_prop_set_drive(nand, "system", nand_system);
         qdev_prop_set_drive(nand, "userdata", nand_userdata);
         qdev_prop_set_drive(nand, "cache", nand_cache);
-        sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
-        sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
-        goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
-                                       0xff013000, 0x1000, 0, 0);
     }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
+    goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
+                                   0xff013000, 0x1000, 0, 0);
 
     /* qemu_pipe is a later classic-emulator device and follows NAND. */
     pipe = qdev_new(TYPE_GOLDFISH_LEGACY_PIPE);
