@@ -49,3 +49,19 @@ Do not pin a kernel commit based only on the generic KitKat-to-3.4 mapping. Firs
 ## Next acceptance step
 
 Establish a legally usable API 20 Wear ARM guest package, inspect its boot image and kernel configuration, and record exact source revisions and hashes. Only then pin the emulator source and implement the QEMU ARM board against that guest contract.
+
+## Historical SDK package lead (not yet verified)
+
+Historical Android SDK package indexes and archived SDK installation records identify an Android Wear API 20 ARM system-image package named `sysimg_wear_arm-20_r04.zip`, historically hosted at:
+
+`https://dl.google.com/android/repository/sys-img/android-wear/sysimg_wear_arm-20_r04.zip`
+
+This is recorded as a **candidate location only**. Current availability, archive integrity, package contents, redistribution terms, and the exact guest kernel/system compatibility have not been verified. Do not treat the URL as a confirmed working download or commit the binary into this repository.
+
+Once a copy is obtained through an authorized source, run:
+
+```sh
+python3 scripts/inspect-wear-guest.py /path/to/sysimg_wear_arm-20_r04.zip --require-boot-assets --json
+```
+
+Record the archive SHA-256, package metadata, kernel/ramdisk/system image paths and hashes, then inspect the kernel config and boot parameters before changing the board implementation. The inspector intentionally performs no download, extraction, mounting, or execution.
