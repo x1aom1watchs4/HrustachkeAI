@@ -150,8 +150,87 @@ def main() -> int:
             assert get_bytes(RAM + 0x500, 8) == bytes(8)
             write(reg(0x00), 2)
 
-            # Unknown service names must fail closed with PIPE_ERROR_INVAL.
-            bad_channel = CHANNEL + 2
+            # QEMUD's pipe transport uses a four-hex-digit message frame.
+            qemud_channel = CHANNEL + 2
+            write(reg(0x08), qemud_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:boot-properties\\0"
+            put_bytes(RAM + 0x700, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x700)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+            request = b"0004list"
+            put_bytes(RAM + 0x800, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0x800)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x00), 3)
+            assert read(reg(0x04)) == 3, "boot-properties should queue its framed empty-list terminator"
+            write(reg(0x0C), 5)
+            write(reg(0x10), RAM + 0x900)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == 5
+            assert get_bytes(RAM + 0x900, 5) == b"0001\\0"
+            write(reg(0x00), 2)
+
+            sensors_channel = CHANNEL + 3
+            write(reg(0x08), sensors_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:sensors\\0"
+            put_bytes(RAM + 0xA00, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0xA00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+            request = b"000clist-sensors"
+            put_bytes(RAM + 0xB00, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xB00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x0C), 5)
+            write(reg(0x10), RAM + 0xC00)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == 5
+            assert get_bytes(RAM + 0xC00, 5) == b"00010"
+            write(reg(0x00), 2)
+
+            control_channel = CHANNEL + 4
+            write(reg(0x08), control_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:hw-control\\0"
+            put_bytes(RAM + 0xD00, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0xD00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+            control_message = b"power:light:brightness:backlight:50"
+            request = f"{len(control_message):04x}".encode("ascii") + control_message
+            put_bytes(RAM + 0xE00, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xE00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x00), 3)
+            assert read(reg(0x04)) == 2, "hw-control has no response without a modeled control device"
+            write(reg(0x00), 2)
+
+            # Unknown QEMUD service names must fail closed.
+            bad_qemud_channel = CHANNEL + 5
+            write(reg(0x08), bad_qemud_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:not-registered\\0"
+            put_bytes(RAM + 0xF00, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0xF00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
+            write(reg(0x00), 2)
+
+            # Unknown generic pipe services must fail closed with PIPE_ERROR_INVAL.
+            bad_channel = CHANNEL + 6
             write(reg(0x08), bad_channel)
             write(reg(0x00), 1)
             invite = b"pipe:not-registered\0"
@@ -162,7 +241,7 @@ def main() -> int:
             assert read(reg(0x04)) == PIPE_ERROR_INVAL
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, and unknown-service rejection.")
+            print("PASS: qemu_pipe bus enumeration, pingpong transfer, wake signaling, zero service, QEMUD boot-properties/sensors/hw-control framing, and unknown-service rejection.")
             return 0
         finally:
             client.close()
