@@ -91,7 +91,7 @@ def main() -> int:
                     found = True
                     break
             if not found:
-                raise AssertionError("qemu_pipe was not enumerated at 0xff015000")
+                raise AssertionError("qemu_pipe was not enumerated at 0xff014000")
 
             # Open a channel and connect it to the built-in pingpong service.
             write(reg(0x08), CHANNEL)
