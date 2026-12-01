@@ -93,6 +93,23 @@ This is concrete evidence that the guest expects three MTD-backed ext4 volumes p
 
 The kernel is a standalone ARM zImage, but no embedded IKCONFIG marker was found by a simple signature check. Its exact source revision, config, boot arguments, and enabled Goldfish drivers therefore remain unverified. Next compatibility work must prioritize matching the NAND driver's geometry/partition presentation and implementing the Goldfish MMC device; then test the kernel/ramdisk boot protocol under QEMU. Do not claim a successful boot until the actual guest reaches Android userspace.
 
+## Goldfish NAND guest-driver contract (source-verified, geometry still provisional)
+
+The AOSP Goldfish NAND guest driver confirms the legacy MMIO contract used by this board:
+
+- The guest selects a bank, then reads its flags, name length, page size, OOB size, erase-size-in-raw-bytes, and raw capacity from device registers.
+- The guest converts raw capacity into logical MTD capacity by dividing by `page_size + oob_size` and multiplying by `page_size`.
+- Main-area reads and writes convert logical page offsets into interleaved page+OOB offsets. A transfer crossing a page boundary skips the OOB slice.
+- OOB reads and writes address the spare area directly.
+- Erase requests use raw page+OOB lengths; bad-block queries are made at erase-block boundaries.
+
+The current QEMU backend implements those data/OOB address transformations and exposes three ordered banks (system, userdata, cache). Its 2048-byte page, 64-byte OOB and 128-KiB logical erase defaults remain provisional: the guest driver reads geometry from the device and does not establish those values itself. A future boot attempt must use the geometry provided by the matching historical emulator NAND implementation or verified against the exact kernel and image.
+
+Primary source: AOSP `drivers/staging/goldfish/goldfish_nand.c`:
+https://android.googlesource.com/kernel/common/+/78f654f6cce3442937b8c7eb4b640357871363c1/drivers/staging/goldfish/goldfish_nand.c
+
+Relevant source sections: geometry discovery (lines 305-327), page/OOB addressing (lines 136-192 and 200-241), erase translation (lines 102-123), and bad-block addressing (lines 244-286).
+
 ## Legacy Goldfish qemu_pipe transport (experimental)
 
 The Android 4.4-era QEMU source `hw/goldfish_pipe.c` and its matching `hw/goldfish_pipe.h` define a 0x2000-byte MMIO device with registers at offsets 0x00-0x20, commands OPEN/CLOSE/POLL/WRITE_BUFFER/WAKE_ON_WRITE/READ_BUFFER/WAKE_ON_READ, per-channel identifiers, and an IRQ-driven wake queue. The implementation in this repository follows those 32-bit register offsets and command values and advertises the device as `qemu_pipe` on the legacy Goldfish bus.
