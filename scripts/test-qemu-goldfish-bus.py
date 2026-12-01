@@ -74,6 +74,7 @@ def main() -> int:
                 ("goldfish_device_bus", 0xFFFFFFFF, 0xFF001000, 0x1000, 1, 1),
                 ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
+                ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -104,12 +105,38 @@ def main() -> int:
                         f"device name copy mismatch: got {actual_name!r}, expected {name!r}"
                     )
 
+            fb = 0xFF010000
+            registers = {
+                0x00: 320,
+                0x04: 320,
+                0x1C: 32,
+                0x20: 32,
+                0x24: 4,  # HAL_PIXEL_FORMAT_RGB_565
+            }
+            for offset, expected_value in registers.items():
+                actual_value = read(fb + offset)
+                if actual_value != expected_value:
+                    raise AssertionError(
+                        f"framebuffer register 0x{offset:x}: got {actual_value}, expected {expected_value}"
+                    )
+
+            write(fb + 0x0C, 3)  # Enable VSYNC and BASE_FLUSHED status bits.
+            write(fb + 0x10, 0x00200000)
+            if read(fb + 0x10) != 0x00200000:
+                raise AssertionError("framebuffer SET_BASE register did not retain guest address")
+            write(fb + 0x14, 1)
+            if read(fb + 0x14) != 1:
+                raise AssertionError("framebuffer rotation register did not retain value")
+            write(fb + 0x18, 1)
+            if read(fb + 0x18) != 1:
+                raise AssertionError("framebuffer blank register did not retain value")
+            write(fb + 0x18, 0)
             if read(bus) != 0:
                 raise AssertionError("expected OP_DONE after the final platform device")
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
                 raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            print("PASS: Goldfish bus enumerates bus, TTY and timer metadata, copies names into guest RAM, and safely handles end-of-list reads.")
+            print("PASS: Goldfish bus enumerates bus, TTY, timer and framebuffer metadata; framebuffer registers respond; device names copy into guest RAM; end-of-list reads are safe.")
             return 0
         finally:
             client.close()
