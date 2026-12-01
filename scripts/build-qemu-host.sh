@@ -60,6 +60,7 @@ fi
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU"
 
-echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus, NAND and MMC qtest coverage."
-echo "LIMITATION: MMC SD-card command emulation and NAND MTD storage have host qtest coverage, but the exact API20 kernel driver match, pipes, guest compatibility and Wear OS boot remain unverified."
+echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus, NAND, MMC and pipe qtest coverage."
+echo "LIMITATION: MMC and the basic Goldfish pipe controller have host qtest coverage; qemud/sensor/graphics host services, exact API20 kernel integration, guest compatibility and Wear OS boot remain unverified."
