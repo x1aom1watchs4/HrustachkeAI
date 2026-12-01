@@ -137,7 +137,7 @@ static void goldfish_legacy_timer_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq);
 }
 
-static void goldfish_legacy_timer_class_init(ObjectClass *oc, const void *data)
+static void goldfish_legacy_timer_class_init(ObjectClass *oc, void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
     dc->realize = goldfish_legacy_timer_realize;
