@@ -101,6 +101,7 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
             entry = &s->devices[s->current];
             s->name_address = deposit64(s->name_address, 0, 32, value);
             CPUState *cpu = qemu_get_cpu(0);
+            MemTxResult result;
 
             /*
              * The original Goldfish device copies through the guest CPU's
