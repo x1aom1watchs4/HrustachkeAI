@@ -29,25 +29,20 @@ def insert_once(path: Path, needle: str, addition: str) -> None:
         raise SystemExit(f"expected integration anchor missing in {path}: {needle!r}")
     path.write_text(data.replace(needle, needle + addition, 1))
 
+# The machine Kconfig symbol is defined once in hw/arm/Kconfig and consumed
+# by the device and machine Meson source sets.
 insert_once(qemu / "hw/intc/meson.build",
             "system_ss.add(files('intc.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_pic.c'))\n")
-insert_once(qemu / "hw/intc/Kconfig",
-            "config GOLDFISH_PIC\n    bool\n",
-            "\nconfig GOLDFISH_WEAR\n    bool\n")
 insert_once(qemu / "hw/timer/meson.build",
             "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c'))\n")
-insert_once(qemu / "hw/timer/Kconfig",
-            "config ARM_TIMER\n    bool\n    select PTIMER\n",
-            "\nconfig GOLDFISH_WEAR\n    bool\n")
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
             "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select GOLDFISH_TTY\n\n")
-board_src = repo / "engine/qemu/goldfish_wear.c"
-board_dst = qemu / "hw/arm/goldfish_wear.c"
-board_dst.write_text(board_src.read_text())
+(qemu / "hw/arm/goldfish_wear.c").write_text(
+    (repo / "engine/qemu/goldfish_wear.c").read_text())
 print("Integrated WearCore legacy Goldfish PIC/timer and ARM board source.")
