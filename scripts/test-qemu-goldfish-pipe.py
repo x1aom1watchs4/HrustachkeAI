@@ -219,7 +219,11 @@ def main() -> int:
             assert get_bytes(RAM + 0xD00, len(sensor_events)) == sensor_events
 
             # Advancing qtest virtual time must produce a periodic sample.
-            command("clock_step 100000000")
+            clock_response = command("clock_step 100000000")
+            clock_ns = int(clock_response.split()[1], 0)
+            assert clock_ns >= 100000000, (
+                f"qtest virtual clock did not advance as requested: {clock_response}"
+            )
             write(reg(0x00), 3)  # CMD_POLL: confirm data before issuing a read
             sensor_poll = read(reg(0x04))
             assert sensor_poll & 1, "sensor timer did not make the pipe readable"
