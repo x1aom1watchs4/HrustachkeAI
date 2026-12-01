@@ -241,7 +241,7 @@ def main() -> int:
             boot_channel = CHANNEL + 4
             write(reg(0x08), boot_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:boot-properties\\0"
+            invite = b"pipe:qemud:boot-properties\0"
             put_bytes(RAM + 0xF00, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0xF00)
@@ -258,7 +258,7 @@ def main() -> int:
             expected_properties = (
                 b"0017qemu.sf.lcd_density=240"
                 b"0012qemu.hw.mainkeys=0"
-                b"0001\\0"
+                b"0001\0"
             )
             write(reg(0x0C), len(expected_properties))
             write(reg(0x10), RAM + 0x1100)
