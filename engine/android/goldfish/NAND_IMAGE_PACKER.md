@@ -1,35 +1,28 @@
 # Experimental Wear API 20 NAND image packer
 
-`scripts/pack-wear-nand.py` converts a **raw** ext4 image into the interleaved
-page-data + OOB layout consumed by the project's experimental Goldfish NAND
-backend. It copies each main-area page unchanged and fills that page's OOB bytes
-with `0xff` (erased state).
+`scripts/pack-wear-nand.py` is a generic utility for converting a raw data image
+into interleaved page-data + OOB bytes. It is **not required for the inspected
+Wear API 20 EXT4 partitions**.
 
-The tool intentionally requires all geometry values. It does **not** assert
-that the current experimental QEMU defaults (2048-byte pages, 64-byte OOB,
-128-KiB logical erase blocks) match the supplied Wear API 20 kernel. It also
-does not generate ECC, bad-block markers/tables, or Android sparse-image
-decoding. Do not use the example geometry for a boot attempt until it is
-verified against the exact guest kernel driver.
+Historical Android Emulator source configures EXT4-backed Goldfish NAND banks
+with `pagesize=512,extrasize=0`. In that mode the backing files are flat: pass
+`system.img`, `userdata.img`, and the ext4 cache image directly to QEMU. Do not
+run these images through this packer or insert synthetic OOB bytes.
 
-Example after confirming the guest driver's geometry:
+The packer remains useful only for a separately verified nonzero-OOB profile.
+It does not generate ECC, bad-block markers/tables, or decode Android sparse
+images. Its geometry parameters must match the target emulator and kernel.
 
-```sh
-python3 scripts/pack-wear-nand.py system.img system.nand \
-  --page-size 2048 --oob-size 64 --erase-size 131072
-python3 scripts/pack-wear-nand.py userdata.img userdata.nand \
-  --page-size 2048 --oob-size 64 --erase-size 131072
-```
+For a non-API-20 profile only, supply the independently verified page/OOB/erase geometry explicitly. Do not copy generic example values into an API 20 boot configuration.
 
 The input size must be an exact multiple of both page size and logical erase
 size. Output size is:
 
 `(input_size / page_size) * (page_size + oob_size)`
 
-The API 20 ramdisk also expects a third MTD bank for `/cache`; provide a
-separately prepared cache filesystem image and pack it with the same verified
-geometry. The guest additionally expects a Goldfish MMC removable-storage
-device.
+The Wear API 20 ramdisk expects three ordered MTD banks (`system`, `userdata`,
+`cache`) and a Goldfish MMC removable-storage device. The current QEMU machine
+requires all three NAND backends when NAND is enabled.
 
 Tests:
 
