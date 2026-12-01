@@ -13,9 +13,9 @@ The historical AOSP `hw/android_arm.c` initializes a 32-bit ARM board with:
 | Goldfish TTY / serial 0 | `0xff002000` | 4 |
 | Goldfish timer + RTC | `0xff003000` | 3 |
 | Goldfish audio | `0xff004000` | dynamic, 1 line |
-| Goldfish MMC slot 0 | `0xff005000` | dynamic, 1 line |
+| Goldfish MMC slot 0 (ID 0) | `0xff005000` | dynamic, 1 line |
 | Goldfish memlog | `0xff006000` | none |
-| Goldfish MMC slot 1 | `0xff007000` | dynamic, 1 line |
+| Goldfish MMC slot 1 (ID 1) | `0xff007000` | dynamic, 1 line |
 | Goldfish device allocation window | `0xff010000` .. `0xff800000` | base IRQ 10, 22 slots |
 
 The fixed MMIO addresses and device initialization order are taken from the AOSP legacy ARM board source. The board also creates a framebuffer, an events input device and optional battery/NAND/network devices through the dynamic Goldfish device allocator. The framebuffer reports no IRQ in the Goldfish hardware specification; the events device has one IRQ. Those devices receive their allocated addresses/interrupts from the runtime bus and are not assigned guessed addresses in this fixed-map descriptor.
@@ -29,11 +29,15 @@ The historical board defaults to CPU model `arm926`, configures one CPU, maps RA
 - `goldfish_bus.c` models dynamic device enumeration and rejects overlapping MMIO windows.
 - `goldfish_fb.c` and `goldfish_interrupt.c` model selected device protocols independently.
 
-These are portable C contract models. They do not instantiate QEMU devices, connect QEMU IRQ objects, create guest RAM, configure an ARM CPU, or load a kernel.
+These are portable C contract models. The separate QEMU `goldfish-wear` machine now instantiates host-side devices, but its fixed IRQ assignments and overall API 20 kernel compatibility still need guest validation.
+
+## QEMU integration status
+
+The host QEMU machine now maps the two classic MMC slots at `0xff005000` (ID 0) and `0xff007000` (ID 1), and enumerates both even when a card image is not attached. The current host model assigns unique IRQ lines 14 and 16 for bring-up; those IRQ numbers are not yet confirmed against the exact API 20 kernel and historical device-allocation order. QEMU qtests cover slot enumeration, the no-card state, and sector read/write for slot 0.
 
 ## QEMU integration decision
 
-AOSP documents the classic emulator as a heavily modified QEMU 1.10-based codebase under `android/qemu1`; its legacy ARM board and Goldfish devices are not a drop-in patch for stock QEMU 9.2. The current generic QEMU 9.2 ARM build is only a compiler/build smoke test. It is not the selected guest runtime.
+AOSP documents the classic emulator as a heavily modified QEMU 1.10-based codebase under `android/qemu1`; its legacy ARM board and Goldfish devices are not a drop-in patch for stock QEMU 9.2. The current QEMU 9.2 ARM build is a host-side engine build and qtest target. It does not by itself prove Goldfish compatibility or Android guest boot.
 
 The next integration path must be chosen deliberately:
 
