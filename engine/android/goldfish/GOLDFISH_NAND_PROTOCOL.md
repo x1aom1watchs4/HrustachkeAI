@@ -83,7 +83,7 @@ Read-only banks must set READ_ONLY and reject writes/erase. Bounds, integer over
 
 ## Board registration evidence
 
-The AOSP Goldfish hardware document identifies the platform device as `goldfish_nand`, ID -1, with one IRQ. The current WearCore bring-up maps its optional instance at 0xff013000 and advertises IRQ 13/count 1, following the local board's fixed allocation sequence. This is a board-specific provisional map, not proof that the unknown Wear API 20 kernel expects the same dynamic allocation.
+The generic Goldfish hardware specification describes a `goldfish_nand` device with ID -1 and one IRQ. The classic Android ARM board implementation is more specific: its `nand_device` descriptor sets ID 0, size 0x1000, and leaves `irq_count` at zero; it inserts this device after the events device through `goldfish_add_device_no_io`. With the classic ARM dynamic allocation window and no optional NICs, the board assigns NAND MMIO `0xff013000` and no IRQ. The WearCore QEMU board follows that board-specific registration contract, exposes the controller even when no banks are attached, and does not create an IRQ output. This distinction is source-version-specific and must still be checked against the exact API 20 guest kernel.
 
 ## Implementation checklist
 
@@ -96,4 +96,4 @@ The AOSP Goldfish hardware document identifies the platform device as `goldfish_
 - [ ] Confirm the exact API 20 guest kernel's driver revision and confirm the MMIO base/IRQ it binds.
 - [ ] Boot the matching guest and verify `system`, `userdata` and `cache` appear and mount.
 
-Until these tests and the guest boot pass, NAND is not implemented and the project cannot claim Android Wear userspace boot.
+Host-side NAND model and qtests are implemented, but exact API 20 guest-driver binding and Android Wear userspace boot remain unverified.
