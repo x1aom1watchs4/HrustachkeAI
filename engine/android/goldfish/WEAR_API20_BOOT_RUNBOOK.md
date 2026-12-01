@@ -42,7 +42,7 @@ python3 scripts/pack-wear-nand.py cache.ext4 cache.nand \
   --page-size PAGE --oob-size OOB --erase-size ERASE
 ```
 
-Choose cache/SD sizes from the target AVD configuration rather than treating the placeholders above as recommended dimensions.
+Choose cache/SD sizes from the target AVD configuration rather than treating the placeholders above as recommended dimensions. For the ext4 NAND profile, cache size must also be a multiple of 32768 bytes; OOB is zero, so the packer preserves the ext4 image byte-for-byte.
 
 ## 4. Start QEMU and capture logs
 
