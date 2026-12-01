@@ -50,7 +50,7 @@ struct ChatView: View {
                 HStack {
                     TextField("Message HrustachkeAI…", text: $input)
                         .padding(12).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-                    Button { send() } label: { Image(systemName: "arrow.up").bold().frame(width: 44, height: 44).background(.purple, in: Circle()) }
+                    Button { send() } label: { Image(systemName: "arrow.up").fontWeight(.bold).frame(width: 44, height: 44).background(.purple, in: Circle()) }
                         .disabled(busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.padding()
             }
