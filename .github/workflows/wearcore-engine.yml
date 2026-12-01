@@ -12,6 +12,8 @@ on:
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
+      - "scripts/boot-wear-api20.sh"
+      - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - "scripts/pack-goldfish-nand.py"
@@ -26,6 +28,8 @@ on:
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
+      - "scripts/boot-wear-api20.sh"
+      - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - "scripts/pack-goldfish-nand.py"
@@ -102,6 +106,11 @@ jobs:
 
       - name: Validate Goldfish NAND image packer
         run: python3 scripts/test-pack-goldfish-nand.py
+
+      - name: Validate Android Wear API 20 boot runner
+        run: |
+          bash -n scripts/boot-wear-api20.sh
+          python3 scripts/test-boot-wear-api20.py
 
       - name: Build and test WearCore device models
         run: |
