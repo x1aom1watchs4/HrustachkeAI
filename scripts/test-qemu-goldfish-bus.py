@@ -312,7 +312,7 @@ def main() -> int:
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 13")
             write(pic + 0x10, 13)
-            if read(pic + 0x00) != 1 or read(pic + 0x04) != 11:
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != 13:
                 raise AssertionError("Goldfish PIC ENABLE did not restore pending IRQ 13")
 
             delivered = []
