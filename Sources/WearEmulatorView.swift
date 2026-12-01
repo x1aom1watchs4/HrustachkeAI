@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct WearEmulatorView: View {
     @State private var isPoweredOn = true
@@ -11,7 +12,7 @@ struct WearEmulatorView: View {
     @State private var bluetoothEnabled = true
     @State private var batterySaver = false
     @State private var wearCore: WearCoreRuntime?
-    @State private var showBootLogs = false
+    @State private var showBootLogs = true
     @StateObject private var bootLog = WearBootLogStore()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
@@ -105,6 +106,10 @@ struct WearEmulatorView: View {
                         .foregroundColor(.secondary)
                 }
                 Spacer()
+                Button("Copy") {
+                    UIPasteboard.general.string = bootLog.lines.joined(separator: "\n")
+                }
+                .font(.system(size: 11, weight: .semibold))
                 Button("Clear") { bootLog.clear() }
                     .font(.system(size: 11, weight: .semibold))
                 Button {
