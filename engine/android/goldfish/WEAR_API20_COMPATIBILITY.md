@@ -92,3 +92,13 @@ The ramdisk's `fstab.goldfish` explicitly expects:
 This is concrete evidence that the guest expects three MTD-backed ext4 volumes plus a Goldfish MMC device. It does not by itself prove the current QEMU NAND model matches the kernel driver's exact geometry/protocol, nor that the guest will boot.
 
 The kernel is a standalone ARM zImage, but no embedded IKCONFIG marker was found by a simple signature check. Its exact source revision, config, boot arguments, and enabled Goldfish drivers therefore remain unverified. Next compatibility work must prioritize matching the NAND driver's geometry/partition presentation and implementing the Goldfish MMC device; then test the kernel/ramdisk boot protocol under QEMU. Do not claim a successful boot until the actual guest reaches Android userspace.
+
+## Legacy Goldfish qemu_pipe transport (experimental)
+
+The Android 4.4-era QEMU source `hw/goldfish_pipe.c` and its matching `hw/goldfish_pipe.h` define a 0x2000-byte MMIO device with registers at offsets 0x00-0x20, commands OPEN/CLOSE/POLL/WRITE_BUFFER/WAKE_ON_WRITE/READ_BUFFER/WAKE_ON_READ, per-channel identifiers, and an IRQ-driven wake queue. The implementation in this repository follows those 32-bit register offsets and command values and advertises the device as `qemu_pipe` on the legacy Goldfish bus.
+
+The device is mapped provisionally at `0xff015000`, IRQ 15. It resolves guest virtual buffer addresses through QEMU's CPU debug-memory access helper and supports the batch access-parameters register. The first host services are intentionally limited to `pipe:zero`, `pipe:pingpong`, and `pipe:echo` for protocol testing. The connector rejects other service names.
+
+This does **not** implement the Android Emulator's host service registry. In particular, qemud, sensors, camera, graphics, location, and other emulator-specific pipe services are absent. Therefore the device-level pipe protocol can be tested, but this alone is not sufficient to claim a complete Android Wear boot. The exact API 20 kernel's register expectations, bus allocation, interrupt behavior, and use of pipe services still need confirmation from the supplied guest kernel and a real boot attempt.
+
+Host qtest coverage exercises bus enumeration, channel open/close, connector negotiation, pingpong data round-trip, poll, EAGAIN/read wake signaling, zero service, and rejection of an unknown service.
