@@ -198,6 +198,13 @@ def main() -> int:
             assert read(reg(0x04)) == 8
             assert get_bytes(RAM + 0xB00, 8) == b"0004wake"
 
+            request = b"000cset-delay:20"
+            put_bytes(RAM + 0xB80, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xB80)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+
             request = b"0012set:acceleration:1"
             put_bytes(RAM + 0xC00, request)
             write(reg(0x0C), len(request))
@@ -210,9 +217,57 @@ def main() -> int:
             write(reg(0x00), 6)
             assert read(reg(0x04)) == len(sensor_events)
             assert get_bytes(RAM + 0xD00, len(sensor_events)) == sensor_events
+
+            # Advancing qtest virtual time must produce a periodic sample.
+            command("clock_step 20000000")
+            write(reg(0x0C), 64)
+            write(reg(0x10), RAM + 0xD80)
+            write(reg(0x00), 6)
+            streamed_len = read(reg(0x04))
+            assert streamed_len > 0, "sensor timer did not emit a periodic sample"
+            streamed = get_bytes(RAM + 0xD80, streamed_len)
+            assert b"acceleration:0:0:9.81" in streamed
+            assert b"sync:" in streamed
+
+            request = b"0012set:acceleration:0"
+            put_bytes(RAM + 0xE00, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xE00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, unknown-service rejection, and qemud sensors framing/bootstrap.")
+            # boot-properties returns framed key/value messages and a NUL terminator.
+            boot_channel = CHANNEL + 4
+            write(reg(0x08), boot_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:boot-properties\\0"
+            put_bytes(RAM + 0xF00, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0xF00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+
+            request = b"0004list"
+            put_bytes(RAM + 0x1000, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0x1000)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+
+            expected_properties = (
+                b"0017qemu.sf.lcd_density=240"
+                b"0012qemu.hw.mainkeys=0"
+                b"0001\\0"
+            )
+            write(reg(0x0C), len(expected_properties))
+            write(reg(0x10), RAM + 0x1100)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == len(expected_properties)
+            assert get_bytes(RAM + 0x1100, len(expected_properties)) == expected_properties
+            write(reg(0x00), 2)
+
+            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, unknown-service rejection, periodic qemud sensors, and boot-properties.")
             return 0
         finally:
             client.close()
