@@ -19,7 +19,7 @@
 #define GF_FB_PHYS_WIDTH_MM 32
 #define GF_FB_PHYS_HEIGHT_MM 32
 #define GF_FB_REFRESH_NS (NANOSECONDS_PER_SECOND / 30)
-#define GF_FB_MAX_BYTES (4 * MiB)
+#define GF_FB_MAX_BYTES (4 * 1024 * 1024)
 
 enum {
     REG_GET_WIDTH = 0x00,
