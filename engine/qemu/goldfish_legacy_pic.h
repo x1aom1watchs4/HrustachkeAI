@@ -11,6 +11,7 @@ struct GoldfishLegacyPICState {
     SysBusDevice parent_obj;
     MemoryRegion iomem;
     qemu_irq parent_irq;
+    qemu_irq parent_fiq;
     uint32_t levels;
     uint32_t enabled;
 };
