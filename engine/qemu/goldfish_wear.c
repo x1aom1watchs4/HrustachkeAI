@@ -3,7 +3,7 @@
  * Legacy Android ARM Goldfish machine bring-up.
  * The platform bus advertises the bus, serial console, timer, RGB565
  * framebuffer, legacy evdev input, optional experimental NAND and optional
- * SD/MMC. Android pipes are not implemented; guest boot remains unverified.
+ * SD/MMC, qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
