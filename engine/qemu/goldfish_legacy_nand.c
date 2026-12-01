@@ -405,7 +405,9 @@ static uint64_t goldfish_nand_read(void *opaque, hwaddr offset, unsigned size)
     case REG_DEV_ERASE_SIZE:
         /*
          * Historical emulator deliberately reports zero for EXT4 pseudo-NAND
-         * (extrasize=0); nonzero means raw data+OOB bytes per erase block.
+         * (extrasize=0). This disables the guest MTD cache, which the legacy
+         * emulator documented as necessary to avoid ext4 partition corruption.
+         * Nonzero-OOB NAND reports raw data+OOB bytes per erase block.
          */
         return bank && bank->oob_size ?
                (uint64_t)(bank->erase_size / bank->page_size) *
