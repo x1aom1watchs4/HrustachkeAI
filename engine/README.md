@@ -10,25 +10,25 @@ This directory contains the native engine work. The SwiftUI watch shell is a sep
 - A generic upstream QEMU 9.2 ARM host binary can be built in CI. This only proves the generic ARM emulator builds; it does not prove Android Goldfish compatibility.
 - The actual legacy Android ARM Goldfish machine, guest kernel boot, Wear OS system image boot and iPhone 7 execution are not yet implemented or verified.
 
-## Correct guest target
+## Correct guest compatibility target
 
-The intended first guest is the historic Android Wear 4.4W / API 20 ARM environment. It expects the legacy Android emulator's `android_arm` machine, not a generic QEMU `virt` or `versatilepb` board.
+The intended first guest is historic Android Wear 4.4W / API 20 on ARM. AOSP documents two distinct emulator generations: the classic emulator is a heavily modified QEMU 1.10 tree using the legacy Goldfish board; the newer emulator generation uses the Ranchu board. Ranchu is not a drop-in replacement for the 32-bit ARM `android_arm` Goldfish machine.
 
-The AOSP legacy board source shows the required machine ID (1441), Goldfish interrupt controller, dynamic device bus, serial console, timer/RTC, framebuffer, input/events, storage and other peripherals. The board map is recorded in [ANDROID_ARM_BOARD.md](android/goldfish/ANDROID_ARM_BOARD.md).
+The modern Android QEMU mirror inspected during development is based on QEMU 2.12 and provides an ARM64 Ranchu board. It is useful as a reference for some individual devices, but it is not the correct machine baseline for this guest.
 
-Modern QEMU 9.2 contains some Goldfish device implementations in target-specific configurations, but its standard `arm-softmmu` build does not provide the legacy Android ARM machine or the complete old Goldfish device bus. The project must not claim those devices are integrated merely because a different QEMU target contains a Goldfish device implementation.
+AOSP's kernel guidance maps KitKat 4.4 to the Goldfish 3.4 kernel family. The exact guest boot image, kernel config, machine ID and device requirements still need to be identified and matched before implementation is considered compatible.
+
+See [PORTING_PLAN.md](android/goldfish/PORTING_PLAN.md) and [ANDROID_ARM_BOARD.md](android/goldfish/ANDROID_ARM_BOARD.md).
 
 ## Integration strategy
 
-The next implementation target is a compatibility layer for the legacy ARM Goldfish board:
+1. Identify and pin the exact API 20 Wear guest kernel and matching classic AOSP QEMU1 revision.
+2. Build the classic Goldfish ARM machine for desktop TCG.
+3. Port the legacy ARM board, interrupt controller, device bus, timer/RTC, serial console and framebuffer/input devices.
+4. Boot a legally obtained matching kernel and system image on desktop and verify Android userspace and the Wear UI.
+5. Only after a reproducible desktop boot, integrate the engine into iOS and test an interpreter-only path on iPhone 7.
 
-1. Select and pin the AOSP QEMU revision that matches the Android Wear API 20 guest protocol.
-2. Port the ARM board's CPU reset/boot setup, RAM layout, machine ID 1441 and Goldfish interrupt wiring.
-3. Implement and register the Goldfish device bus and required peripherals: framebuffer, events/input, timer/RTC, TTY, storage and Android pipe as demanded by the selected kernel.
-4. Boot a legally obtained matching kernel and system image on a desktop ARM TCG build, capturing serial logs and framebuffer output.
-5. Only after a reproducible desktop boot, integrate the engine into the iOS app and test the interpreter path on the iPhone 7.
-
-A generic QEMU smoke-test binary is not a guest boot test. The app must not be labelled a working Wear OS emulator until the guest actually boots.
+The independent C models in this repository are not a complete virtual board. A generic QEMU smoke-test binary is not a guest boot test. The app must not be labelled a working Wear OS emulator until the guest actually boots.
 
 ## Build portable device models
 
