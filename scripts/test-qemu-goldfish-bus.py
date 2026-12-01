@@ -7,6 +7,9 @@ import sys
 import tempfile
 import time
 
+KEY_HOME = 102
+BTN_TOUCH = 330
+
 
 def main() -> int:
     if len(sys.argv) != 2:
@@ -75,6 +78,7 @@ def main() -> int:
                 ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
                 ("goldfish_fb", 0, 0xFF010000, 0x1000, 10, 1),
+                ("goldfish_events", 0, 0xFF011000, 0x1000, 11, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -145,7 +149,31 @@ def main() -> int:
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
                 raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer and framebuffer metadata; framebuffer registers respond; a virtual refresh reads guest framebuffer RAM and raises/clears VSYNC and BASE_FLUSHED; device names copy into guest RAM; end-of-list reads are safe.")
+            events = 0xFF011000
+            write(events, 0x00000)  # PAGE_NAME
+            name_len = read(events + 0x04)
+            name = bytes(read(events + 0x08 + i, 1) for i in range(name_len)).decode("ascii")
+            if name != "qwerty2":
+                raise AssertionError(f"unexpected Goldfish input device name: {name!r}")
+
+            write(events, 0x10000 + 1)  # PAGE_EVBITS + EV_KEY
+            key_len = read(events + 0x04)
+            key_bits = bytes(read(events + 0x08 + i, 1) for i in range(key_len))
+            if not (key_bits[KEY_HOME // 8] & (1 << (KEY_HOME & 7))):
+                raise AssertionError("Goldfish input device does not advertise KEY_HOME")
+            if not (key_bits[BTN_TOUCH // 8] & (1 << (BTN_TOUCH & 7))):
+                raise AssertionError("Goldfish input device does not advertise BTN_TOUCH")
+
+            write(events, 0x20000 | 3)  # PAGE_ABSDATA; completes input init.
+            if read(events + 0x04) != 48:
+                raise AssertionError("Goldfish input ABS metadata must contain three four-word tuples")
+            abs_data = bytes(read(events + 0x08 + i, 1) for i in range(48))
+            abs_x_max = int.from_bytes(abs_data[4:8], "little")
+            abs_y_max = int.from_bytes(abs_data[20:24], "little")
+            if abs_x_max != 0x7fff or abs_y_max != 0x7fff:
+                raise AssertionError("Goldfish touchscreen ABS ranges are incorrect")
+
+            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer and events; framebuffer MMIO/refresh works; input device exposes legacy name, key/touch capability bits and ABS axis metadata; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()
