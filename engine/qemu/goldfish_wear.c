@@ -185,9 +185,6 @@ static void goldfish_wear_init(MachineState *machine)
                                    0xff001000, 0x1000, 1, 1);
     goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
                                    0xff003000, 0x1000, 3, 1);
-    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
-                                   0xff002000, 0x1000, 4, 1);
-
     /* RTC is the first dynamically allocated legacy Goldfish device. */
     rtc = qdev_new(TYPE_GOLDFISH_LEGACY_RTC);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(rtc), &error_fatal);
@@ -196,6 +193,9 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(pic, 10));
     goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
                                    0xff010000, 0x1000, 10, 1);
+
+    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
+                                   0xff002000, 0x1000, 4, 1);
 
     fb = qdev_new(TYPE_GOLDFISH_LEGACY_FB);
     object_property_set_link(OBJECT(fb), "framebuffer-memory",
