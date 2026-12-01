@@ -93,13 +93,30 @@ This is concrete evidence that the guest expects three MTD-backed ext4 volumes p
 
 The kernel is a standalone ARM zImage, but no embedded IKCONFIG marker was found by a simple signature check. Its exact source revision, config, boot arguments, and enabled Goldfish drivers therefore remain unverified. Next compatibility work must prioritize matching the NAND driver's geometry/partition presentation and implementing the Goldfish MMC device; then test the kernel/ramdisk boot protocol under QEMU. Do not claim a successful boot until the actual guest reaches Android userspace.
 
+## Goldfish NAND guest-driver contract (source-verified, geometry still provisional)
+
+The AOSP Goldfish NAND guest driver confirms the legacy MMIO contract used by this board:
+
+- The guest selects a bank, then reads its flags, name length, page size, OOB size, erase-size-in-raw-bytes, and raw capacity from device registers.
+- The guest converts raw capacity into logical MTD capacity by dividing by `page_size + oob_size` and multiplying by `page_size`.
+- Main-area reads and writes convert logical page offsets into interleaved page+OOB offsets. A transfer crossing a page boundary skips the OOB slice.
+- OOB reads and writes address the spare area directly.
+- Erase requests use raw page+OOB lengths; bad-block queries are made at erase-block boundaries.
+
+The current QEMU backend implements those data/OOB address transformations and exposes three ordered banks (system, userdata, cache). Its 2048-byte page, 64-byte OOB and 128-KiB logical erase defaults remain provisional: the guest driver reads geometry from the device and does not establish those values itself. A future boot attempt must use the geometry provided by the matching historical emulator NAND implementation or verified against the exact kernel and image.
+
+Primary source: AOSP `drivers/staging/goldfish/goldfish_nand.c`:
+https://android.googlesource.com/kernel/common/+/78f654f6cce3442937b8c7eb4b640357871363c1/drivers/staging/goldfish/goldfish_nand.c
+
+Relevant source sections: geometry discovery (lines 305-327), page/OOB addressing (lines 136-192 and 200-241), erase translation (lines 102-123), and bad-block addressing (lines 244-286).
+
 ## Legacy Goldfish qemu_pipe transport (experimental)
 
 The Android 4.4-era QEMU source `hw/goldfish_pipe.c` and its matching `hw/goldfish_pipe.h` define a 0x2000-byte MMIO device with registers at offsets 0x00-0x20, commands OPEN/CLOSE/POLL/WRITE_BUFFER/WAKE_ON_WRITE/READ_BUFFER/WAKE_ON_READ, per-channel identifiers, and an IRQ-driven wake queue. The implementation in this repository follows those 32-bit register offsets and command values and advertises the device as `qemu_pipe` on the legacy Goldfish bus.
 
 The device is mapped provisionally at `0xff015000`, IRQ 15. It resolves guest virtual buffer addresses through QEMU's CPU debug-memory access helper and supports the batch access-parameters register. The initial host services include `pipe:zero`, `pipe:pingpong`, and `pipe:echo` for transport testing.
 
-The experimental `qemud:sensors` service implements the API-era four-hex-digit message framing. `list-sensors` advertises only one deterministic accelerometer, `wake` is echoed, `set-delay` controls a QEMU virtual-clock timer, and enabling acceleration emits an immediate sample followed by periodic acceleration/sync frames until disabled or the pipe closes. The stream is deterministic and is not connected to physical iPhone motion sensors. It does not model device orientation or provide magnetic-field, temperature, or proximity sensors. The experimental `qemud:boot-properties` service answers `list` with framed `qemu.sf.lcd_density=240` and `qemu.hw.mainkeys=0` properties followed by a framed NUL terminator. These two values are provisional Wear-profile defaults, not confirmed by an Android guest boot. GSM/GPS, camera, graphics, and control services remain unsupported and are rejected.
+The experimental `qemud:sensors` service implements the API-era four-hex-digit message framing. `list-sensors` advertises only one deterministic accelerometer, `wake` is echoed, `set-delay` controls a QEMU virtual-clock timer, and enabling acceleration emits an immediate sample followed by periodic acceleration/sync frames until disabled or the pipe closes. The stream is deterministic and is not connected to physical iPhone motion sensors. It does not model device orientation or provide magnetic-field, temperature, or proximity sensors. The experimental `qemud:boot-properties` service answers `list` with framed `qemu.sf.lcd_density=240` and `qemu.hw.mainkeys=0` properties followed by a framed NUL terminator. These two values are provisional Wear-profile defaults, not confirmed by an Android guest boot. `qemud:hw-control` is registered as a no-op endpoint: it accepts framed commands but does not change backlight or vibration because those device models are not connected. GSM/GPS, camera, and graphics services remain unsupported and are rejected.
 
 The qemud service framing and sensor commands are based on AOSP's [ANDROID-QEMUD.TXT](https://android.googlesource.com/platform/external/qemu/+/master/docs/ANDROID-QEMUD.TXT), [ANDROID-QEMUD-SERVICES.TXT](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/ANDROID-QEMUD-SERVICES.TXT), and historical [hw-sensors.c](https://android.googlesource.com/platform/external/qemu/+/master/android/hw-sensors.c). The guest pipe connector convention is documented in [ANDROID-QEMU-PIPE.TXT](https://android.googlesource.com/platform/external/qemu/+/master/docs/ANDROID-QEMU-PIPE.TXT).
 

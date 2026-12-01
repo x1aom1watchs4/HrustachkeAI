@@ -26,7 +26,7 @@ def main() -> int:
             [
                 qemu, "-machine", "goldfish-wear", "-accel", "qtest",
                 "-m", "64M", "-display", "none", "-serial", "null",
-                "-monitor", "none", "-S",
+                "-monitor", "none",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
@@ -219,12 +219,21 @@ def main() -> int:
             assert get_bytes(RAM + 0xD00, len(sensor_events)) == sensor_events
 
             # Advancing qtest virtual time must produce a periodic sample.
-            command("clock_step 20000000")
+            clock_response = command("clock_step 100000000")
+            clock_ns = int(clock_response.split()[1], 0)
+            assert clock_ns >= 100000000, (
+                f"qtest virtual clock did not advance as requested: {clock_response}"
+            )
+            write(reg(0x00), 3)  # CMD_POLL: confirm data before issuing a read
+            sensor_poll = read(reg(0x04))
+            assert sensor_poll & 1, "sensor timer did not make the pipe readable"
             write(reg(0x0C), 64)
             write(reg(0x10), RAM + 0xD80)
             write(reg(0x00), 6)
             streamed_len = read(reg(0x04))
-            assert streamed_len > 0, "sensor timer did not emit a periodic sample"
+            assert 0 < streamed_len <= 64, (
+                f"sensor timer read returned invalid length/status: {streamed_len:#x}"
+            )
             streamed = get_bytes(RAM + 0xD80, streamed_len)
             assert b"acceleration:0:0:9.81" in streamed
             assert b"sync:" in streamed
@@ -267,7 +276,43 @@ def main() -> int:
             assert get_bytes(RAM + 0x1100, len(expected_properties)) == expected_properties
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, unknown-service rejection, periodic qemud sensors, and boot-properties.")
+            # hw-control is registered but intentionally has no modeled
+            # backlight/vibrator response yet.
+            control_channel = CHANNEL + 5
+            write(reg(0x08), control_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:hw-control\0"
+            put_bytes(RAM + 0x1200, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x1200)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+            control_message = b"power:light:brightness:backlight:50"
+            request = f"{len(control_message):04x}".encode("ascii") + control_message
+            put_bytes(RAM + 0x1300, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0x1300)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x0C), 8)
+            write(reg(0x10), RAM + 0x1400)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == PIPE_ERROR_AGAIN
+            write(reg(0x00), 2)
+
+            # Unknown QEMUD service names are rejected at connector time.
+            bad_qemud_channel = CHANNEL + 6
+            write(reg(0x08), bad_qemud_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:not-registered\0"
+            put_bytes(RAM + 0x1500, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x1500)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
+            write(reg(0x00), 2)
+
+            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, qemud sensors/boot-properties/hw-control, and unknown-service rejection.")
             return 0
         finally:
             client.close()
