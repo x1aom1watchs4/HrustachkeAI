@@ -2,6 +2,28 @@
 
 #include <string.h>
 
+static uint32_t count_bits(uint32_t value)
+{
+    uint32_t count = 0u;
+
+    while (value != 0u) {
+        count += value & 1u;
+        value >>= 1;
+    }
+    return count;
+}
+
+static uint32_t first_set_bit(uint32_t value)
+{
+    uint32_t index = 0u;
+
+    while ((value & 1u) == 0u) {
+        value >>= 1;
+        index++;
+    }
+    return index;
+}
+
 void gf_irq_init(gf_interrupt_controller *controller)
 {
     if (controller != NULL) {
@@ -36,9 +58,9 @@ uint32_t gf_irq_read(gf_interrupt_controller *controller, uint32_t offset)
     pending = controller->levels & controller->enabled;
     switch (offset) {
     case GF_IRQ_REG_STATUS:
-        return (uint32_t)__builtin_popcount(pending);
+        return count_bits(pending);
     case GF_IRQ_REG_NUMBER:
-        return pending == 0u ? 0u : (uint32_t)__builtin_ctz(pending);
+        return pending == 0u ? 0u : first_set_bit(pending);
     default:
         return 0u;
     }
