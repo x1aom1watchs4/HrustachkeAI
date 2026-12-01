@@ -1,32 +1,35 @@
-# HrustachkeAI
+# WearOS Emulator (iPhone)
 
-A native SwiftUI multi-model AI assistant for iPhone, powered by OpenRouter.
+An iOS 15-compatible interactive watch-interface prototype for iPhone 7.
 
-## Features
+## Current implementation
 
-- Multi-model chat through OpenRouter (bring your own API key).
-- Model catalogue loaded from OpenRouter.
-- Agent workspace with explicit tool approval and execution history.
-- Embedded web browser using WKWebView.
-- Sandboxed app-workspace terminal (not a device-wide shell).
-- File manager for the app's workspace and user-selected documents.
-- GitHub Actions workflow that builds an unsigned IPA artifact on macOS.
+- Round virtual watch body with a simulated display.
+- Side power, volume-up, volume-down and digital-crown controls.
+- Watch face with live time and date.
+- App drawer with selectable preview screens.
+- Quick settings for Wi-Fi, Bluetooth and battery-saver state.
+- Brightness control and a simulated volume indicator.
+- Built with SwiftUI and targeted at iOS 15.0 or later.
 
-## Build locally
+## Important: emulator status
 
-This repository uses XcodeGen. Install it (`brew install xcodegen`), then run:
+This version is an interactive Wear OS-style interface prototype. It does **not** boot the genuine Wear OS operating system, run Wear OS APKs, or include a QEMU/Android virtualization core yet.
+
+A genuine system emulator is a separate engineering stage. On iPhone 7, hardware virtualization is not available; any Android/Wear OS guest would need software CPU emulation, and performance, graphics, device drivers and compatibility would need to be validated. The current iOS app should not be described as a full Wear OS emulator until that guest system can actually boot and be used.
+
+## Build
+
+The project uses XcodeGen:
 
 ```sh
+brew install xcodegen
 xcodegen generate
-xcodebuild -project HrustachkeAI.xcodeproj -scheme HrustachkeAI -sdk iphonesimulator -configuration Debug build
+xcodebuild -project HrustachkeAI.xcodeproj -scheme HrustachkeAI -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO build
 ```
-
-OpenRouter API keys are entered in Settings and stored in the iOS Keychain. Do not commit secrets.
 
 ## GitHub Actions
 
-Push to `main` or run **Actions → iOS Build → Run workflow**. Download the `HrustachkeAI-unsigned-ipa` artifact from the workflow run. The unsigned IPA is a build artifact, not directly installable on a normal iPhone until it is signed with an appropriate certificate and provisioning profile.
+Push to `main` or run **Actions → iOS Build → Run workflow**. The workflow uploads an unsigned IPA artifact named `WearOSEmulator-unsigned-ipa`.
 
-## iOS security boundaries
-
-The app cannot obtain unrestricted access to other apps, private app data, or the iOS system shell. Browser, terminal, and file operations are limited to capabilities provided by iOS and user-authorized documents. Terminal commands execute only in the app's sandboxed workspace.
+The IPA is unsigned and must be installed using a compatible signing/installation workflow. A successful CI build only confirms compilation; it does not prove that the app runs correctly on an iPhone 7.
