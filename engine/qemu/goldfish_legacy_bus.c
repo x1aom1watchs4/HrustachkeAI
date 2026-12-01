@@ -99,14 +99,14 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
         if (s->current < s->device_count) {
             entry = &s->devices[s->current];
             s->name_address = deposit64(s->name_address, 0, 32, value);
-            CPUState *cpu = qemu_get_cpu(0);
+            CPUState *cpu = first_cpu;
             MemTxResult result;
 
             /*
              * The original Goldfish device copies through the guest CPU's
              * virtual address translation. QTest runs with the CPU halted and
-             * uses physical addresses directly, so use that CPU's address
-             * space for the test transport instead.
+             * uses the first CPU's address space directly. Use the exact
+             * CPU object QTest uses (first_cpu), not an index lookup.
              */
             if (!cpu) {
                 qemu_log_mask(LOG_GUEST_ERROR,
