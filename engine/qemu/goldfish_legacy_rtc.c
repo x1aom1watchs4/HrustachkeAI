@@ -26,8 +26,12 @@ static uint64_t goldfish_legacy_rtc_read(void *opaque, hwaddr offset,
     GoldfishLegacyRTCState *s = opaque;
     switch (offset) {
     case REG_TIME_LOW:
+        /*
+         * QEMU_CLOCK_REALTIME is an elapsed-time clock, not Unix time.
+         * Goldfish RTC exposes wall-clock nanoseconds, so use HOST.
+         */
         s->latched_time =
-            (qemu_clock_get_ns(QEMU_CLOCK_REALTIME) / NANOSECONDS_PER_SECOND) *
+            (qemu_clock_get_ns(QEMU_CLOCK_HOST) / NANOSECONDS_PER_SECOND) *
             NANOSECONDS_PER_SECOND;
         return (uint32_t)s->latched_time;
     case REG_TIME_HIGH:
