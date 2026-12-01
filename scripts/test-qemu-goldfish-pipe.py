@@ -277,7 +277,7 @@ def main() -> int:
             control_channel = CHANNEL + 5
             write(reg(0x08), control_channel)
             write(reg(0x00), 1)
-            invite = b"pipe:qemud:hw-control\\0"
+            invite = b"pipe:qemud:hw-control\0"
             put_bytes(RAM + 0x1200, invite)
             write(reg(0x0C), len(invite))
             write(reg(0x10), RAM + 0x1200)
@@ -294,6 +294,18 @@ def main() -> int:
             write(reg(0x10), RAM + 0x1400)
             write(reg(0x00), 6)
             assert read(reg(0x04)) == PIPE_ERROR_AGAIN
+            write(reg(0x00), 2)
+
+            # Unknown QEMUD service names are rejected at connector time.
+            bad_qemud_channel = CHANNEL + 6
+            write(reg(0x08), bad_qemud_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:not-registered\\0"
+            put_bytes(RAM + 0x1500, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x1500)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
             write(reg(0x00), 2)
 
             print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, qemud sensors/boot-properties/hw-control, and unknown-service rejection.")
