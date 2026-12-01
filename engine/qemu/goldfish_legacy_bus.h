@@ -25,6 +25,7 @@ struct GoldfishLegacyBusState {
     GoldfishLegacyBusEntry devices[GOLDFISH_LEGACY_BUS_MAX_DEVICES];
     uint32_t device_count;
     uint32_t current;
+    bool advance_pending;
     uint64_t name_address;
 };
 
