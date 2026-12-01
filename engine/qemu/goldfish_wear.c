@@ -9,7 +9,6 @@
 #include "qemu/error-report.h"
 #include "hw/arm/boot.h"
 #include "hw/boards.h"
-#include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
 #include "hw/misc/goldfish_legacy_bus.h"
 #include "hw/qdev-properties-system.h"
