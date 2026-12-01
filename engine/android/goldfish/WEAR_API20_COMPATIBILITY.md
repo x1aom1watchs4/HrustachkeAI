@@ -102,3 +102,14 @@ The device is mapped provisionally at `0xff015000`, IRQ 15. It resolves guest vi
 This does **not** implement the Android Emulator's host service registry. In particular, qemud, sensors, camera, graphics, location, and other emulator-specific pipe services are absent. Therefore the device-level pipe protocol can be tested, but this alone is not sufficient to claim a complete Android Wear boot. The exact API 20 kernel's register expectations, bus allocation, interrupt behavior, and use of pipe services still need confirmation from the supplied guest kernel and a real boot attempt.
 
 Host qtest coverage exercises bus enumeration, channel open/close, connector negotiation, pingpong data round-trip, poll, EAGAIN/read wake signaling, zero service, and rejection of an unknown service.
+
+
+## QEMUD over Goldfish pipe (experimental, Android 4.4 protocol)
+
+The Android 4.4 external/QEMU source documents a second QEMUD transport over the Goldfish pipe service named `qemud`. Guest pipe names take the form `pipe:qemud:<service>`; QEMUD payloads use a four-character hexadecimal length prefix. The implementation in `goldfish_legacy_pipe.c` now parses fragmented QEMUD frames and supports these initial service endpoints:
+
+- `boot-properties`: accepts `list` and returns the protocol's one-byte NUL terminator. No host-injected boot properties are configured yet.
+- `sensors`: answers `list-sensors` with mask `0` because no sensor device backend is connected; echoes the documented `wake` request.
+- `hw-control`: accepts framed control requests but performs no hardware action because no backlight/vibrator model is connected.
+
+Other QEMUD service names, including ADB/GPS/GSM, are rejected rather than simulated. This is a minimal service subset, not the complete Android Emulator QEMUD implementation. Qtest coverage verifies framing, the boot-properties terminator, the empty sensor mask, no-op control handling, and unknown-service rejection. The exact guest init path and full API 20 boot still require an actual boot test.
