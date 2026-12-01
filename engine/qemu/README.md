@@ -9,6 +9,7 @@ The host-side QEMU integration is pinned to upstream QEMU `v9.2.0` and is applie
 - A legacy Goldfish platform-bus adapter at `0xff001000`, implementing legacy device enumeration, IRQ signaling and guest-physical-memory name copies.
 - QEMU's Goldfish TTY at `0xff002000`, connected to the first serial backend.
 - A legacy Goldfish timer adapter at `0xff003000`, driven by QEMU's virtual clock.
+- A legacy Goldfish RTC adapter at `0xff012000`, reporting host wall-clock time in whole-second nanoseconds and accepting the legacy no-op alarm/clear registers.
 - A legacy RGB565 framebuffer adapter at `0xff010000`, with guest RAM reads, display refresh, rotation/blank controls, VSYNC and BASE_FLUSHED status.
 - A legacy Goldfish events/input adapter at `0xff011000`, with an event FIFO and QEMU input-event integration.
 
@@ -27,7 +28,7 @@ Still missing or not verified:
 - A legally usable, exact Android Wear 4.4W / API 20 ARM guest package (kernel, ramdisk and system image) whose components are known to match.
 - Booting that guest through the legacy `android_arm` Goldfish contract and confirming kernel device discovery from serial logs.
 - Exact API 20 guest compatibility for the currently implemented framebuffer and events adapters.
-- Legacy RTC behavior as expected by the target guest, plus MMC/storage and pipe devices required by the actual kernel/userspace.
+- Legacy Exact RTC allocation/order expected by the target guest remains provisional; MMC/storage and pipe devices required by the actual kernel/userspace are still missing.
 - Android userspace startup and the Wear watch UI.
 - Embedding/running the CPU emulator and guest device loop inside the iOS app, then measuring performance on iPhone 7.
 
