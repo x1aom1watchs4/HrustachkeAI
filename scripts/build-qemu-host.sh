@@ -25,6 +25,7 @@ cd "$OUT"
 "$SRC/configure" \
   --target-list=arm-softmmu \
   --disable-werror \
+  --extra-cflags=-Wno-error=discarded-qualifiers \
   --disable-docs \
   --disable-gtk \
   --disable-sdl \
