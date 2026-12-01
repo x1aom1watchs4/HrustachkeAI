@@ -38,6 +38,21 @@ for asset in kernel-qemu ramdisk.img system.img userdata.img; do
   [ -s "$guest_dir/$asset" ] || die "required guest asset missing or empty: $guest_dir/$asset"
 done
 
+# Validate the actual package formats before touching QEMU. The ARM zImage
+# magic is stored at offset 0x24; ramdisk.img is gzip-compressed newc cpio.
+python3 - "$guest_dir/kernel-qemu" "$guest_dir/ramdisk.img" <<'PY'
+from pathlib import Path
+import sys
+kernel, ramdisk = map(Path, sys.argv[1:])
+with kernel.open("rb") as stream:
+    stream.seek(0x24)
+    if stream.read(4) != b"\x18\x28\x6f\x01":
+        raise SystemExit(f"{kernel}: expected an ARM zImage signature at offset 0x24")
+with ramdisk.open("rb") as stream:
+    if stream.read(2) != b"\x1f\x8b":
+        raise SystemExit(f"{ramdisk}: expected a gzip-compressed ramdisk")
+PY
+
 # API 20 ext4-backed pseudo-NAND is flat (512-byte pages, no OOB).
 python3 - "$guest_dir/system.img" "$guest_dir/userdata.img" <<'PY'
 from pathlib import Path
