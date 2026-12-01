@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Legacy Android ARM Goldfish machine bring-up.
- * The platform bus advertises the bus, serial console, timer, RGB565
- * framebuffer, legacy evdev input, optional experimental NAND and optional
- * SD/MMC, qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
+ * The platform bus advertises the bus, serial console, timer/RTC, RGB565
+ * framebuffer, legacy battery and evdev input, optional NAND and SD/MMC,
+ * qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
