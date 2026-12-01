@@ -9,6 +9,7 @@ on:
       - "Sources/**"
       - "project.yml"
       - "scripts/build-qemu-host.sh"
+      - "scripts/boot-wear-guest.sh"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
@@ -116,6 +117,9 @@ jobs:
           sudo apt-get install -y \
             git ninja-build make gcc pkg-config python3 cmake \
             libglib2.0-dev libpixman-1-dev
+
+      - name: Validate experimental guest boot harness syntax
+        run: bash -n scripts/boot-wear-guest.sh
 
       - name: Validate Wear guest package inspection tool
         run: python3 scripts/test-inspect-wear-guest.py
