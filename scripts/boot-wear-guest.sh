@@ -18,6 +18,7 @@ OOB_SIZE="${WEAR_NAND_OOB_SIZE:-0}"
 ERASE_SIZE="${WEAR_NAND_ERASE_SIZE:-32768}"
 RAM_MB="${WEAR_RAM_MB:-512}"
 SERIAL_LOG="${WEAR_SERIAL_LOG:-$ROOT/build/wear-api20-serial.log}"
+QEMUD_LOG="${WEAR_QEMUD_SERIAL_LOG:-$ROOT/build/wear-api20-qemud-serial.log}"
 DEBUG_LOG="${WEAR_DEBUG_LOG:-$ROOT/build/wear-api20-qemu-debug.log}"
 
 for file in "$QEMU_BIN" "$KERNEL" "$RAMDISK" "$SYSTEM_NAND" "$DATA_NAND" "$CACHE_NAND" "$SDCARD"; do
@@ -31,10 +32,11 @@ if (( PAGE_SIZE <= 0 || OOB_SIZE < 0 || ERASE_SIZE <= 0 || ERASE_SIZE % PAGE_SIZ
     echo "Invalid NAND geometry: page=$PAGE_SIZE oob=$OOB_SIZE erase=$ERASE_SIZE" >&2
     exit 2
 fi
-mkdir -p "$(dirname "$SERIAL_LOG")" "$(dirname "$DEBUG_LOG")"
+mkdir -p "$(dirname "$SERIAL_LOG")" "$(dirname "$QEMUD_LOG")" "$(dirname "$DEBUG_LOG")"
 
 echo "Starting experimental Wear API 20 guest."
 echo "UART log: $SERIAL_LOG"
+echo "Secondary qemud TTY log (write-only capture): $QEMUD_LOG"
 echo "QEMU debug log: $DEBUG_LOG"
 echo "NAND geometry: page=$PAGE_SIZE oob=$OOB_SIZE logical-erase=$ERASE_SIZE"
 echo "This run is not considered successful until guest kernel, MTD mounts and Android userspace are verified."
@@ -56,6 +58,7 @@ exec "$QEMU_BIN" \
     -display none \
     -monitor none \
     -serial "file:$SERIAL_LOG" \
+    -serial "file:$QEMUD_LOG" \
     -no-reboot \
     -d guest_errors \
     -D "$DEBUG_LOG"
