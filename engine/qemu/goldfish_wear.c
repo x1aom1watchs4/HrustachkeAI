@@ -122,23 +122,22 @@ static void goldfish_wear_init(MachineState *machine)
                                    0xff012000, 0x1000, 12, 1);
 
     /*
-     * Optional NAND MTD banks. Supply explicit raw page+OOB images with:
-     * -drive if=none,id=wear-system,file=system.nand,format=raw
-     * -drive if=none,id=wear-data,file=data.nand,format=raw
-     * -drive if=none,id=wear-cache,file=cache.nand,format=raw
+     * API 20 EXT4 pseudo-NAND banks are flat ext4 images (512-byte pages,
+     * no OOB); pass raw system, userdata and cache files directly:
+     * -drive if=none,id=wear-system,file=system.img,format=raw,readonly=on
+     * -drive if=none,id=wear-data,file=userdata.img,format=raw
+     * -drive if=none,id=wear-cache,file=cache.img,format=raw
      */
     nand_system = blk_by_name("wear-system");
     nand_userdata = blk_by_name("wear-data");
     nand_cache = blk_by_name("wear-cache");
-    if ((nand_userdata || nand_cache) && !nand_system) {
-        error_report("goldfish-wear NAND banks must be supplied in system, userdata, cache order");
+    if ((nand_system || nand_userdata || nand_cache) &&
+        (!nand_system || !nand_userdata || !nand_cache)) {
+        error_report("goldfish-wear API 20 NAND requires all three banks: "
+                     "system, userdata, cache (in that order)");
         exit(1);
     }
-    if (nand_cache && !nand_userdata) {
-        error_report("goldfish-wear cache NAND requires the userdata bank");
-        exit(1);
-    }
-    if (nand_system || nand_userdata || nand_cache) {
+    if (nand_system) {
         nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
         if (nand_system) {
             qdev_prop_set_drive(nand, "system", nand_system);
@@ -161,6 +160,8 @@ static void goldfish_wear_init(MachineState *machine)
      * Classic Goldfish ARM exposes two fixed SD/MMC slot windows. Devices are
      * enumerated even without media; wear-sdcard and wear-sdcard2 are optional
      * raw 512-byte-sector backends for slot IDs 0 and 1 respectively.
+     * The current IRQ lines are unique bring-up assignments; exact allocation
+     * ordering still needs comparison against the API 20 kernel's bus probe.
      */
     sdcard0 = blk_by_name("wear-sdcard");
     sdcard1 = blk_by_name("wear-sdcard2");
