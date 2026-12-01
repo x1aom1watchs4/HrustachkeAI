@@ -10,6 +10,7 @@ struct WearEmulatorView: View {
     @State private var wifiEnabled = true
     @State private var bluetoothEnabled = true
     @State private var batterySaver = false
+    @State private var wearCore: WearCoreRuntime?
 
     private let apps: [(name: String, icon: String, color: Color)] = [
         ("Assistant", "mic.fill", .cyan),
@@ -67,6 +68,7 @@ struct WearEmulatorView: View {
             )
         }
         .preferredColorScheme(.dark)
+        .onAppear { wearCore = WearCoreRuntime() }
     }
 
     private func watchBody(size: CGFloat) -> some View {
@@ -271,6 +273,8 @@ struct WearEmulatorView: View {
         VStack(spacing: 13) {
             Button {
                 isPoweredOn.toggle()
+                _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: true)
+                _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: false)
                 if isPoweredOn { page = "face" }
             } label: {
                 Image(systemName: "power")
@@ -284,6 +288,8 @@ struct WearEmulatorView: View {
 
             Button {
                 volume = min(100, volume + 5)
+                _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: true)
+                _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: false)
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 13, weight: .bold))
@@ -294,6 +300,8 @@ struct WearEmulatorView: View {
 
             Button {
                 volume = max(0, volume - 5)
+                _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: true)
+                _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: false)
             } label: {
                 Image(systemName: "minus")
                     .font(.system(size: 13, weight: .bold))
@@ -304,6 +312,7 @@ struct WearEmulatorView: View {
 
             Button {
                 guard isPoweredOn else { return }
+                _ = wearCore?.crown(detents: 1)
                 if page == "face" { page = "apps" }
                 else if page == "apps" { page = "quick" }
                 else { page = "face" }
@@ -321,7 +330,9 @@ struct WearEmulatorView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8).onEnded { value in
                     guard isPoweredOn, page == "apps" else { return }
-                    if value.translation.height < 0 {
+                    let detents = value.translation.height < 0 ? 1 : -1
+                    _ = wearCore?.crown(detents: Int32(detents))
+                    if detents > 0 {
                         selectedIndex = min(apps.count - 1, selectedIndex + 1)
                     } else {
                         selectedIndex = max(0, selectedIndex - 1)
