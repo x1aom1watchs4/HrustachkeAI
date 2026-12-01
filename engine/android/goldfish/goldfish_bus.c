@@ -2,6 +2,42 @@
 
 #include <string.h>
 
+static bool gf_bus_ranges_overlap(uint32_t a_base, uint32_t a_size,
+                                  uint32_t b_base, uint32_t b_size)
+{
+    const uint64_t a_end = (uint64_t)a_base + a_size;
+    const uint64_t b_end = (uint64_t)b_base + b_size;
+
+    return (uint64_t)a_base < b_end && (uint64_t)b_base < a_end;
+}
+
+static bool gf_bus_find_free_base(const gf_device_bus *bus,
+                                  uint32_t size, uint32_t *base_out)
+{
+    uint64_t candidate = bus->next_base;
+
+    while (candidate + size <= bus->end_base) {
+        size_t i;
+        bool moved = false;
+
+        for (i = 0u; i < bus->device_count; i++) {
+            const gf_bus_device *existing = bus->devices[i];
+            if (gf_bus_ranges_overlap((uint32_t)candidate, size,
+                                      existing->base, existing->size)) {
+                candidate = (uint64_t)existing->base + existing->size;
+                moved = true;
+                break;
+            }
+        }
+        if (!moved) {
+            *base_out = (uint32_t)candidate;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool gf_bus_init(gf_device_bus *bus, uint32_t device_base,
                  uint32_t device_size, uint32_t first_irq,
                  uint32_t irq_limit)
@@ -26,6 +62,7 @@ bool gf_bus_add_device(gf_device_bus *bus, gf_bus_device *device)
 {
     uint32_t base;
     uint32_t irq;
+    size_t i;
 
     if (bus == NULL || device == NULL || device->name == NULL ||
         device->size == 0u || bus->device_count >= GF_BUS_MAX_DEVICES) {
@@ -34,25 +71,33 @@ bool gf_bus_add_device(gf_device_bus *bus, gf_bus_device *device)
 
     base = device->base;
     if (base == 0u) {
-        if (device->size > bus->end_base - bus->next_base) {
+        if (!gf_bus_find_free_base(bus, device->size, &base)) {
             return false;
         }
-        base = bus->next_base;
     }
     if (base < bus->next_base || base > bus->end_base ||
         device->size > bus->end_base - base) {
         return false;
     }
+    for (i = 0u; i < bus->device_count; i++) {
+        const gf_bus_device *existing = bus->devices[i];
+        if (gf_bus_ranges_overlap(base, device->size,
+                                  existing->base, existing->size)) {
+            return false;
+        }
+    }
 
     irq = device->irq;
     if (irq == 0u && device->irq_count > 0u) {
-        if (device->irq_count > bus->irq_limit - bus->next_irq) {
+        if (bus->next_irq > bus->irq_limit ||
+            device->irq_count > bus->irq_limit - bus->next_irq) {
             return false;
         }
         irq = bus->next_irq;
     }
     if (device->irq_count > 0u &&
-        (irq >= bus->irq_limit || device->irq_count > bus->irq_limit - irq)) {
+        (irq >= bus->irq_limit ||
+         device->irq_count > bus->irq_limit - irq)) {
         return false;
     }
 
