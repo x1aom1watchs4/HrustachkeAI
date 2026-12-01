@@ -200,7 +200,7 @@ static bool goldfish_nand_read_marker(GoldfishNANDBank *bank,
     if (!bank || !bank->blk || in_sector >= sizeof(sector) ||
         sector_offset > bank->raw_size ||
         sizeof(sector) > bank->raw_size - sector_offset ||
-        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) < 0) {
+        blk_pread(bank->blk, sector_offset, sizeof(sector), sector, 0) != sizeof(sector)) {
         return false;
     }
     *marker = sector[in_sector];
@@ -222,7 +222,7 @@ static bool goldfish_nand_write_marker(GoldfishNANDBank *bank,
         return false;
     }
     sector[in_sector] = marker;
-    return blk_pwrite(bank->blk, sector_offset, sizeof(sector), sector, 0) == 0;
+    return blk_pwrite(bank->blk, sector_offset, sizeof(sector), sector, 0) == sizeof(sector);
 }
 
 static uint32_t goldfish_nand_erase(GoldfishNANDBank *bank,
