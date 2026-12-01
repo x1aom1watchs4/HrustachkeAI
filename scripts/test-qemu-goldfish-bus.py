@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise legacy Goldfish bus enumeration through QEMU's qtest interface."""
 from pathlib import Path
+import os
 import socket
 import json
 import subprocess
@@ -17,6 +18,7 @@ def main() -> int:
         raise SystemExit("usage: test-qemu-goldfish-bus.py PATH_TO_QEMU_SYSTEM_ARM")
 
     qemu = str(Path(sys.argv[1]).resolve())
+    has_tty1 = os.environ.get("WEARCORE_TEST_TTY1") == "1"
     with tempfile.TemporaryDirectory(prefix="wearcore-qtest-") as temp_dir:
         socket_path = str(Path(temp_dir) / "qtest.sock")
         qmp_path = str(Path(temp_dir) / "qmp.sock")
@@ -28,6 +30,7 @@ def main() -> int:
                 "-m", "64M",
                 "-display", "none",
                 "-serial", "null",
+                *(["-serial", "null"] if has_tty1 else []),
                 "-monitor", "none",
                 "-S",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
@@ -117,15 +120,26 @@ def main() -> int:
 
             bus = 0xFF001000
             write(bus, 0)  # BUS_OP: start enumeration
+            rtc_base = 0xFF010000
+            tty1_base = 0xFF011000 if has_tty1 else 0
+            fb_base = 0xFF012000 if has_tty1 else 0xFF011000
+            battery_base = 0xFF013000 if has_tty1 else 0xFF012000
+            events_base = 0xFF014000 if has_tty1 else 0xFF013000
+            pipe_base = 0xFF015000 if has_tty1 else 0xFF014000
+            fb_irq = 12 if has_tty1 else 11
+            battery_irq = 13 if has_tty1 else 12
+            events_irq = 14 if has_tty1 else 13
+            pipe_irq = 15 if has_tty1 else 14
             expected = [
                 ("goldfish_device_bus", 0xFFFFFFFF, 0xFF001000, 0x1000, 1, 1),
                 ("goldfish_timer", 0xFFFFFFFF, 0xFF003000, 0x1000, 3, 1),
-                ("goldfish_rtc", 0xFFFFFFFF, 0xFF010000, 0x1000, 10, 1),
+                ("goldfish_rtc", 0xFFFFFFFF, rtc_base, 0x1000, 10, 1),
                 ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
-                ("goldfish_fb", 0, 0xFF011000, 0x1000, 11, 1),
-                ("goldfish-battery", 0, 0xFF012000, 0x1000, 12, 1),
-                ("goldfish_events", 0, 0xFF013000, 0x1000, 13, 1),
-                ("qemu_pipe", 0xFFFFFFFF, 0xFF014000, 0x2000, 14, 1),
+                *([("goldfish_tty", 1, tty1_base, 0x1000, 11, 1)] if has_tty1 else []),
+                ("goldfish_fb", 0, fb_base, 0x1000, fb_irq, 1),
+                ("goldfish-battery", 0, battery_base, 0x1000, battery_irq, 1),
+                ("goldfish_events", 0, events_base, 0x1000, events_irq, 1),
+                ("qemu_pipe", 0xFFFFFFFF, pipe_base, 0x2000, pipe_irq, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
@@ -179,7 +193,7 @@ def main() -> int:
             write(rtc + 0x08, 0)
             write(rtc + 0x10, 0)
 
-            fb = 0xFF011000
+            fb = fb_base
             registers = {
                 0x00: 320,
                 0x04: 320,
@@ -242,7 +256,7 @@ def main() -> int:
             if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
                 raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            events = 0xFF013000
+            events = events_base
             write(events, 0x00000)  # PAGE_NAME
             name_len = read(events + 0x04)
             name = bytes(read(events + 0x08 + i, 1) for i in range(name_len)).decode("ascii")
@@ -279,7 +293,7 @@ def main() -> int:
             if abs_x_max != 0x7fff or abs_y_max != 0x7fff:
                 raise AssertionError("Goldfish touchscreen ABS ranges are incorrect")
 
-            battery = 0xFF012000
+            battery = battery_base
             if (read(battery + 0x08) != 1 or
                     read(battery + 0x0C) != 1 or
                     read(battery + 0x10) != 1 or
@@ -288,7 +302,7 @@ def main() -> int:
                 raise AssertionError("Goldfish battery did not expose expected charging-watch state")
 
             # Enable and verify the input IRQ through the legacy PIC.
-            write(pic + 0x10, 13)
+            write(pic + 0x10, events_irq)
 
             # Inject host input through QMP. The legacy device must receive
             # Linux input triplets and assert/deassert its IRQ.
@@ -306,14 +320,14 @@ def main() -> int:
                 (2, 8, 1),          # EV_REL / REL_WHEEL
                 (0, 0, 0),          # EV_SYN / SYN_REPORT
             ]
-            if read(pic + 0x00) != 1 or read(pic + 0x04) != 13:
-                raise AssertionError("Goldfish input queue did not assert PIC IRQ 13")
-            write(pic + 0x0C, 13)  # Disable IRQ without clearing its asserted level.
+            if read(pic + 0x00) != 1 or read(pic + 0x04) != events_irq:
+                raise AssertionError("Goldfish input queue did not assert PIC IRQ")
+            write(pic + 0x0C, events_irq)  # Disable IRQ without clearing its asserted level.
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish PIC DISABLE did not mask IRQ 13")
-            write(pic + 0x10, 13)
+            write(pic + 0x10, events_irq)
             if read(pic + 0x00) != 1 or read(pic + 0x04) != 13:
-                raise AssertionError("Goldfish PIC ENABLE did not restore pending IRQ 13")
+                raise AssertionError("Goldfish PIC ENABLE did not restore pending input IRQ")
 
             delivered = []
             for _ in expected_events:
@@ -333,7 +347,7 @@ def main() -> int:
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish input IRQ did not deassert when its FIFO became empty")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events, RTC and qemu_pipe; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
+            print("PASS: Goldfish bus enumerates bus, timer/RTC, TTY0/optional TTY1, framebuffer, battery, events and qemu_pipe; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
             return 0
         finally:
             client.close()
