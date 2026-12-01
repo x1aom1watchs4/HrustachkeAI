@@ -37,3 +37,7 @@ AOSP documents the classic emulator as a heavily modified QEMU 1.10-based runtim
 - [AOSP legacy Goldfish timer implementation](https://android.googlesource.com/platform/external/qemu/+/dcda949/hw/android/goldfish/timer.c)
 - [QEMU 9.2 Goldfish PIC implementation](https://github.com/qemu/qemu/blob/v9.2.0/hw/intc/goldfish_pic.c)
 - [QEMU 9.2 Goldfish RTC implementation](https://github.com/qemu/qemu/blob/v9.2.0/hw/rtc/goldfish_rtc.c)
+
+## Experimental NAND image preparation
+
+The host-side page/OOB image packer is documented in [`NAND_IMAGE_PACKER.md`](NAND_IMAGE_PACKER.md). It requires explicit guest geometry and does not claim that the current provisional defaults match the Wear API 20 kernel. Unit tests are in `tests/test_pack_wear_nand.py`; passing these tests only verifies image-layout transformation, not guest boot compatibility.
