@@ -14,13 +14,23 @@ def make_ext4_stub(path: Path) -> None:
     path.write_bytes(data)
 
 
+def make_kernel_stub(path: Path) -> None:
+    data = bytearray(64)
+    data[0x24:0x28] = b"\x18\x28\x6f\x01"
+    path.write_bytes(data)
+
+
+def make_ramdisk_stub(path: Path) -> None:
+    path.write_bytes(b"\x1f\x8b" + bytes(64))
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="wear-api20-runner-") as temp:
         root = Path(temp)
         guest = root / "guest"
         guest.mkdir()
-        (guest / "kernel-qemu").write_bytes(b"kernel-stub")
-        (guest / "ramdisk.img").write_bytes(b"ramdisk-stub")
+        make_kernel_stub(guest / "kernel-qemu")
+        make_ramdisk_stub(guest / "ramdisk.img")
         make_ext4_stub(guest / "system.img")
         make_ext4_stub(guest / "userdata.img")
 
@@ -116,8 +126,10 @@ def main() -> int:
 
         bad_guest = root / "bad-guest"
         bad_guest.mkdir()
-        for filename in ("kernel-qemu", "ramdisk.img", "system.img", "userdata.img"):
-            (bad_guest / filename).write_bytes(b"x" * 32768)
+        make_kernel_stub(bad_guest / "kernel-qemu")
+        make_ramdisk_stub(bad_guest / "ramdisk.img")
+        (bad_guest / "system.img").write_bytes(b"x" * 32768)
+        (bad_guest / "userdata.img").write_bytes(b"x" * 32768)
         rejected = subprocess.run(
             [
                 "bash", str(SCRIPT), str(bad_guest),
