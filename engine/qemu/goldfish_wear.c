@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Legacy Android ARM Goldfish machine bring-up.
- * The platform bus advertises the bus, serial console and timer. Dynamic
- * framebuffer, events, storage and pipe devices remain future work.
+ * The platform bus advertises the bus, serial console, timer and RGB565
+ * framebuffer. Events, storage and pipe devices remain future work.
  */
 #include "qemu/osdep.h"
 #include "qapi/error.h"
