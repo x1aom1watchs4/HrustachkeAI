@@ -6,6 +6,7 @@
 #include "hw/irq.h"
 #include "hw/sysbus.h"
 #include "hw/core/cpu.h"
+#include "system/qtest.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/cutils.h"
@@ -37,6 +38,7 @@ static uint64_t goldfish_legacy_bus_read(void *opaque, hwaddr offset,
 {
     GoldfishLegacyBusState *s = opaque;
     GoldfishLegacyBusEntry *entry;
+    MemTxResult result;
 
     switch (offset) {
     case REG_OP:
@@ -100,16 +102,29 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
             CPUState *cpu = qemu_get_cpu(0);
 
             /*
-             * GET_NAME receives a kernel virtual address, not necessarily a
-             * guest physical address. Match the original Goldfish device.c
-             * behavior (safe_memory_rw_debug) by translating through the
-             * guest CPU's current MMU context.
+             * The original Goldfish device copies through the guest CPU's
+             * virtual address translation. QTest runs with the CPU halted and
+             * uses physical addresses directly, so use that CPU's address
+             * space for the test transport instead.
              */
-            if (!cpu || cpu_memory_rw_debug(cpu, s->name_address,
-                                            entry->name,
-                                            strlen(entry->name), true) != 0) {
+            if (!cpu) {
                 qemu_log_mask(LOG_GUEST_ERROR,
-                              "goldfish-legacy-bus: failed guest name copy at 0x%" PRIx64 "\n",
+                              "goldfish-legacy-bus: no guest CPU for GET_NAME\n");
+            } else if (qtest_enabled()) {
+                result = address_space_write(cpu->as, s->name_address,
+                                             MEMTXATTRS_UNSPECIFIED,
+                                             (const uint8_t *)entry->name,
+                                             strlen(entry->name));
+                if (result != MEMTX_OK) {
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "goldfish-legacy-bus: QTest name copy failed at 0x%" PRIx64 "\n",
+                                  s->name_address);
+                }
+            } else if (cpu_memory_rw_debug(cpu, s->name_address,
+                                           entry->name,
+                                           strlen(entry->name), true) != 0) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "goldfish-legacy-bus: failed guest virtual name copy at 0x%" PRIx64 "\n",
                               s->name_address);
             }
         }
