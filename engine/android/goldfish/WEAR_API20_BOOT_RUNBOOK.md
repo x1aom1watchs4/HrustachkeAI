@@ -1,6 +1,6 @@
 # Wear API 20 boot runbook
 
-This is the reproducible path from the inspected SDK package to a real boot attempt. The steps intentionally stop before choosing unverified NAND geometry or kernel arguments.
+This is the reproducible path from the inspected SDK package to a real boot attempt. The steps use the classic emulator's source-verified ext4 NAND profile, but still require confirming the exact emulator revision/AVD config and the guest kernel command line.
 
 ## 1. Required guest files
 
@@ -16,9 +16,9 @@ The ramdisk's `fstab.goldfish` expects three MTD partitions (system/data/cache) 
 ## 2. Verify before packing
 
 1. Run `scripts/inspect-wear-guest.py` against the authorized archive and compare its SHA-256/member hashes with `WEAR_API20_COMPATIBILITY.md`.
-2. Identify the exact source/config for the shipped kernel. KitKat 4.4.x is generally associated with Goldfish 3.4, but that family-level clue is not enough to select geometry or boot arguments.
-3. Match the kernel's Goldfish NAND/MMC drivers and board discovery to the classic emulator source for the same API 20 image.
-4. Record the verified page size, OOB size, logical erase size, board RAM, and kernel command line. Do not copy the QEMU model's provisional defaults without this evidence.
+2. Identify the exact source/config for the shipped kernel. KitKat 4.4.x is generally associated with Goldfish 3.4, but that family-level clue is not enough to select boot arguments.
+3. The classic emulator ext4 path sets NAND page-size 512 and OOB size 0; its internal erase unit is 64 pages (32768 bytes) and it reports erase-size zero to the guest. The ramdisk's ext4 fstab makes this the current best-supported profile.
+4. Match the kernel's Goldfish NAND/MMC drivers and the AVD's optional NIC/audio devices to the same historical emulator source before treating the full board map as exact.
 
 ## 3. Prepare the storage images
 
@@ -26,7 +26,7 @@ After geometry is verified, pack system and userdata with explicit values:
 
 ```sh
 python3 scripts/pack-wear-nand.py system.img system.nand \
-  --page-size PAGE --oob-size OOB --erase-size ERASE
+  --page-size 512 --oob-size 0 --erase-size 32768
 python3 scripts/pack-wear-nand.py userdata.img userdata.nand \
   --page-size PAGE --oob-size OOB --erase-size ERASE
 ```
