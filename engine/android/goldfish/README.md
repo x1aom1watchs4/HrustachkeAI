@@ -12,16 +12,16 @@ This folder contains independently written C models of selected legacy Goldfish 
 
 ## QEMU 9.2 integration status
 
-The `engine/qemu` sources provide QEMU `MemoryRegion` / `SysBusDevice` adapters for the legacy PIC, timer, platform bus and RGB565 framebuffer, plus an initial ARM machine. The machine maps RAM, PIC, bus, TTY and timer at the historical fixed addresses. It registers a 320x320 framebuffer in the dynamic device region at `0xff010000`, IRQ 10, and advertises it through the legacy platform bus. The framebuffer reads the guest-selected physical buffer, converts RGB565 pixels for QEMU display, supports quarter-turn rotation and blanking, and reports VSYNC / BASE_FLUSHED status.
+The `engine/qemu` sources provide QEMU `MemoryRegion` / `SysBusDevice` adapters for the legacy PIC, timer, platform bus and RGB565 framebuffer, plus an initial ARM machine and a legacy evdev input device. The machine maps RAM, PIC, bus, TTY and timer at the historical fixed addresses. It registers a 320x320 framebuffer in the dynamic device region at `0xff010000`, IRQ 10, and advertises it through the legacy platform bus. The framebuffer reads the guest-selected physical buffer, converts RGB565 pixels for QEMU display, supports quarter-turn rotation and blanking, and reports VSYNC / BASE_FLUSHED status.
 
-CI builds `qemu-system-arm` and uses qtest to exercise bus enumeration, guest-memory name copies, framebuffer MMIO registers, a virtual refresh from guest RAM and framebuffer status clearing. This verifies the QEMU device path in a host test; it does **not** verify compatibility with the exact Wear API 20 kernel, guest kernel boot, a real watch framebuffer mode or a running Wear OS userspace. The 320x320 dimensions and dynamic IRQ assignment are bring-up defaults pending confirmation against the selected API 20 image.
+CI builds `qemu-system-arm` and uses qtest to exercise bus enumeration, guest-memory name copies, framebuffer MMIO registers, a virtual refresh from guest RAM and framebuffer status clearing, and input-device capability/name pages. This verifies the QEMU device path in a host test; it does **not** verify compatibility with the exact Wear API 20 kernel, guest kernel boot, a real watch framebuffer mode or a running Wear OS userspace. The 320x320 dimensions and dynamic IRQ assignment are bring-up defaults pending confirmation against the selected API 20 image.
 
 ## Remaining work
 
 1. Validate the board map and CPU configuration against the exact Android Wear API 20 kernel source/configuration.
-2. Validate the framebuffer dimensions/IRQ against the target guest, then add input/events, storage and required host/guest transport devices.
+2. Validate framebuffer dimensions/IRQ and input capabilities/event delivery against the target guest; storage and required host/guest transport devices remain future work.
 3. Obtain or build a legally redistributable matching guest kernel, ramdisk and system image.
-4. Boot the guest and verify serial output, bus enumeration, interrupt handling and display updates.
+4. Boot the guest and verify serial output, bus enumeration, interrupt handling, input and display updates.
 5. Measure TCG performance before deciding whether the iPhone 7 can provide a usable experience.
 
 ## Compatibility warning
