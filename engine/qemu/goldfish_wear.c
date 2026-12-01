@@ -9,6 +9,7 @@
 #include "hw/boards.h"
 #include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
+#include "hw/misc/goldfish_legacy_bus.h"
 #include "hw/qdev-properties-system.h"
 #include "exec/address-spaces.h"
 #include "hw/irq.h"
@@ -32,6 +33,7 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *pic;
     DeviceState *timer;
     DeviceState *tty;
+    DeviceState *bus;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -52,6 +54,14 @@ static void goldfish_wear_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(pic), 0, 0xff000000);
     sysbus_connect_irq(SYS_BUS_DEVICE(pic), 0,
                        qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_IRQ));
+    sysbus_connect_irq(SYS_BUS_DEVICE(pic), 1,
+                       qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_FIQ));
+
+    bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(bus), 0,
+                       qdev_get_gpio_in(pic, 1));
 
     tty = qdev_new(TYPE_GOLDFISH_TTY);
     qdev_prop_set_chr(tty, "chardev", serial_hd(0));
