@@ -107,9 +107,9 @@ struct WearEmulatorView: View {
                 Image(systemName: "terminal")
                     .foregroundColor(.cyan)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("SYSTEM BOOT LOG")
+                    Text("HOST / GUEST DIAGNOSTICS")
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    Text(bootLog.systemReady ? "Android system ready" : "Guest UART / serial console")
+                    Text(bootLog.systemReady ? "Android system ready" : "Guest UART not connected")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
