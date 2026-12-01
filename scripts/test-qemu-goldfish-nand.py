@@ -123,6 +123,14 @@ def main() -> int:
             assert read(NAND + 0x40) == 0xffffffff, "read-only NAND accepted a write"
             write(NAND + 0x08, 0)
 
+            # Invalid oversized transfers must fail before touching the backend.
+            write(NAND + 0x50, 0)
+            write(NAND + 0x4c, IMAGE_SIZE + 1)
+            write(NAND + 0x48, 0x1300)
+            write(NAND + 0x44, 1)
+            assert read(NAND + 0x40) == 0xffffffff, "out-of-range NAND read was accepted"
+            write(NAND + 0x4c, 0)
+
             # Main-area reads spanning a page must skip the intervening OOB.
             write(NAND + 0x50, PAGE - 8)
             write(NAND + 0x4c, 24)
