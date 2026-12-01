@@ -7,6 +7,8 @@
  */
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
+#include "hw/qdev-properties-system.h"
+#include "qemu/bitops.h"
 #include "exec/address-spaces.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
