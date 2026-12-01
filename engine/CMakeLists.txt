@@ -15,6 +15,7 @@ add_library(wearcore_goldfish STATIC
     android/goldfish/goldfish_fb.c
     android/goldfish/goldfish_interrupt.c
     android/goldfish/goldfish_bus.c
+    android/goldfish/goldfish_legacy_board.c
 )
 target_include_directories(wearcore_goldfish PUBLIC android/goldfish)
 
@@ -40,4 +41,8 @@ if(BUILD_TESTING)
     add_executable(test_goldfish_bus android/goldfish/test_goldfish_bus.c)
     target_link_libraries(test_goldfish_bus PRIVATE wearcore_goldfish)
     add_test(NAME goldfish_bus COMMAND test_goldfish_bus)
+
+    add_executable(test_goldfish_legacy_board android/goldfish/test_goldfish_legacy_board.c)
+    target_link_libraries(test_goldfish_legacy_board PRIVATE wearcore_goldfish)
+    add_test(NAME goldfish_legacy_board COMMAND test_goldfish_legacy_board)
 endif()
