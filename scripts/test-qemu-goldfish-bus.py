@@ -113,8 +113,12 @@ def main() -> int:
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
-                if read(bus) != 8:
-                    raise AssertionError(f"expected ADD_DEVICE while reading {name}")
+                op = read(bus)
+                if op != 8:
+                    raise AssertionError(
+                        f"expected ADD_DEVICE (8) while reading {name}; "
+                        f"got OP={op}, device_count/state may not be initialized"
+                    )
                 name_len = read(bus + 0x08)
                 actual = (
                     read(bus + 0x0C),
