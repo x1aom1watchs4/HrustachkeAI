@@ -5,7 +5,7 @@
 #include "qemu/osdep.h"
 #include "hw/irq.h"
 #include "hw/sysbus.h"
-#include "exec/address-spaces.h"
+#include "hw/core/cpu.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/cutils.h"
@@ -81,7 +81,6 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
 {
     GoldfishLegacyBusState *s = opaque;
     GoldfishLegacyBusEntry *entry;
-    MemTxResult result;
 
     switch (offset) {
     case REG_OP:
@@ -98,11 +97,17 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
         if (s->current < s->device_count) {
             entry = &s->devices[s->current];
             s->name_address = deposit64(s->name_address, 0, 32, value);
-            result = address_space_write(&address_space_memory, s->name_address,
-                                         MEMTXATTRS_UNSPECIFIED,
-                                         (const uint8_t *)entry->name,
-                                         strlen(entry->name));
-            if (result != MEMTX_OK) {
+            CPUState *cpu = qemu_get_cpu(0);
+
+            /*
+             * GET_NAME receives a kernel virtual address, not necessarily a
+             * guest physical address. Match the original Goldfish device.c
+             * behavior (safe_memory_rw_debug) by translating through the
+             * guest CPU's current MMU context.
+             */
+            if (!cpu || cpu_memory_rw_debug(cpu, s->name_address,
+                                            entry->name,
+                                            strlen(entry->name), true) != 0) {
                 qemu_log_mask(LOG_GUEST_ERROR,
                               "goldfish-legacy-bus: failed guest name copy at 0x%" PRIx64 "\n",
                               s->name_address);
