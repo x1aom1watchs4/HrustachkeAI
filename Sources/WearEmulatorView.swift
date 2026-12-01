@@ -125,7 +125,7 @@ struct WearEmulatorView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             VStack(spacing: 5) {
                 HStack(spacing: 4) {
-                    Image(systemName: " wifi")
+                    Image(systemName: "wifi")
                     Image(systemName: "battery.75")
                 }
                 .font(.system(size: 9))
