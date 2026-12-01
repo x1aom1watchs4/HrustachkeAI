@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Minimal legacy Android ARM Goldfish machine bring-up.
- * The dynamic Goldfish platform bus, framebuffer, events and pipe devices
- * are intentionally not advertised until their QEMU adapters are present.
+ * Legacy Android ARM Goldfish machine bring-up.
+ * The platform bus advertises the bus, serial console and timer. Dynamic
+ * framebuffer, events, storage and pipe devices remain future work.
  */
 #include "qemu/osdep.h"
 #include "qapi/error.h"
@@ -76,6 +76,18 @@ static void goldfish_wear_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(timer), 0, 0xff003000);
     sysbus_connect_irq(SYS_BUS_DEVICE(timer), 0,
                        qdev_get_gpio_in(pic, 3));
+
+    /*
+     * The legacy ARM kernel discovers Goldfish platform devices through the
+     * bus. The bus also reports itself; the kernel's hard-coded bus driver
+     * ignores that duplicate entry, as specified by the AOSP protocol.
+     */
+    goldfish_legacy_bus_add_device(bus, "goldfish_device_bus", UINT32_MAX,
+                                   0xff001000, 0x1000, 1, 1);
+    goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
+                                   0xff002000, 0x1000, 4, 1);
+    goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
+                                   0xff003000, 0x1000, 3, 1);
 
     s->bootinfo.ram_size = machine->ram_size;
     s->bootinfo.board_id = 1441;
