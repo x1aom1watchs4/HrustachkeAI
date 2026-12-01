@@ -29,7 +29,18 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y             git ninja-build make gcc pkg-config python3             libglib2.0-dev libpixman-1-dev
+          sudo apt-get install -y \
+            git ninja-build make gcc pkg-config python3 \
+            libglib2.0-dev libpixman-1-dev
+
+      - name: Build and test WearCore virtual devices
+        run: |
+          mkdir -p build/tests
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -Iengine/include \
+            engine/src/wearcore_device.c engine/tests/test_devices.c \
+            -o build/tests/test_devices
+          ./build/tests/test_devices
 
       - name: Build upstream QEMU ARM system emulator
         run: |
