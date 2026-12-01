@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, wearcore-port]
   workflow_dispatch:
 
 permissions:
@@ -38,18 +38,18 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           cd build/ipa
-          zip -r ../../HrustachkeAI-unsigned.ipa Payload
+          zip -r ../../WearOSEmulator-prototype-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: HrustachkeAI-unsigned-ipa
-          path: HrustachkeAI-unsigned.ipa
+          name: WearOSEmulator-prototype-unsigned-ipa
+          path: WearOSEmulator-prototype-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: HrustachkeAI-build-logs
+          name: WearOSEmulator-build-logs
           path: build/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7
