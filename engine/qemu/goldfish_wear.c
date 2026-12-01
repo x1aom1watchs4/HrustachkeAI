@@ -112,22 +112,30 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *timer;
     DeviceState *rtc;
     DeviceState *tty;
+    DeviceState *tty1;
     DeviceState *bus;
     DeviceState *fb;
     DeviceState *events;
     DeviceState *nand;
     DeviceState *mmc;
     DeviceState *pipe;
+    Chardev *serial1;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
     BlockBackend *sdcard;
     bool has_sdcard;
-    uint32_t battery_irq;
-    uint32_t events_irq;
-    uint32_t pipe_irq;
-    uint32_t pipe_base;
-    uint32_t nand_base;
+    bool has_tty1;
+    uint32_t next_base = 0xff010000;
+    uint32_t next_irq = 10;
+    uint32_t rtc_base, rtc_irq;
+    uint32_t tty1_base = 0, tty1_irq = 0;
+    uint32_t fb_base, fb_irq;
+    uint32_t mmc_irq = 0;
+    uint32_t battery_base, battery_irq;
+    uint32_t events_base, events_irq;
+    uint32_t nand_base = 0;
+    uint32_t pipe_base, pipe_irq;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -151,17 +159,13 @@ static void goldfish_wear_init(MachineState *machine)
     sysbus_connect_irq(SYS_BUS_DEVICE(pic), 1,
                        qdev_get_gpio_in(DEVICE(cpu), ARM_CPU_FIQ));
 
-    /*
-     * Match the 2015 classic Android ARM board's dynamic Goldfish allocator:
-     * RTC gets the first dynamic slot, then framebuffer, optional MMC (fixed
-     * I/O base but a dynamic IRQ), battery, events, optional NAND, then pipe.
-     * NAND has no IRQ in the classic board contract.
-     */
     nand_system = blk_by_name("wear-system");
     nand_userdata = blk_by_name("wear-data");
     nand_cache = blk_by_name("wear-cache");
     sdcard = blk_by_name("wear-sdcard");
     has_sdcard = sdcard != NULL;
+    serial1 = serial_hd(1);
+    has_tty1 = serial1 != NULL;
 
     if ((nand_userdata || nand_cache) && !nand_system) {
         error_report("goldfish-wear NAND banks must be supplied in system, userdata, cache order");
@@ -172,38 +176,84 @@ static void goldfish_wear_init(MachineState *machine)
         exit(1);
     }
 
-    battery_irq = has_sdcard ? 13 : 12;
-    events_irq = has_sdcard ? 14 : 13;
-    pipe_irq = has_sdcard ? 15 : 14;
-    nand_base = 0xff014000;
-    pipe_base = nand_system ? 0xff015000 : 0xff014000;
+    /*
+     * Reproduce the classic goldfish_device allocator for the devices this
+     * board implements. RTC is the first dynamic device. A second serial port
+     * (ttyGF1, used by legacy qemud command lines) consumes the next slot when
+     * the caller provides serial_hd(1). Optional NIC/audio devices are not
+     * modeled here and therefore do not consume slots/IRQs.
+     */
+    rtc_base = next_base;
+    rtc_irq = next_irq++;
+    next_base += 0x1000;
+
+    if (has_tty1) {
+        tty1_base = next_base;
+        tty1_irq = next_irq++;
+        next_base += 0x1000;
+    }
+
+    fb_base = next_base;
+    fb_irq = next_irq++;
+    next_base += 0x1000;
+
+    if (has_sdcard) {
+        mmc_irq = next_irq++;
+    }
+
+    battery_base = next_base;
+    battery_irq = next_irq++;
+    next_base += 0x1000;
+
+    events_base = next_base;
+    events_irq = next_irq++;
+    next_base += 0x1000;
+
+    if (nand_system) {
+        nand_base = next_base;
+        next_base += 0x1000;
+    }
+
+    pipe_base = next_base;
+    pipe_irq = next_irq++;
 
     bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
     goldfish_legacy_bus_add_device(bus, "goldfish_device_bus", UINT32_MAX,
                                    0xff001000, 0x1000, 1, 1);
     goldfish_legacy_bus_add_device(bus, "goldfish_timer", UINT32_MAX,
                                    0xff003000, 0x1000, 3, 1);
-    /* RTC is the first dynamically allocated legacy Goldfish device. */
+
     rtc = qdev_new(TYPE_GOLDFISH_LEGACY_RTC);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(rtc), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(rtc), 0, 0xff010000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(rtc), 0, rtc_base);
     sysbus_connect_irq(SYS_BUS_DEVICE(rtc), 0,
-                       qdev_get_gpio_in(pic, 10));
+                       qdev_get_gpio_in(pic, rtc_irq));
     goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
-                                   0xff010000, 0x1000, 10, 1);
+                                   rtc_base, 0x1000, rtc_irq, 1);
 
     goldfish_legacy_bus_add_device(bus, "goldfish_tty", 0,
                                    0xff002000, 0x1000, 4, 1);
+
+    if (has_tty1) {
+        tty1 = qdev_new(TYPE_GOLDFISH_TTY);
+        qdev_prop_set_chr(tty1, "chardev", serial1);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(tty1), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(tty1), 0, tty1_base);
+        sysbus_connect_irq(SYS_BUS_DEVICE(tty1), 0,
+                           qdev_get_gpio_in(pic, tty1_irq));
+        goldfish_legacy_bus_add_device(bus, "goldfish_tty", 1,
+                                       tty1_base, 0x1000, tty1_irq, 1);
+    }
 
     fb = qdev_new(TYPE_GOLDFISH_LEGACY_FB);
     object_property_set_link(OBJECT(fb), "framebuffer-memory",
                              OBJECT(sysmem), &error_fatal);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(fb), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(fb), 0, 0xff011000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(fb), 0, fb_base);
     sysbus_connect_irq(SYS_BUS_DEVICE(fb), 0,
-                       qdev_get_gpio_in(pic, 11));
+                       qdev_get_gpio_in(pic, fb_irq));
     goldfish_legacy_bus_add_device(bus, "goldfish_fb", 0,
-                                   0xff011000, 0x1000, 11, 1);
+                                   fb_base, 0x1000, fb_irq, 1);
 
     if (sdcard) {
         mmc = qdev_new(TYPE_GOLDFISH_LEGACY_MMC);
@@ -211,9 +261,9 @@ static void goldfish_wear_init(MachineState *machine)
         sysbus_realize_and_unref(SYS_BUS_DEVICE(mmc), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(mmc), 0, 0xff005000);
         sysbus_connect_irq(SYS_BUS_DEVICE(mmc), 0,
-                           qdev_get_gpio_in(pic, 12));
+                           qdev_get_gpio_in(pic, mmc_irq));
         goldfish_legacy_bus_add_device(bus, "goldfish_mmc", 0,
-                                       0xff005000, 0x1000, 12, 1);
+                                       0xff005000, 0x1000, mmc_irq, 1);
     }
 
     /* Minimal classic battery registers; values model a present, charging watch. */
@@ -221,17 +271,17 @@ static void goldfish_wear_init(MachineState *machine)
     memory_region_init_io(&s->battery_mmio, OBJECT(machine),
                           &goldfish_wear_battery_ops, s,
                           "goldfish-battery", 0x1000);
-    memory_region_add_subregion(sysmem, 0xff012000, &s->battery_mmio);
+    memory_region_add_subregion(sysmem, battery_base, &s->battery_mmio);
     goldfish_legacy_bus_add_device(bus, "goldfish-battery", 0,
-                                   0xff012000, 0x1000, battery_irq, 1);
+                                   battery_base, 0x1000, battery_irq, 1);
 
     events = qdev_new(TYPE_GOLDFISH_LEGACY_EVENTS);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(events), &error_fatal);
-    sysbus_mmio_map(SYS_BUS_DEVICE(events), 0, 0xff013000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(events), 0, events_base);
     sysbus_connect_irq(SYS_BUS_DEVICE(events), 0,
                        qdev_get_gpio_in(pic, events_irq));
     goldfish_legacy_bus_add_device(bus, "goldfish_events", 0,
-                                   0xff013000, 0x1000, events_irq, 1);
+                                   events_base, 0x1000, events_irq, 1);
 
     if (nand_system || nand_userdata || nand_cache) {
         nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
