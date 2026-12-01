@@ -49,3 +49,10 @@ The classic model performs 512-byte block transfers between guest physical memor
 - [ ] Boot the matching guest and verify it discovers and mounts the intended storage devices.
 
 Until these gates pass, the current QEMU board has no working guest storage device and cannot claim to boot Android Wear userspace.
+
+
+## Current QEMU adapter status (2026-12-01)
+
+The experimental NAND adapter now rejects sparse bank configurations so guest-visible bank indices remain stable: `system`, then `userdata`, then `cache`. Its reset callback uses QEMU's Resettable interface rather than the removed `DeviceClass::reset` member, and the source explicitly includes the QAPI error declarations used by realize-time validation.
+
+The adapter's 2048-byte data pages, 64-byte OOB areas, and 128-KiB erase blocks are still provisional defaults. They are not confirmed against a matching Android Wear API 20 kernel or image. The QTest coverage validates the adapter's own chosen geometry and must not be interpreted as proof of guest compatibility. The next acceptance step is a successful upstream QEMU 9.2 build plus QTests; guest boot and mount validation remain separate required gates.
