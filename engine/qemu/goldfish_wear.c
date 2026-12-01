@@ -224,7 +224,7 @@ static void goldfish_wear_init(MachineState *machine)
                           &goldfish_wear_battery_ops, s,
                           "goldfish-battery", 0x1000);
     memory_region_add_subregion(sysmem, 0xff012000, &s->battery_mmio);
-    goldfish_legacy_bus_add_device(bus, "goldfish-battery", UINT32_MAX,
+    goldfish_legacy_bus_add_device(bus, "goldfish-battery", 0,
                                    0xff012000, 0x1000, battery_irq, 1);
 
     events = qdev_new(TYPE_GOLDFISH_LEGACY_EVENTS);
