@@ -384,6 +384,12 @@ static const MemoryRegionOps goldfish_nand_ops = {
     .impl = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+static void goldfish_nand_init(Object *obj)
+{
+    GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(obj);
+    sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+}
+
 static void goldfish_nand_reset(DeviceState *dev)
 {
     GoldfishLegacyNANDState *s = GOLDFISH_LEGACY_NAND(dev);
@@ -477,6 +483,7 @@ static const TypeInfo goldfish_nand_info = {
     .name = TYPE_GOLDFISH_LEGACY_NAND,
     .parent = TYPE_SYS_BUS_DEVICE,
     .instance_size = sizeof(GoldfishLegacyNANDState),
+    .instance_init = goldfish_nand_init,
     .class_init = goldfish_nand_class_init,
 };
 
