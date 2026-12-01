@@ -162,7 +162,57 @@ def main() -> int:
             assert read(reg(0x04)) == PIPE_ERROR_INVAL
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, and unknown-service rejection.")
+            # Exercise the framed API-era qemud sensors service bootstrap.
+            # The initial board advertises only a deterministic accelerometer.
+            sensors_channel = CHANNEL + 3
+            write(reg(0x08), sensors_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:sensors\\0"
+            put_bytes(RAM + 0x700, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x700)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+
+            request = b"000clist-sensors"
+            put_bytes(RAM + 0x800, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0x800)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x0C), 7)
+            write(reg(0x10), RAM + 0x900)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == 7
+            assert get_bytes(RAM + 0x900, 7) == b"000131"
+
+            request = b"0004wake"
+            put_bytes(RAM + 0xA00, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xA00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x0C), 8)
+            write(reg(0x10), RAM + 0xB00)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == 8
+            assert get_bytes(RAM + 0xB00, 8) == b"0004wake"
+
+            request = b"0012set:acceleration:1"
+            put_bytes(RAM + 0xC00, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0xC00)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            sensor_events = b"0015acceleration:0:0:9.810006sync:0"
+            write(reg(0x0C), len(sensor_events))
+            write(reg(0x10), RAM + 0xD00)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == len(sensor_events)
+            assert get_bytes(RAM + 0xD00, len(sensor_events)) == sensor_events
+            write(reg(0x00), 2)
+
+            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, unknown-service rejection, and qemud sensors framing/bootstrap.")
             return 0
         finally:
             client.close()
