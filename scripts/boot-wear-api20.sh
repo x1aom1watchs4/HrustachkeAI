@@ -78,7 +78,10 @@ if [ -e "$cache_image" ]; then
   python3 - "$cache_image" <<'PY'
 from pathlib import Path
 import sys
-with Path(sys.argv[1]).open("rb") as stream:
+path = Path(sys.argv[1])
+if path.stat().st_size % 32768:
+    raise SystemExit("cache image size must align to the current 32 KiB internal erase granularity")
+with path.open("rb") as stream:
     stream.seek(1080)
     if stream.read(2) != b"\x53\xef":
         raise SystemExit("cache image must be raw ext4")
@@ -86,7 +89,17 @@ PY
 elif [ "$dry_run" -eq 1 ]; then
   echo "NOTE: a 64 MiB ext4 cache image will be created before QEMU starts." >&2
 fi
-if [ -n "$sdcard" ] && [ ! -s "$sdcard" ]; then die "SD-card image is missing or empty"; fi
+if [ -n "$sdcard" ]; then
+  [ -s "$sdcard" ] || die "SD-card image is missing or empty"
+  python3 - "$sdcard" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+size = path.stat().st_size
+if size < 9 * 1024 * 1024 or size % 512:
+    raise SystemExit("SD-card image must be at least 9 MiB and aligned to 512-byte sectors")
+PY
+fi
 
 if [ "$dry_run" -eq 1 ]; then
   printf 'BOOT COMMAND:'
