@@ -99,5 +99,8 @@ size_t gf_fb_framebuffer_bytes(const gf_fb *fb)
     if (fb == NULL || fb->width == 0u || fb->height == 0u) {
         return 0u;
     }
+    if ((size_t)fb->width > SIZE_MAX / (size_t)fb->height / 2u) {
+        return 0u;
+    }
     return (size_t)fb->width * (size_t)fb->height * 2u;
 }
