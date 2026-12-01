@@ -11,7 +11,7 @@ This folder contains independently written C models of selected Goldfish MMIO pr
 
 ## Reused upstream QEMU components
 
-QEMU 9.2 provides Goldfish PIC, TTY and RTC as SysBus devices. The host build smoke script builds generic QEMU ARM; it does not yet verify that the legacy Android board or all required Goldfish devices are integrated. The intended adapter should instantiate compatible upstream devices rather than carry duplicate implementations.
+AOSP documents the classic Android emulator as a heavily modified QEMU 1.10-based runtime under `android/qemu1`; its legacy ARM board is not a drop-in board for stock QEMU 9.2. The current QEMU 9.2 build is only a generic ARM build smoke test. The next step is a deliberate legacy-QEMU build/port decision, not an assumption that modern QEMU already contains the required board.
 
 ## Not integrated yet
 
@@ -19,7 +19,7 @@ The standalone models are **not QEMU `MemoryRegion` / `SysBusDevice` adapters**,
 
 ## Next Goldfish work
 
-1. Implement QEMU adapters for the device bus and framebuffer, and connect bus/PIC/device IRQ lines to a real ARM machine.
+1. Establish a reproducible host build for the compatible legacy AOSP QEMU1 runtime, or document and implement a full modern-QEMU board port.
 2. Instantiate compatible Goldfish PIC, TTY and RTC devices at addresses expected by the selected API 20 guest.
 3. Add storage and input/event devices required by the actual guest kernel.
 4. Boot a matching guest kernel and system image, then add only the peripherals shown to be required by its boot logs.
