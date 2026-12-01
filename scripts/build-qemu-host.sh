@@ -21,6 +21,8 @@ else
   git -C "$SRC" checkout --detach "$QEMU_TAG"
 fi
 
+python3 "$ROOT/scripts/integrate-qemu-goldfish.py" "$SRC" "$ROOT"
+
 mkdir -p "$OUT"
 cd "$OUT"
 "$SRC/configure" \
@@ -39,7 +41,8 @@ ninja qemu-system-arm
 "$QEMU" --version
 MACHINES="$("$QEMU" -machine help)"
 grep -q "versatilepb" <<<"$MACHINES"
+grep -q "goldfish-wear" <<<"$MACHINES"
 "$QEMU" -cpu help >/dev/null
 
-echo "PASS: generic upstream QEMU ARM system emulator builds and starts its machine/CPU introspection."
-echo "LIMITATION: this is not the legacy Android android_arm Goldfish board and does not boot Wear OS."
+echo "PASS: upstream QEMU ARM builds with the WearCore legacy Goldfish PIC/timer and goldfish-wear machine registered."
+echo "LIMITATION: the board is an initial CPU/RAM/PIC/TTY/timer bring-up; dynamic platform bus, framebuffer, input and a matching guest image are not integrated yet."
