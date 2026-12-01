@@ -79,7 +79,7 @@ def main() -> int:
                     found = True
                     break
             if not found:
-                raise AssertionError("Goldfish MMC was not enumerated at 0xff014000")
+                raise AssertionError("Goldfish MMC was not enumerated at 0xff005000")
 
             assert read(MMC + 0x2c) == 1, "SD card should be inserted and writable"
             write(MMC + 0x04, 0x3)  # enable end-of-command and end-of-data IRQs
