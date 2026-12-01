@@ -9,6 +9,7 @@
 #include "qemu/units.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
+#include "qemu/log.h"
 #include "hw/arm/boot.h"
 #include "hw/boards.h"
 #include "hw/char/goldfish_tty.h"
