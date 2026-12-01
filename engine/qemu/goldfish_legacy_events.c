@@ -317,7 +317,9 @@ static void gf_events_init(Object *obj)
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
 
+    /* PAGE_EVBITS + EV_SYN is the event-type bitmap. */
     s->ev_bits[EV_SYN][EV_KEY / 8] |= 1U << (EV_KEY & 7);
+    s->ev_bits[EV_SYN][EV_REL / 8] |= 1U << (EV_REL & 7);
     s->ev_bits[EV_SYN][EV_ABS / 8] |= 1U << (EV_ABS & 7);
     s->ev_bits_len[EV_SYN] = 1;
     gf_events_set_bit(s, EV_KEY, KEY_HOME);
