@@ -143,7 +143,7 @@ static void goldfish_mmc_command(GoldfishLegacyMMCState *s, uint32_t command)
         s->response[0] = 0x00010000;
         break;
     case 6: /* SWITCH_FUNC */
-        if ((arg & 0x800fffff) == 0x800fffff) {
+        if (arg == 0x00fffff1 || arg == 0x80fffff1) {
             uint8_t status_data[64] = { 0 };
             status_data[13] = 2;
             if (goldfish_mmc_copy(s->buffer_address, status_data,
