@@ -50,6 +50,8 @@ int main(void)
 
     gf_bus_write(&bus, GF_BUS_REG_NAME_ADDR_HIGH, 0x12345678u);
     assert(gf_bus_name_address_high(&bus) == 0x1234567800000000ULL);
+    gf_bus_write(&bus, GF_BUS_REG_GET_NAME, 0x9abcdef0u);
+    assert(gf_bus_name_copy_address(&bus) == 0x123456789abcdef0ULL);
 
     gf_bus_write(&bus, GF_BUS_REG_OP, GF_BUS_OP_INIT);
     assert(gf_bus_read(&bus, GF_BUS_REG_OP) == GF_BUS_OP_ADD_DEVICE);
