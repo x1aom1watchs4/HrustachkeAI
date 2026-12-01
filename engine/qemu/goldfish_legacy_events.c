@@ -70,12 +70,17 @@ static void gf_events_enqueue(GoldfishLegacyEventsState *s,
         qemu_log_mask(LOG_GUEST_ERROR, "goldfish-events: input queue full; dropping event\n");
         return;
     }
+    bool was_empty = gf_events_empty(s);
+
     s->events[s->last] = type;
     s->last = (s->last + 1) & GF_EVENTS_QUEUE_MASK;
     s->events[s->last] = code;
     s->last = (s->last + 1) & GF_EVENTS_QUEUE_MASK;
     s->events[s->last] = (uint32_t)value;
     s->last = (s->last + 1) & GF_EVENTS_QUEUE_MASK;
+    if (was_empty && s->state != STATE_LIVE) {
+        s->state = STATE_BUFFERED;
+    }
     gf_events_update_irq(s);
 }
 
