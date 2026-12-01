@@ -101,6 +101,7 @@ def main() -> int:
             assert read(NAND + 0x1c) == OOB
             assert read(NAND + 0x20) == ERASE_RAW
             assert read(NAND + 0x28) == IMAGE_SIZE
+            assert read(NAND + 0x10) == 0, "writable system bank incorrectly reports READ_ONLY"
 
             # GET_DEV_NAME copies the bank name into guest physical memory.
             write(NAND + 0x48, 0x1000)
