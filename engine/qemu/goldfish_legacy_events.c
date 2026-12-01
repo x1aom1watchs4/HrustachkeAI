@@ -157,8 +157,22 @@ static void gf_events_input(DeviceState *dev, QemuConsole *src,
     case INPUT_EVENT_KIND_BTN: {
         const InputBtnEvent *button = evt->u.btn.data;
 
-        if (button->button == INPUT_BUTTON_LEFT) {
+        switch (button->button) {
+        case INPUT_BUTTON_LEFT:
             gf_events_enqueue(s, EV_KEY, BTN_TOUCH, button->down ? 1 : 0);
+            break;
+        case INPUT_BUTTON_WHEEL_UP:
+            if (button->down) {
+                gf_events_enqueue(s, EV_REL, REL_WHEEL, 1);
+            }
+            break;
+        case INPUT_BUTTON_WHEEL_DOWN:
+            if (button->down) {
+                gf_events_enqueue(s, EV_REL, REL_WHEEL, -1);
+            }
+            break;
+        default:
+            break;
         }
         break;
     }
