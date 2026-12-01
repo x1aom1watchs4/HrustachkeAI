@@ -90,7 +90,7 @@ if [ -n "$sdcard" ] && [ ! -s "$sdcard" ]; then die "SD-card image is missing or
 
 if [ "$dry_run" -eq 1 ]; then
   printf 'BOOT COMMAND:'
-  printf ' %q' "$qemu" -machine goldfish-wear -cpu arm926 -m 512M \
+  printf ' %q' "$qemu" -machine goldfish-wear -m 512M \
     -kernel "$guest_dir/kernel-qemu" -initrd "$guest_dir/ramdisk.img" \
     -append "$kernel_append" \
     -drive "if=none,id=wear-system,file=$guest_dir/system.img,format=raw,readonly=on" \
@@ -111,7 +111,7 @@ echo "Guest UART: $log_dir/guest-serial.log"
 echo "QEMU diagnostics: $log_dir/qemu-debug.log"
 set -o pipefail
 if [ -n "$sdcard" ]; then
-  "$qemu" -machine goldfish-wear -cpu arm926 -m 512M \
+  "$qemu" -machine goldfish-wear -m 512M \
     -kernel "$guest_dir/kernel-qemu" -initrd "$guest_dir/ramdisk.img" \
     -append "$kernel_append" \
     -drive "if=none,id=wear-system,file=$guest_dir/system.img,format=raw,readonly=on" \
@@ -121,7 +121,7 @@ if [ -n "$sdcard" ]; then
     -display none -serial stdio -monitor none -no-reboot \
     -d guest_errors,unimp -D "$log_dir/qemu-debug.log" 2>&1 | tee "$log_dir/guest-serial.log"
 else
-  "$qemu" -machine goldfish-wear -cpu arm926 -m 512M \
+  "$qemu" -machine goldfish-wear -m 512M \
     -kernel "$guest_dir/kernel-qemu" -initrd "$guest_dir/ramdisk.img" \
     -append "$kernel_append" \
     -drive "if=none,id=wear-system,file=$guest_dir/system.img,format=raw,readonly=on" \
