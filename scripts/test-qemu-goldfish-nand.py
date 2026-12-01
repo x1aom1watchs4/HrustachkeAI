@@ -149,7 +149,7 @@ def main() -> int:
             write(NAND + 0x44, 1)
             assert read(NAND + 0x40) == 16
             erased = bytes(read(0x2200 + i, 1) for i in range(16))
-            assert erased == b"\\xff" * 16, f"NAND erase did not fill main data with 0xff: {erased!r}"
+            assert erased == b"\xff" * 16, f"NAND erase did not fill main data with 0xff: {erased!r}"
 
             # Write four bytes to a later page, then confirm the backend after exit.
             payload = b"WEAR"
