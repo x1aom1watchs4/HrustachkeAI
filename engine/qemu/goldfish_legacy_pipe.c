@@ -49,6 +49,7 @@ enum {
     SERVICE_CONNECTOR = 0,
     SERVICE_ZERO = 1,
     SERVICE_PINGPONG = 2,
+    SERVICE_SENSORS = 3,
 };
 
 typedef struct GoldfishPipeAccessParams {
@@ -72,6 +73,8 @@ struct GoldfishPipeChannel {
     char connector[PIPE_CONNECTOR_LIMIT];
     size_t connector_len;
     GByteArray *buffer;
+    GByteArray *input;
+    bool acceleration_enabled;
 };
 
 static void pipe_update_irq(GoldfishLegacyPipeState *s)
@@ -139,6 +142,9 @@ static void pipe_channel_free(GoldfishPipeChannel *p)
     if (p->buffer) {
         g_byte_array_unref(p->buffer);
     }
+    if (p->input) {
+        g_byte_array_unref(p->input);
+    }
     g_free(p);
 }
 
@@ -158,12 +164,109 @@ static int pipe_connect(GoldfishPipeChannel *p)
     } else if (strcmp(name, "pingpong") == 0 || strcmp(name, "echo") == 0) {
         p->service = SERVICE_PINGPONG;
         p->buffer = g_byte_array_new();
+    } else if (strcmp(name, "qemud:sensors") == 0) {
+        p->service = SERVICE_SENSORS;
+        p->buffer = g_byte_array_new();
+        p->input = g_byte_array_new();
     } else {
         qemu_log_mask(LOG_UNIMP, "goldfish-pipe: unsupported service '%s'\n",
                       name);
         return PIPE_ERROR_INVAL;
     }
     return 0;
+}
+
+static void pipe_sensors_reply(GoldfishPipeChannel *p,
+                                const uint8_t *payload, size_t length)
+{
+    char header[5];
+    g_snprintf(header, sizeof(header), "%04x", (unsigned)length);
+    g_byte_array_append(p->buffer, (const uint8_t *)header, 4);
+    if (length) {
+        g_byte_array_append(p->buffer, payload, length);
+    }
+}
+
+static bool pipe_sensors_command(GoldfishPipeChannel *p,
+                                 const uint8_t *message, size_t length)
+{
+    if (length == sizeof("list-sensors") - 1 &&
+        memcmp(message, "list-sensors", length) == 0) {
+        static const uint8_t mask[] = "1";
+        /* The bring-up board currently models an accelerometer only. */
+        pipe_sensors_reply(p, mask, sizeof(mask) - 1);
+        return true;
+    }
+    if (length == sizeof("wake") - 1 &&
+        memcmp(message, "wake", length) == 0) {
+        static const uint8_t wake[] = "wake";
+        pipe_sensors_reply(p, wake, sizeof(wake) - 1);
+        return true;
+    }
+    if (length > sizeof("set-delay:") - 1 &&
+        memcmp(message, "set-delay:", sizeof("set-delay:") - 1) == 0) {
+        const uint8_t *digits = message + sizeof("set-delay:") - 1;
+        size_t count = length - (sizeof("set-delay:") - 1);
+        size_t i;
+        for (i = 0; i < count; ++i) {
+            if (!g_ascii_isdigit(digits[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (length == sizeof("set:acceleration:1") - 1 &&
+        memcmp(message, "set:acceleration:1", length) == 0) {
+        static const uint8_t acceleration[] = "acceleration:0:0:9.81";
+        static const uint8_t sync[] = "sync:0";
+        p->acceleration_enabled = true;
+        pipe_sensors_reply(p, acceleration, sizeof(acceleration) - 1);
+        pipe_sensors_reply(p, sync, sizeof(sync) - 1);
+        return true;
+    }
+    if (length == sizeof("set:acceleration:0") - 1 &&
+        memcmp(message, "set:acceleration:0", length) == 0) {
+        p->acceleration_enabled = false;
+        return true;
+    }
+    return false;
+}
+
+static int pipe_sensors_send(GoldfishPipeChannel *p,
+                             const uint8_t *data, size_t length)
+{
+    size_t offset = 0;
+    if (length > PIPE_BUFFER_LIMIT - p->input->len) {
+        return PIPE_ERROR_AGAIN;
+    }
+    g_byte_array_append(p->input, data, length);
+    while (p->input->len - offset >= 4) {
+        char header[5];
+        char *end = NULL;
+        unsigned long frame_length;
+        size_t i;
+        memcpy(header, p->input->data + offset, 4);
+        header[4] = '\\0';
+        for (i = 0; i < 4; ++i) {
+            if (!g_ascii_isxdigit(header[i])) {
+                return PIPE_ERROR_INVAL;
+            }
+        }
+        frame_length = g_ascii_strtoull(header, &end, 16);
+        if (!end || *end != '\\0' || frame_length > 65535) {
+            return PIPE_ERROR_INVAL;
+        }
+        if (p->input->len - offset < 4 + frame_length) {
+            break;
+        }
+        pipe_sensors_command(p, p->input->data + offset + 4,
+                             frame_length);
+        offset += 4 + frame_length;
+    }
+    if (offset) {
+        g_byte_array_remove_range(p->input, 0, offset);
+    }
+    return length;
 }
 
 static int pipe_send(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
@@ -188,6 +291,13 @@ static int pipe_send(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
     if (p->service == SERVICE_ZERO) {
         return length;
     }
+    if (p->service == SERVICE_SENSORS) {
+        int result = pipe_sensors_send(p, data, length);
+        if (result > 0 && p->buffer->len) {
+            pipe_wake(s, p, PIPE_WAKE_READ);
+        }
+        return result;
+    }
     if (p->service == SERVICE_PINGPONG) {
         size_t available = PIPE_BUFFER_LIMIT - p->buffer->len;
         size_t count = MIN(length, available);
@@ -210,6 +320,16 @@ static int pipe_recv(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
         memset(data, 0, length);
         return length;
     }
+    if (p->service == SERVICE_SENSORS) {
+        size_t count = MIN(length, p->buffer->len);
+        if (!count) {
+            return PIPE_ERROR_AGAIN;
+        }
+        memcpy(data, p->buffer->data, count);
+        g_byte_array_remove_range(p->buffer, 0, count);
+        pipe_wake(s, p, PIPE_WAKE_WRITE);
+        return count;
+    }
     if (p->service == SERVICE_PINGPONG) {
         size_t count = MIN(length, p->buffer->len);
         if (!count) {
@@ -230,6 +350,9 @@ static uint32_t pipe_poll(GoldfishPipeChannel *p)
     }
     if (p->service == SERVICE_ZERO) {
         return PIPE_POLL_IN | PIPE_POLL_OUT;
+    }
+    if (p->service == SERVICE_SENSORS) {
+        return PIPE_POLL_OUT | (p->buffer->len ? PIPE_POLL_IN : 0);
     }
     if (p->service == SERVICE_PINGPONG) {
         uint32_t result = PIPE_POLL_OUT;
