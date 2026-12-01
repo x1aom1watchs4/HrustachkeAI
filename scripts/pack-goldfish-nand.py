@@ -36,7 +36,7 @@ def pack(source: Path, destination: Path) -> dict[str, int | str]:
 
     digest = hashlib.sha256()
     output_size = 0
-    erased_oob = b"\\xff" * OOB_SIZE
+    erased_oob = b"\xff" * OOB_SIZE
     with source.open("rb") as src, destination.open("wb") as dst:
         while True:
             data = src.read(PAGE_SIZE * CHUNK_PAGES)
