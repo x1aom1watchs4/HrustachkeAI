@@ -40,18 +40,19 @@ def main() -> int:
                 try:
                     client.connect(socket_path)
                     break
-                except (FileNotFoundError, ConnectionRefusedError):
+                except OSError:
                     if time.monotonic() >= deadline:
                         raise TimeoutError("timed out waiting for QEMU qtest socket")
                     time.sleep(0.05)
 
+            client.settimeout(5)
             stream = client.makefile("rwb", buffering=0)
             greeting = stream.readline().decode("utf-8", errors="replace").strip()
             if not greeting.startswith("OK"):
                 raise RuntimeError(f"unexpected qtest greeting: {greeting!r}")
 
             def command(text: str) -> str:
-                stream.write((text + "\\n").encode("ascii"))
+                stream.write((text + "\n").encode("ascii"))
                 response = stream.readline().decode("utf-8", errors="replace").strip()
                 if not response.startswith("OK"):
                     raise RuntimeError(f"qtest command failed: {text!r}: {response!r}")
