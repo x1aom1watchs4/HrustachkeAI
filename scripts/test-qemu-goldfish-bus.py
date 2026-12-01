@@ -106,8 +106,10 @@ def main() -> int:
 
             if read(bus) != 0:
                 raise AssertionError("expected OP_DONE after the final platform device")
+            if read(bus + 0x08) != 0 or read(bus + 0x0C) != 0:
+                raise AssertionError("metadata reads after OP_DONE must be safe and return zero")
 
-            print("PASS: Goldfish bus enumerates bus, TTY and timer metadata and copies names into guest RAM.")
+            print("PASS: Goldfish bus enumerates bus, TTY and timer metadata, copies names into guest RAM, and safely handles end-of-list reads.")
             return 0
         finally:
             client.close()
