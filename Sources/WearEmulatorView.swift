@@ -88,7 +88,14 @@ struct WearEmulatorView: View {
             }
         }
         .overlay {
-            if showBootLogs { bootLogScreen }
+            if showBootLogs && !bootLog.systemReady { bootLogScreen }
+        }
+        .onChange(of: bootLog.systemReady) { ready in
+            if ready {
+                withAnimation(.easeOut(duration: 0.35)) {
+                    showBootLogs = false
+                }
+            }
         }
     }
 
@@ -101,7 +108,7 @@ struct WearEmulatorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("SYSTEM BOOT LOG")
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    Text("Guest UART / serial console")
+                    Text(bootLog.systemReady ? "Android system ready" : "Guest UART / serial console")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
@@ -149,8 +156,8 @@ struct WearEmulatorView: View {
 
             Divider().background(Color.white.opacity(0.2))
             HStack {
-                Circle().fill(Color.orange).frame(width: 7, height: 7)
-                Text("Guest serial disconnected")
+                Circle().fill(bootLog.systemReady ? Color.green : Color.orange).frame(width: 7, height: 7)
+                Text(bootLog.systemReady ? "Android boot completed" : "Waiting for guest boot marker")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundColor(.secondary)
                 Spacer()
