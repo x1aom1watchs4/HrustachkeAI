@@ -38,7 +38,7 @@ def main() -> int:
             oob = stream.read(64)
             second = stream.read(2048)
         assert first == bytes((i % 251 for i in range(2048)))
-        assert oob == b"\\xff" * 64
+        assert oob == b"\xff" * 64
         assert second == bytes((i % 251 for i in range(2048, 4096)))
 
         # Existing outputs are never overwritten.
