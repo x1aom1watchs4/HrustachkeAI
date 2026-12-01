@@ -39,7 +39,6 @@ static uint64_t goldfish_legacy_bus_read(void *opaque, hwaddr offset,
 {
     GoldfishLegacyBusState *s = opaque;
     GoldfishLegacyBusEntry *entry;
-    MemTxResult result;
 
     switch (offset) {
     case REG_OP:
