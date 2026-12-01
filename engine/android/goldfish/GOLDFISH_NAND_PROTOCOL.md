@@ -9,7 +9,9 @@ The guest-side driver reference is AOSP kernel/common commit `78f654f6cce3442937
 References:
 - https://android.googlesource.com/kernel/common/+/78f654f6cce3442937b8c7eb4b640357871363c1/drivers/staging/goldfish/goldfish_nand.c
 - https://www.mail-archive.com/linux-kernel@vger.kernel.org/msg369764.html (original driver and register-header patch; GPL-2.0)
-- https://android.googlesource.com/platform/external/qemu/+/eclair-release/hw/android_arm.c (classic ARM board registration)
+- https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/android_arm.c (2015 classic ARM board registration and dynamic device allocation)
+- https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/goldfish/nand.c (classic NAND defaults and ext4 erase-size behavior)
+- https://android.googlesource.com/platform/external/qemu/+/02018f8babe7be237dc9f80f93edbe32a8de47e3/vl-android.c (ext4 NAND page-size/OOB selection)
 - https://android.googlesource.com/platform/external/qemu/+/master/docs/GOLDFISH-VIRTUAL-HARDWARE.TXT
 
 ## Register contract from goldfish_nand_reg.h
