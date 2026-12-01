@@ -1,6 +1,7 @@
 #include "goldfish_fb.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 
 int main(void)
@@ -34,6 +35,11 @@ int main(void)
     assert(gf_fb_irq_level(&fb));
     assert(gf_fb_read(&fb, GF_FB_REG_INT_STATUS) == GF_FB_INT_BASE_FLUSHED);
     assert(!gf_fb_irq_level(&fb));
+
+    gf_fb_init(&fb, UINT32_MAX, UINT32_MAX, 0u, 0u);
+    assert(gf_fb_framebuffer_bytes(&fb) == 0u);
+    gf_fb_init(&fb, 0u, 320u, 0u, 0u);
+    assert(gf_fb_framebuffer_bytes(&fb) == 0u);
 
     puts("PASS: Goldfish framebuffer MMIO tests");
     return 0;
