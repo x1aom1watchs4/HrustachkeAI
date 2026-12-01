@@ -20,17 +20,17 @@ The current machine's EXT4 pseudo-NAND mode is flat, with 512-byte pages and zer
 From the repository root:
 
 ```sh
-bash -n scripts/boot-wear-api20.sh
+bash -n bash scripts/boot-wear-api20.sh
 python3 scripts/test-boot-wear-api20.py
-scripts/boot-wear-api20.sh /path/to/extracted/system-image --qemu /path/to/qemu-system-arm --dry-run
+bash scripts/boot-wear-api20.sh /path/to/extracted/system-image --qemu /path/to/qemu-system-arm --dry-run
 ```
 
-The dry run verifies required files, raw ext4 superblock signatures, system/data/cache image alignment, optional SD-card capacity and sector alignment, QEMU executable presence, and prints the final QEMU command without starting a guest or creating a cache image.
+The dry run verifies the ARM zImage signature, gzip ramdisk header, raw ext4 superblock signatures, system/data/cache image alignment, optional SD-card capacity and sector alignment, QEMU executable presence, and prints the final QEMU command without starting a guest or creating a cache image.
 
 ## Start the diagnostic boot
 
 ```sh
-scripts/boot-wear-api20.sh /path/to/extracted/system-image \
+bash scripts/boot-wear-api20.sh /path/to/extracted/system-image \
   --qemu /path/to/qemu-system-arm \
   --log-dir ./wear-api20-boot
 ```
