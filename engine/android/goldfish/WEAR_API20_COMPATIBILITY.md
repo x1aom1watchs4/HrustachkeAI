@@ -123,3 +123,8 @@ The qemud service framing and sensor commands are based on AOSP's [ANDROID-QEMUD
 This does **not** implement the complete Android Emulator host service registry. The exact API 20 kernel's register expectations, bus allocation, interrupt behavior, and actual service usage still need confirmation from the supplied guest kernel and a real boot attempt. Device-level qtest coverage is not evidence that Android userspace boots.
 
 Host qtest coverage exercises bus enumeration, channel open/close, connector negotiation, pingpong data round-trip, poll, EAGAIN/read wake signaling, zero service, unknown-service rejection, periodic qemud sensors and the framed boot-properties list/terminator.
+
+
+## Current host-side NAND/MMC verification (2026-12-02)
+
+The `wearcore-engine` workflow builds upstream QEMU and runs qtests for the Goldfish NAND and MMC devices. NAND qtests cover default 2048/64/128-KiB geometry and an alternate 4096/128/256-KiB geometry through QEMU device properties, including page/OOB transfer boundaries, read-only banks, bad-block markers and erase. MMC qtests cover card discovery, command/interrupt completion and sector read/write persistence. These are host device-model tests only. They do not prove the API 20 kernel's exact NAND geometry, MMC initialization sequence, device-bus addresses, or guest boot. The API 20 ramdisk expects three MTD banks plus a removable Goldfish MMC card; the supplied kernel's exact driver source/config remains to be established.
