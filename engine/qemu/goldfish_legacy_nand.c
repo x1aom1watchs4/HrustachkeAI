@@ -485,6 +485,16 @@ static void goldfish_nand_realize(DeviceState *dev, Error **errp)
     };
     size_t i;
 
+    /* Geometry remains configurable until the exact API-20 pairing is known. */
+    if (!s->page_size || s->page_size > 1024 * 1024 ||
+        s->oob_size > 1024 * 1024 || !s->erase_size ||
+        s->erase_size > 64 * 1024 * 1024 ||
+        s->erase_size % s->page_size != 0) {
+        error_setg(errp, "goldfish-nand: invalid geometry page=%u oob=%u erase=%u",
+                   s->page_size, s->oob_size, s->erase_size);
+        return;
+    }
+
     /* Bank numbers are part of the guest-visible ABI: never compact holes. */
     if ((!s->system && (s->userdata || s->cache)) ||
         (!s->userdata && s->cache)) {
@@ -525,18 +535,22 @@ static void goldfish_nand_realize(DeviceState *dev, Error **errp)
         bank->blk = backends[i];
         bank->name = names[i];
         bank->flags = read_only ? DEV_FLAG_READ_ONLY : 0;
-        bank->page_size = NAND_PAGE_SIZE_DEFAULT;
-        bank->oob_size = NAND_OOB_SIZE_DEFAULT;
-        bank->erase_size = NAND_ERASE_SIZE_DEFAULT;
+        bank->page_size = s->page_size;
+        bank->oob_size = s->oob_size;
+        bank->erase_size = s->erase_size;
         bank->raw_size = length;
 
         if (bank->erase_size % bank->page_size != 0 ||
             bank->raw_size % (bank->page_size + bank->oob_size) != 0 ||
             bank->raw_size % ((uint64_t)(bank->page_size + bank->oob_size) *
                               (bank->erase_size / bank->page_size)) != 0) {
-            error_setg(errp, "goldfish-nand: backend '%s' size is not aligned "
-                       "to 2048+64 byte pages and 128 KiB erase blocks",
-                       names[i]);
+            error_setg(errp, "goldfish-nand: backend '%s' size %" PRId64
+                       " is not aligned to raw page size %" PRIu64
+                       " and raw erase size %" PRIu64,
+                       names[i], length,
+                       (uint64_t)bank->page_size + bank->oob_size,
+                       ((uint64_t)bank->page_size + bank->oob_size) *
+                       (bank->erase_size / bank->page_size));
             return;
         }
     }
@@ -564,6 +578,12 @@ static Property goldfish_nand_properties[] = {
     DEFINE_PROP_DRIVE("system", GoldfishLegacyNANDState, system),
     DEFINE_PROP_DRIVE("userdata", GoldfishLegacyNANDState, userdata),
     DEFINE_PROP_DRIVE("cache", GoldfishLegacyNANDState, cache),
+    DEFINE_PROP_UINT32("page-size", GoldfishLegacyNANDState, page_size,
+                       NAND_PAGE_SIZE_DEFAULT),
+    DEFINE_PROP_UINT32("oob-size", GoldfishLegacyNANDState, oob_size,
+                       NAND_OOB_SIZE_DEFAULT),
+    DEFINE_PROP_UINT32("erase-size", GoldfishLegacyNANDState, erase_size,
+                       NAND_ERASE_SIZE_DEFAULT),
     DEFINE_PROP_END_OF_LIST(),
 };
 
