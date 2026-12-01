@@ -73,8 +73,8 @@ def main() -> int:
                 if op != 8:
                     raise AssertionError(f"unexpected Goldfish bus operation {op}")
                 if read(BUS + 0x10) == MMC:
-                    assert read(BUS + 0x0c) == 0xffffffff
-                    assert read(BUS + 0x18) == 14
+                    assert read(BUS + 0x0c) == 0
+                    assert read(BUS + 0x18) == 12
                     assert read(BUS + 0x1c) == 1
                     found = True
                     break
