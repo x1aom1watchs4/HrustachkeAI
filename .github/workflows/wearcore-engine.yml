@@ -6,6 +6,8 @@ on:
       - wearcore-port
     paths:
       - "engine/**"
+      - "Sources/**"
+      - "project.yml"
       - "scripts/build-qemu-host.sh"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
@@ -82,6 +84,24 @@ jobs:
           path: build/ios-arm64/libWearCoreDevices.a
           if-no-files-found: error
           retention-days: 7
+
+  ios-app-simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml --project HrustachkeAI.xcodeproj
+      - name: Build iOS app for simulator (compile/link validation only)
+        run: >-
+          xcodebuild -project HrustachkeAI.xcodeproj
+          -scheme HrustachkeAI
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
 
   qemu-arm-host:
     runs-on: ubuntu-latest
