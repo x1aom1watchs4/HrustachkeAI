@@ -164,6 +164,12 @@ def main() -> int:
             if not (key_bits[BTN_TOUCH // 8] & (1 << (BTN_TOUCH & 7))):
                 raise AssertionError("Goldfish input device does not advertise BTN_TOUCH")
 
+            write(events, 0x10000 + 2)  # PAGE_EVBITS + EV_REL
+            rel_len = read(events + 0x04)
+            rel_bits = bytes(read(events + 0x08 + i, 1) for i in range(rel_len))
+            if not (rel_bits[8 // 8] & (1 << (8 & 7))):
+                raise AssertionError("Goldfish input device does not advertise REL_WHEEL")
+
             write(events, 0x20000 | 3)  # PAGE_ABSDATA; completes input init.
             if read(events + 0x04) != 48:
                 raise AssertionError("Goldfish input ABS metadata must contain three four-word tuples")
