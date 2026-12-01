@@ -103,7 +103,7 @@ The AOSP Goldfish NAND guest driver confirms the legacy MMIO contract used by th
 - OOB reads and writes address the spare area directly.
 - Erase requests use raw page+OOB lengths; bad-block queries are made at erase-block boundaries.
 
-The current QEMU backend implements those data/OOB address transformations and exposes three ordered banks (system, userdata, cache). Its 2048-byte page, 64-byte OOB and 128-KiB logical erase defaults remain provisional: the guest driver reads geometry from the device and does not establish those values itself. A future boot attempt must use the geometry provided by the matching historical emulator NAND implementation or verified against the exact kernel and image.
+The generic QEMU transfer backend retains data/OOB address translation for nonzero-OOB profiles. For the inspected API 20 EXT4 partitions, historical emulator source configures `pagesize=512,extrasize=0`, so the selected mode is flat, has no OOB bytes, and must not be packed through the generic OOB image tool. The current model reports a zero MTD erase-size register for this pseudo-NAND mode; its internal erase implementation uses 64 pages per operation. The exact guest kernel driver revision and erase behavior still require boot validation.
 
 Primary source: AOSP `drivers/staging/goldfish/goldfish_nand.c`:
 https://android.googlesource.com/kernel/common/+/78f654f6cce3442937b8c7eb4b640357871363c1/drivers/staging/goldfish/goldfish_nand.c
@@ -114,7 +114,7 @@ Relevant source sections: geometry discovery (lines 305-327), page/OOB addressin
 
 The Android 4.4-era QEMU source `hw/goldfish_pipe.c` and its matching `hw/goldfish_pipe.h` define a 0x2000-byte MMIO device with registers at offsets 0x00-0x20, commands OPEN/CLOSE/POLL/WRITE_BUFFER/WAKE_ON_WRITE/READ_BUFFER/WAKE_ON_READ, per-channel identifiers, and an IRQ-driven wake queue. The implementation in this repository follows those 32-bit register offsets and command values and advertises the device as `qemu_pipe` on the legacy Goldfish bus.
 
-The device is mapped provisionally at `0xff015000`, IRQ 15. It resolves guest virtual buffer addresses through QEMU's CPU debug-memory access helper and supports the batch access-parameters register. The initial host services include `pipe:zero`, `pipe:pingpong`, and `pipe:echo` for transport testing.
+The device is mapped after the legacy NAND slot at `0xff014000`, IRQ 15, following the classic ARM registration order. It resolves guest virtual buffer addresses through QEMU's CPU debug-memory access helper and supports the batch access-parameters register. The initial host services include `pipe:zero`, `pipe:pingpong`, and `pipe:echo` for transport testing.
 
 The experimental `qemud:sensors` service implements the API-era four-hex-digit message framing. `list-sensors` advertises only one deterministic accelerometer, `wake` is echoed, `set-delay` controls a QEMU virtual-clock timer, and enabling acceleration emits an immediate sample followed by periodic acceleration/sync frames until disabled or the pipe closes. The stream is deterministic and is not connected to physical iPhone motion sensors. It does not model device orientation or provide magnetic-field, temperature, or proximity sensors. The experimental `qemud:boot-properties` service answers `list` with framed `qemu.sf.lcd_density=240` and `qemu.hw.mainkeys=0` properties followed by a framed NUL terminator. These two values are provisional Wear-profile defaults, not confirmed by an Android guest boot. `qemud:hw-control` is registered as a no-op endpoint: it accepts framed commands but does not change backlight or vibration because those device models are not connected. GSM/GPS, camera, and graphics services remain unsupported and are rejected.
 
@@ -132,3 +132,8 @@ The inspected API 20 archive's system and userdata members are ext4 images. Hist
 The API 20 ramdisk fstab requires three ordered MTD devices (system, data, cache). The QEMU machine now rejects partial bank configuration, and the NAND qtest supplies and checks all three banks. The guest package does not provide a cache image, so a separate ext4 cache file must be created for an actual boot attempt.
 
 Primary historical reference: https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (EXT4 pseudo-NAND parameters).
+
+
+## Classic Goldfish device allocation order
+
+The host board now follows the AOSP classic ARM registration order with no optional NIC/audio/battery devices inserted: timer at `0xff003000`/IRQ 3; dynamically allocated RTC at `0xff010000`/IRQ 10; TTY at `0xff002000`/IRQ 4; framebuffer at `0xff011000`/IRQ 11; MMC slots at `0xff005000`/IRQ 12 and `0xff007000`/IRQ 13; events at `0xff012000`/IRQ 14; NAND at `0xff013000` with no IRQ in the selected classic ARM board descriptor; and the later qemu_pipe device at `0xff014000`/IRQ 15. The qtest bus-enumeration script asserts this complete device list and metadata. Optional emulator features can change dynamic allocation order; they are not enabled in this board profile.
