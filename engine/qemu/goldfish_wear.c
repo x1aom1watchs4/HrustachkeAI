@@ -6,6 +6,7 @@
  * are not implemented, and the guest boot contract remains unverified.
  */
 #include "qemu/osdep.h"
+#include "qemu/units.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "hw/arm/boot.h"
