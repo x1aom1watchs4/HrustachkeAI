@@ -8,6 +8,8 @@
 #include "exec/address-spaces.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
+#include "qemu/cutils.h"
+#include "qemu/error-report.h"
 #include "qemu/bitops.h"
 #include "hw/misc/goldfish_legacy_bus.h"
 
@@ -38,10 +40,15 @@ static uint64_t goldfish_legacy_bus_read(void *opaque, hwaddr offset,
 
     switch (offset) {
     case REG_OP:
+        if (s->advance_pending) {
+            s->current++;
+            s->advance_pending = false;
+        }
         if (s->current >= s->device_count) {
             goldfish_legacy_bus_set_irq(s, false);
             return OP_DONE;
         }
+        s->advance_pending = true;
         return OP_ADD_DEVICE;
     case REG_NAME_LEN:
         entry = &s->devices[s->current];
@@ -74,6 +81,7 @@ static void goldfish_legacy_bus_write(void *opaque, hwaddr offset,
     case REG_OP:
         if (value == 0) {
             s->current = 0;
+            s->advance_pending = false;
             goldfish_legacy_bus_set_irq(s, true);
         }
         break;
@@ -135,6 +143,7 @@ static void goldfish_legacy_bus_reset(DeviceState *dev)
 {
     GoldfishLegacyBusState *s = GOLDFISH_LEGACY_BUS(dev);
     s->current = 0;
+    s->advance_pending = false;
     s->name_address = 0;
     goldfish_legacy_bus_set_irq(s, false);
 }
@@ -146,6 +155,7 @@ static const VMStateDescription vmstate_goldfish_legacy_bus = {
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(device_count, GoldfishLegacyBusState),
         VMSTATE_UINT32(current, GoldfishLegacyBusState),
+        VMSTATE_BOOL(advance_pending, GoldfishLegacyBusState),
         VMSTATE_UINT64(name_address, GoldfishLegacyBusState),
         VMSTATE_END_OF_LIST()
     }
