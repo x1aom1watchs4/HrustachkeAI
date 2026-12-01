@@ -20,7 +20,7 @@ The historical AOSP `hw/android_arm.c` initializes a 32-bit ARM board with:
 
 The fixed MMIO addresses and device initialization order are taken from the AOSP legacy ARM board source. The board also creates a framebuffer, an events input device and optional battery/NAND/network devices through the dynamic Goldfish device allocator. The framebuffer reports no IRQ in the Goldfish hardware specification; the events device has one IRQ. Those devices receive their allocated addresses/interrupts from the runtime bus and are not assigned guessed addresses in this fixed-map descriptor.
 
-The historical board defaults to CPU model `arm926`, configures one CPU, maps RAM from guest physical address zero, and passes Linux machine ID **1441** to the ARM boot helper. These are legacy-board reference values, not yet validated against a known-good Android Wear API 20 guest package. The exact Wear kernel build and its expected CPU/configuration remain open compatibility checks.
+The historical board defaults to CPU model `arm926`, configures one CPU, maps RAM from guest physical address zero, and passes Linux machine ID **1441** to the ARM boot helper. The timer at `0xff003000` follows the legacy 0x00/0x04 time read, 0x08/0x0c alarm programming, 0x10 clear-interrupt and 0x14 clear-alarm protocol. A separate Goldfish RTC is registered dynamically by the legacy timer/RTC initialization helper. These are legacy-board reference values, not yet validated against a known-good Android Wear API 20 guest package. The exact Wear kernel build and its expected CPU/configuration remain open compatibility checks.
 
 ## Repository implementation
 
