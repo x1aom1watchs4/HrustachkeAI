@@ -22,6 +22,8 @@
 #include "hw/intc/goldfish_legacy_pic.h"
 #include "hw/timer/goldfish_legacy_timer.h"
 #include "hw/timer/goldfish_legacy_rtc.h"
+#include "hw/misc/goldfish_legacy_nand.h"
+#include "sysemu/block-backend.h"
 
 typedef struct GoldfishWearMachineState {
     MachineState parent;
@@ -41,6 +43,10 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *bus;
     DeviceState *fb;
     DeviceState *events;
+    DeviceState *nand;
+    BlockBackend *nand_system;
+    BlockBackend *nand_userdata;
+    BlockBackend *nand_cache;
 
     if (machine->smp.cpus != 1 || machine->smp.max_cpus != 1) {
         error_report("goldfish-wear supports exactly one ARM CPU");
@@ -105,6 +111,26 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(pic, 12));
     goldfish_legacy_bus_add_device(bus, "goldfish_rtc", UINT32_MAX,
                                    0xff012000, 0x1000, 12, 1);
+
+    /*
+     * Optional NAND MTD banks. Supply explicit raw page+OOB images with:
+     * -drive if=none,id=wear-system,file=system.nand,format=raw
+     * -drive if=none,id=wear-data,file=data.nand,format=raw
+     * -drive if=none,id=wear-cache,file=cache.nand,format=raw
+     */
+    nand_system = blk_by_name("wear-system");
+    nand_userdata = blk_by_name("wear-data");
+    nand_cache = blk_by_name("wear-cache");
+    if (nand_system || nand_userdata || nand_cache) {
+        nand = qdev_new(TYPE_GOLDFISH_LEGACY_NAND);
+        qdev_prop_set_drive(nand, "system", nand_system);
+        qdev_prop_set_drive(nand, "userdata", nand_userdata);
+        qdev_prop_set_drive(nand, "cache", nand_cache);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(nand), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(nand), 0, 0xff013000);
+        goldfish_legacy_bus_add_device(bus, "goldfish_nand", 0,
+                                       0xff013000, 0x1000, 0, 0);
+    }
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);
