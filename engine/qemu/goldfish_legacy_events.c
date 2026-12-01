@@ -124,34 +124,52 @@ static void gf_events_sync(DeviceState *dev)
 }
 
 static void gf_events_input(DeviceState *dev, QemuConsole *src,
-                            QemuInputEvent *evt)
+                            InputEvent *evt)
 {
     GoldfishLegacyEventsState *s = GOLDFISH_LEGACY_EVENTS(dev);
 
     switch (evt->type) {
-    case INPUT_EVENT_KIND_KEY:
-        if (gf_events_has_key(s, evt->key.key)) {
-            gf_events_enqueue(s, EV_KEY, evt->key.key, evt->key.down ? 1 : 0);
+    case INPUT_EVENT_KIND_KEY: {
+        const InputKeyEvent *key = evt->u.key.data;
+        int code = qemu_input_key_value_to_number(key->key);
+
+        if (code >= 0 && code <= KEY_MAX && gf_events_has_key(s, code)) {
+            gf_events_enqueue(s, EV_KEY, code, key->down ? 1 : 0);
         }
         break;
-    case INPUT_EVENT_KIND_ABS:
-        if (evt->abs.axis == INPUT_AXIS_X) {
+    }
+    case INPUT_EVENT_KIND_ABS: {
+        const InputMoveEvent *move = evt->u.abs.data;
+
+        if (move->axis == INPUT_AXIS_X) {
             gf_events_enqueue(s, EV_ABS, ABS_X,
-                              qemu_input_scale_axis(evt->abs.value,
+                              qemu_input_scale_axis(move->value,
                                   INPUT_EVENT_ABS_MIN, INPUT_EVENT_ABS_MAX,
                                   0, 0x7fff));
-        } else if (evt->abs.axis == INPUT_AXIS_Y) {
+        } else if (move->axis == INPUT_AXIS_Y) {
             gf_events_enqueue(s, EV_ABS, ABS_Y,
-                              qemu_input_scale_axis(evt->abs.value,
+                              qemu_input_scale_axis(move->value,
                                   INPUT_EVENT_ABS_MIN, INPUT_EVENT_ABS_MAX,
                                   0, 0x7fff));
         }
         break;
-    case INPUT_EVENT_KIND_BTN:
-        if (evt->btn.button == INPUT_BUTTON_LEFT) {
-            gf_events_enqueue(s, EV_KEY, BTN_TOUCH, evt->btn.down ? 1 : 0);
+    }
+    case INPUT_EVENT_KIND_BTN: {
+        const InputBtnEvent *button = evt->u.btn.data;
+
+        if (button->button == INPUT_BUTTON_LEFT) {
+            gf_events_enqueue(s, EV_KEY, BTN_TOUCH, button->down ? 1 : 0);
         }
         break;
+    }
+    case INPUT_EVENT_KIND_REL: {
+        const InputMoveEvent *move = evt->u.rel.data;
+
+        if (move->axis == INPUT_AXIS_Z) {
+            gf_events_enqueue(s, EV_REL, REL_WHEEL, move->value);
+        }
+        break;
+    }
     default:
         break;
     }
@@ -159,7 +177,7 @@ static void gf_events_input(DeviceState *dev, QemuConsole *src,
 
 static const QemuInputHandler gf_events_input_handler = {
     .name = "goldfish legacy touchscreen and key input",
-    .mask = INPUT_EVENT_MASK_KEY | INPUT_EVENT_MASK_ABS | INPUT_EVENT_MASK_BTN,
+    .mask = INPUT_EVENT_MASK_KEY | INPUT_EVENT_MASK_ABS | INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_REL,
     .event = gf_events_input,
     .sync = gf_events_sync,
 };
