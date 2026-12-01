@@ -11,14 +11,14 @@ The historical AOSP `hw/android_arm.c` initializes a 32-bit ARM board with:
 | Goldfish interrupt controller | `0xff000000` | parent CPU IRQ and FIQ |
 | Goldfish device bus | `0xff001000` | 1 |
 | Goldfish TTY / serial 0 | `0xff002000` | 4 |
-| Goldfish timer + RTC | `0xff003000` | 3 |
-| Goldfish audio | `0xff004000` | dynamic, 1 line |
-| Goldfish MMC slot 0 (ID 0) | `0xff005000` | dynamic, 1 line |
+| Goldfish timer | `0xff003000` | 3 |
+| Goldfish audio | `0xff004000` | optional, fixed base |
+| Goldfish MMC slot 0 (ID 0) | `0xff005000` | allocated IRQ 12 on two-slot ARM setup |
 | Goldfish memlog | `0xff006000` | none |
-| Goldfish MMC slot 1 (ID 1) | `0xff007000` | dynamic, 1 line |
+| Goldfish MMC slot 1 (ID 1) | `0xff007000` | allocated IRQ 13 on two-slot ARM setup |
 | Goldfish device allocation window | `0xff010000` .. `0xff800000` | base IRQ 10, 22 slots |
 
-The fixed MMIO addresses and device initialization order are taken from the AOSP legacy ARM board source. The board also creates a framebuffer, an events input device and optional battery/NAND/network devices through the dynamic Goldfish device allocator. The framebuffer reports no IRQ in the Goldfish hardware specification; the events device has one IRQ. Those devices receive their allocated addresses/interrupts from the runtime bus and are not assigned guessed addresses in this fixed-map descriptor.
+The fixed addresses and initialization order are taken from AOSP's classic ARM board implementation. In its two-slot variant, the dynamic allocator begins at base `0xff010000` and IRQ 10. Timer is registered first at its fixed address/IRQ, then RTC receives `0xff010000`/IRQ 10; framebuffer receives `0xff011000`/IRQ 11; MMC slots keep their fixed bases and consume IRQs 12 and 13; events receives `0xff012000`/IRQ 14; NAND receives `0xff013000` and has no IRQ line in this board descriptor. The QEMU pipe device is registered after NAND at `0xff014000`/IRQ 15 in the later classic-emulator board implementation. Optional NICs or battery devices can change dynamic allocation order and therefore are intentionally not enabled in the WearCore board.
 
 The historical board defaults to CPU model `arm926`, configures one CPU, maps RAM from guest physical address zero, and passes Linux machine ID **1441** to the ARM boot helper. The timer at `0xff003000` follows the legacy 0x00/0x04 time read, 0x08/0x0c alarm programming, 0x10 clear-interrupt and 0x14 clear-alarm protocol. A separate Goldfish RTC is registered dynamically by the legacy timer/RTC initialization helper. These are legacy-board reference values, not yet validated against a known-good Android Wear API 20 guest package. The exact Wear kernel build and its expected CPU/configuration remain open compatibility checks.
 
@@ -33,7 +33,7 @@ These are portable C contract models. The separate QEMU `goldfish-wear` machine 
 
 ## QEMU integration status
 
-The host QEMU machine now maps the two classic MMC slots at `0xff005000` (ID 0) and `0xff007000` (ID 1), and enumerates both even when a card image is not attached. The current host model assigns unique IRQ lines 14 and 16 for bring-up; those IRQ numbers are not yet confirmed against the exact API 20 kernel and historical device-allocation order. QEMU qtests cover slot enumeration, the no-card state, and sector read/write for slot 0.
+The host QEMU machine now mirrors the two-slot classic ARM layout: MMC slot 0 at `0xff005000`/ID 0/IRQ 12 and slot 1 at `0xff007000`/ID 1/IRQ 13. Both slots are enumerated even without media; `wear-sdcard` and `wear-sdcard2` attach optional raw sector images. The dynamic device map is RTC `0xff010000`/IRQ 10, framebuffer `0xff011000`/IRQ 11, events `0xff012000`/IRQ 14, NAND `0xff013000` with no IRQ, and qemu_pipe `0xff014000`/IRQ 15. QEMU qtests assert enumeration metadata, empty-slot state, and slot-0 sector read/write. Exact API 20 kernel acceptance is still unverified.
 
 ## QEMU integration decision
 
