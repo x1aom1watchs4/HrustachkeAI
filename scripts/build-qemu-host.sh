@@ -59,6 +59,7 @@ fi
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
 
-echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus and NAND qtest coverage."
-echo "LIMITATION: framebuffer and input/events adapters pass host smoke tests, but pixel output is not validated against a booted guest. MMC/storage, pipes, exact guest compatibility and Wear OS boot remain unverified."
+echo "PASS: upstream QEMU ARM builds, starts the Goldfish machine with 256 MiB RAM, and passes platform-bus, NAND and MMC qtest coverage."
+echo "LIMITATION: MMC SD-card command emulation and NAND MTD storage have host qtest coverage, but the exact API20 kernel driver match, pipes, guest compatibility and Wear OS boot remain unverified."
