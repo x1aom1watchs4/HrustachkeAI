@@ -97,10 +97,19 @@ def main() -> int:
                 fields = response.split()
                 if len(fields) != 2:
                     raise RuntimeError(f"unexpected qtest read response: {response!r}")
-                return int(fields[1], 0)
+                # QTest serializes raw memory bytes as a big-endian integer.
+                # The Goldfish ARM guest is little-endian, so translate the
+                # wire representation before comparing register values.
+                wire_value = int(fields[1], 0)
+                raw = wire_value.to_bytes(size, byteorder="big")
+                return int.from_bytes(raw, byteorder="little")
 
             def write(address: int, value: int, size: int = 4) -> None:
-                command(f"write 0x{address:x} {size} 0x{value:x}")
+                # Mirror read(): send little-endian guest bytes through the
+                # QTest protocol's big-endian integer representation.
+                raw = value.to_bytes(size, byteorder="little")
+                wire_value = int.from_bytes(raw, byteorder="big")
+                command(f"write 0x{address:x} {size} 0x{wire_value:x}")
 
             bus = 0xFF001000
             write(bus, 0)  # BUS_OP: start enumeration
