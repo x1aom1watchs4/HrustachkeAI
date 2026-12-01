@@ -83,10 +83,8 @@ def main() -> int:
             qmp_execute("qmp_capabilities")
 
             stream = client.makefile("rwb", buffering=0)
-            greeting = stream.readline().decode("utf-8", errors="replace").strip()
-            if not greeting.startswith("OK"):
-                raise RuntimeError(f"unexpected qtest greeting: {greeting!r}")
-
+            # QTest has no unsolicited greeting on this transport; the first
+            # protocol response belongs to the first command below.
             def command(text: str) -> str:
                 stream.write((text + "\n").encode("ascii"))
                 response = stream.readline().decode("utf-8", errors="replace").strip()
