@@ -180,11 +180,11 @@ def main() -> int:
             write(reg(0x10), RAM + 0x800)
             write(reg(0x00), 4)
             assert read(reg(0x04)) == len(request)
-            write(reg(0x0C), 7)
+            write(reg(0x0C), 5)
             write(reg(0x10), RAM + 0x900)
             write(reg(0x00), 6)
-            assert read(reg(0x04)) == 7
-            assert get_bytes(RAM + 0x900, 7) == b"000131"
+            assert read(reg(0x04)) == 5
+            assert get_bytes(RAM + 0x900, 5) == b"00011"
 
             request = b"0004wake"
             put_bytes(RAM + 0xA00, request)
