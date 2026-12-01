@@ -226,7 +226,7 @@ def main() -> int:
                 {"type": "abs", "data": {"axis": "x", "value": 20000}},
                 {"type": "abs", "data": {"axis": "y", "value": 40000}},
                 {"type": "btn", "data": {"button": "left", "down": True}},
-                {"type": "rel", "data": {"axis": "z", "value": 1}},
+                {"type": "btn", "data": {"button": "wheel-up", "down": True}},
             ]})
 
             expected_events = [
