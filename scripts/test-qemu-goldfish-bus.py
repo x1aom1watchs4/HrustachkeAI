@@ -123,7 +123,7 @@ def main() -> int:
                 ("goldfish_rtc", 0xFFFFFFFF, 0xFF010000, 0x1000, 10, 1),
                 ("goldfish_tty", 0, 0xFF002000, 0x1000, 4, 1),
                 ("goldfish_fb", 0, 0xFF011000, 0x1000, 11, 1),
-                ("goldfish-battery", 0xFFFFFFFF, 0xFF012000, 0x1000, 12, 1),
+                ("goldfish-battery", 0, 0xFF012000, 0x1000, 12, 1),
                 ("goldfish_events", 0, 0xFF013000, 0x1000, 13, 1),
                 ("qemu_pipe", 0xFFFFFFFF, 0xFF014000, 0x2000, 14, 1),
             ]
