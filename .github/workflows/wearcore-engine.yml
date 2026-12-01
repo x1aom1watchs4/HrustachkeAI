@@ -33,7 +33,7 @@ jobs:
             git ninja-build make gcc pkg-config python3 \
             libglib2.0-dev libpixman-1-dev
 
-      - name: Build and test WearCore virtual devices
+      - name: Build and test WearCore virtual watch devices
         run: |
           mkdir -p build/tests
           cc -std=c11 -Wall -Wextra -Werror -pedantic \
@@ -41,6 +41,15 @@ jobs:
             engine/src/wearcore_device.c engine/tests/test_devices.c \
             -o build/tests/test_devices
           ./build/tests/test_devices
+
+      - name: Build and test Goldfish framebuffer model
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -Iengine/android/goldfish \
+            engine/android/goldfish/goldfish_fb.c \
+            engine/android/goldfish/test_goldfish_fb.c \
+            -o build/tests/test_goldfish_fb
+          ./build/tests/test_goldfish_fb
 
       - name: Build upstream QEMU ARM system emulator
         run: |
