@@ -16,6 +16,7 @@
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
+#include "qemu/timer.h"
 #include "hw/misc/goldfish_legacy_pipe.h"
 
 #define PIPE_BUFFER_LIMIT (1024U * 1024U)
@@ -51,6 +52,7 @@ enum {
     SERVICE_ZERO = 1,
     SERVICE_PINGPONG = 2,
     SERVICE_SENSORS = 3,
+    SERVICE_BOOT_PROPERTIES = 4,
 };
 
 typedef struct GoldfishPipeAccessParams {
@@ -76,7 +78,13 @@ struct GoldfishPipeChannel {
     GByteArray *buffer;
     GByteArray *input;
     bool acceleration_enabled;
+    uint32_t sensor_delay_ms;
+    uint64_t sensor_time_us;
+    QEMUTimer *sensor_timer;
+    GoldfishLegacyPipeState *owner;
 };
+
+static void pipe_sensors_timer_cb(void *opaque);
 
 static void pipe_update_irq(GoldfishLegacyPipeState *s)
 {
@@ -140,6 +148,10 @@ static bool pipe_guest_copy(uint32_t address, void *buffer, size_t length,
 
 static void pipe_channel_free(GoldfishPipeChannel *p)
 {
+    if (p->sensor_timer) {
+        timer_del(p->sensor_timer);
+        timer_free(p->sensor_timer);
+    }
     if (p->buffer) {
         g_byte_array_unref(p->buffer);
     }
@@ -169,6 +181,13 @@ static int pipe_connect(GoldfishPipeChannel *p)
         p->service = SERVICE_SENSORS;
         p->buffer = g_byte_array_new();
         p->input = g_byte_array_new();
+        p->sensor_delay_ms = 100;
+        p->sensor_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                       pipe_sensors_timer_cb, p);
+    } else if (strcmp(name, "qemud:boot-properties") == 0) {
+        p->service = SERVICE_BOOT_PROPERTIES;
+        p->buffer = g_byte_array_new();
+        p->input = g_byte_array_new();
     } else {
         qemu_log_mask(LOG_UNIMP, "goldfish-pipe: unsupported service '%s'\n",
                       name);
@@ -188,13 +207,64 @@ static void pipe_sensors_reply(GoldfishPipeChannel *p,
     }
 }
 
+static void pipe_sensors_emit(GoldfishPipeChannel *p)
+{
+    char acceleration[64];
+    char sync[32];
+    int acceleration_len;
+    int sync_len;
+
+    p->sensor_time_us = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1000;
+    acceleration_len = g_snprintf(acceleration, sizeof(acceleration),
+                                   "acceleration:0:0:9.81");
+    sync_len = g_snprintf(sync, sizeof(sync), "sync:%" PRIu64,
+                          p->sensor_time_us);
+    pipe_sensors_reply(p, (const uint8_t *)acceleration, acceleration_len);
+    pipe_sensors_reply(p, (const uint8_t *)sync, sync_len);
+    if (p->owner) {
+        pipe_wake(p->owner, p, PIPE_WAKE_READ);
+    }
+}
+
+static void pipe_sensors_timer_cb(void *opaque)
+{
+    GoldfishPipeChannel *p = opaque;
+    uint64_t interval_ns;
+
+    if (!p->acceleration_enabled || p->closed || !p->owner) {
+        return;
+    }
+    pipe_sensors_emit(p);
+    interval_ns = (uint64_t)MAX(p->sensor_delay_ms, 1) * 1000000ULL;
+    timer_mod_ns(p->sensor_timer,
+                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + interval_ns);
+}
+
+static bool pipe_boot_properties_command(GoldfishPipeChannel *p,
+                                         const uint8_t *message,
+                                         size_t length)
+{
+    static const uint8_t density[] = "qemu.sf.lcd_density=240";
+    static const uint8_t mainkeys[] = "qemu.hw.mainkeys=0";
+    static const uint8_t terminator[] = "\0";
+
+    if (length != 4 || memcmp(message, "list", 4) != 0) {
+        return false;
+    }
+
+    /* Wear API 20's supplied AVD profile is hdpi; main keys are not exposed. */
+    pipe_sensors_reply(p, density, sizeof(density) - 1);
+    pipe_sensors_reply(p, mainkeys, sizeof(mainkeys) - 1);
+    pipe_sensors_reply(p, terminator, sizeof(terminator) - 1);
+    return true;
+}
+
 static bool pipe_sensors_command(GoldfishPipeChannel *p,
                                  const uint8_t *message, size_t length)
 {
     if (length == sizeof("list-sensors") - 1 &&
         memcmp(message, "list-sensors", length) == 0) {
         static const uint8_t mask[] = "1";
-        /* The bring-up board currently models an accelerometer only. */
         pipe_sensors_reply(p, mask, sizeof(mask) - 1);
         return true;
     }
@@ -208,26 +278,41 @@ static bool pipe_sensors_command(GoldfishPipeChannel *p,
         memcmp(message, "set-delay:", sizeof("set-delay:") - 1) == 0) {
         const uint8_t *digits = message + sizeof("set-delay:") - 1;
         size_t count = length - (sizeof("set-delay:") - 1);
+        uint32_t delay = 0;
         size_t i;
+
         for (i = 0; i < count; ++i) {
+            uint32_t digit;
             if (!g_ascii_isdigit(digits[i])) {
                 return false;
             }
+            digit = digits[i] - '0';
+            if (delay > (60000U - digit) / 10U) {
+                return false;
+            }
+            delay = delay * 10U + digit;
+        }
+        p->sensor_delay_ms = MAX(delay, 1U);
+        if (p->acceleration_enabled && p->sensor_timer) {
+            timer_mod_ns(p->sensor_timer,
+                         qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                         (uint64_t)p->sensor_delay_ms * 1000000ULL);
         }
         return true;
     }
     if (length == sizeof("set:acceleration:1") - 1 &&
         memcmp(message, "set:acceleration:1", length) == 0) {
-        static const uint8_t acceleration[] = "acceleration:0:0:9.81";
-        static const uint8_t sync[] = "sync:0";
         p->acceleration_enabled = true;
-        pipe_sensors_reply(p, acceleration, sizeof(acceleration) - 1);
-        pipe_sensors_reply(p, sync, sizeof(sync) - 1);
+        pipe_sensors_emit(p);
+        timer_mod_ns(p->sensor_timer,
+                     qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                     (uint64_t)MAX(p->sensor_delay_ms, 1U) * 1000000ULL);
         return true;
     }
     if (length == sizeof("set:acceleration:0") - 1 &&
         memcmp(message, "set:acceleration:0", length) == 0) {
         p->acceleration_enabled = false;
+        timer_del(p->sensor_timer);
         return true;
     }
     return false;
@@ -237,6 +322,7 @@ static int pipe_sensors_send(GoldfishPipeChannel *p,
                              const uint8_t *data, size_t length)
 {
     size_t offset = 0;
+
     if (length > PIPE_BUFFER_LIMIT - p->input->len) {
         return PIPE_ERROR_AGAIN;
     }
@@ -246,23 +332,36 @@ static int pipe_sensors_send(GoldfishPipeChannel *p,
         char *end = NULL;
         unsigned long frame_length;
         size_t i;
+        bool accepted;
+
         memcpy(header, p->input->data + offset, 4);
         header[4] = '\0';
         for (i = 0; i < 4; ++i) {
             if (!g_ascii_isxdigit(header[i])) {
+                g_byte_array_set_size(p->input, 0);
                 return PIPE_ERROR_INVAL;
             }
         }
         frame_length = g_ascii_strtoull(header, &end, 16);
         if (!end || *end != '\0' || frame_length > 65535) {
+            g_byte_array_set_size(p->input, 0);
             return PIPE_ERROR_INVAL;
         }
         if (p->input->len - offset < 4 + frame_length) {
             break;
         }
-        pipe_sensors_command(p, p->input->data + offset + 4,
-                             frame_length);
+        if (p->service == SERVICE_BOOT_PROPERTIES) {
+            accepted = pipe_boot_properties_command(
+                p, p->input->data + offset + 4, frame_length);
+        } else {
+            accepted = pipe_sensors_command(
+                p, p->input->data + offset + 4, frame_length);
+        }
         offset += 4 + frame_length;
+        if (!accepted) {
+            g_byte_array_remove_range(p->input, 0, offset);
+            return PIPE_ERROR_INVAL;
+        }
     }
     if (offset) {
         g_byte_array_remove_range(p->input, 0, offset);
@@ -292,7 +391,8 @@ static int pipe_send(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
     if (p->service == SERVICE_ZERO) {
         return length;
     }
-    if (p->service == SERVICE_SENSORS) {
+    if (p->service == SERVICE_SENSORS ||
+        p->service == SERVICE_BOOT_PROPERTIES) {
         int result = pipe_sensors_send(p, data, length);
         if (result > 0 && p->buffer->len) {
             pipe_wake(s, p, PIPE_WAKE_READ);
@@ -321,7 +421,8 @@ static int pipe_recv(GoldfishLegacyPipeState *s, GoldfishPipeChannel *p,
         memset(data, 0, length);
         return length;
     }
-    if (p->service == SERVICE_SENSORS) {
+    if (p->service == SERVICE_SENSORS ||
+        p->service == SERVICE_BOOT_PROPERTIES) {
         size_t count = MIN(length, p->buffer->len);
         if (!count) {
             return PIPE_ERROR_AGAIN;
@@ -352,7 +453,8 @@ static uint32_t pipe_poll(GoldfishPipeChannel *p)
     if (p->service == SERVICE_ZERO) {
         return PIPE_POLL_IN | PIPE_POLL_OUT;
     }
-    if (p->service == SERVICE_SENSORS) {
+    if (p->service == SERVICE_SENSORS ||
+        p->service == SERVICE_BOOT_PROPERTIES) {
         return PIPE_POLL_OUT | (p->buffer->len ? PIPE_POLL_IN : 0);
     }
     if (p->service == SERVICE_PINGPONG) {
@@ -394,6 +496,7 @@ static void pipe_command(GoldfishLegacyPipeState *s, uint32_t command)
         }
         p = g_new0(GoldfishPipeChannel, 1);
         p->channel = s->channel;
+        p->owner = s;
         p->service = SERVICE_CONNECTOR;
         p->next = s->pipes;
         s->pipes = p;
