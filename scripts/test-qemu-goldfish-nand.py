@@ -24,6 +24,7 @@ def main() -> int:
         image = Path(temp_dir) / "system.nand"
         userdata_image = Path(temp_dir) / "userdata.nand"
         socket_path = str(Path(temp_dir) / "qtest.sock")
+        qemu_log = Path(temp_dir) / "qemu.log"
         image.write_bytes(bytes((i % 251 for i in range(IMAGE_SIZE))))
         userdata_image.write_bytes(bytes([0x5a]) * IMAGE_SIZE)
 
@@ -35,6 +36,7 @@ def main() -> int:
                 "-drive", f"if=none,id=wear-system,file={image},format=raw",
                 "-drive", f"if=none,id=wear-data,file={userdata_image},format=raw,readonly=on",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
+                "-d", "guest_errors", "-D", str(qemu_log),
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
@@ -221,6 +223,14 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+            if qemu_log.exists():
+                diagnostics = qemu_log.read_text(errors="replace")
+                if diagnostics:
+                    print("QEMU diagnostic log:\\n" + diagnostics, file=sys.stderr)
+            if process.stderr:
+                stderr = process.stderr.read()
+                if stderr:
+                    print("QEMU stderr:\\n" + stderr, file=sys.stderr)
 
         with image.open("rb") as backing:
             backing.seek(PAGE - 8)
