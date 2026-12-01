@@ -412,6 +412,14 @@ static void goldfish_nand_realize(DeviceState *dev, Error **errp)
     };
     size_t i;
 
+    /* Bank numbers are part of the guest-visible ABI: never compact holes. */
+    if ((!s->system && (s->userdata || s->cache)) ||
+        (!s->userdata && s->cache)) {
+        error_setg(errp, "goldfish-nand: banks must be configured contiguously "
+                   "in system, userdata, cache order");
+        return;
+    }
+
     for (i = 0; i < GOLDFISH_NAND_MAX_BANKS; i++) {
         GoldfishNANDBank *bank;
         int64_t length;
