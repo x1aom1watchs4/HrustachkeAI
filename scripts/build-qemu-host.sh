@@ -58,6 +58,7 @@ if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
 fi
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
+WEARCORE_TEST_TTY1=1 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 WEARCORE_NAND_PAGE_SIZE=2048 \
 WEARCORE_NAND_OOB_SIZE=64 \
