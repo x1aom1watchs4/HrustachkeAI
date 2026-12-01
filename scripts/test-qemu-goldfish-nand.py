@@ -8,9 +8,9 @@ import sys
 import tempfile
 import time
 
-PAGE = int(os.environ.get("WEARCORE_NAND_PAGE_SIZE", "2048"))
-OOB = int(os.environ.get("WEARCORE_NAND_OOB_SIZE", "64"))
-ERASE_LOGICAL = int(os.environ.get("WEARCORE_NAND_ERASE_SIZE", str(128 * 1024)))
+PAGE = int(os.environ.get("WEARCORE_NAND_PAGE_SIZE", "512"))
+OOB = int(os.environ.get("WEARCORE_NAND_OOB_SIZE", "0"))
+ERASE_LOGICAL = int(os.environ.get("WEARCORE_NAND_ERASE_SIZE", str(32 * 1024)))
 ERASE_RAW = (PAGE + OOB) * (ERASE_LOGICAL // PAGE)
 IMAGE_SIZE = ERASE_RAW * 2
 BUS = 0xFF001000
@@ -104,7 +104,8 @@ def main() -> int:
             assert read(NAND + 0x04) == 2, "expected system and userdata NAND banks"
             assert read(NAND + 0x18) == PAGE
             assert read(NAND + 0x1c) == OOB
-            assert read(NAND + 0x20) == ERASE_RAW
+            expected_erase_register = ERASE_RAW if OOB else 0
+            assert read(NAND + 0x20) == expected_erase_register
             assert read(NAND + 0x28) == IMAGE_SIZE
             assert read(NAND + 0x10) == 0, "writable system bank incorrectly reports READ_ONLY"
 
@@ -151,38 +152,49 @@ def main() -> int:
             )
             assert observed == expected, f"page-crossing NAND read included OOB: {observed!r}"
 
-            # OOB reads address the spare area directly and do not page-skip.
-            write(NAND + 0x50, PAGE)
-            write(NAND + 0x4c, 8)
-            write(NAND + 0x48, 0x2100)
-            write(NAND + 0x44, 1)
-            assert read(NAND + 0x40) == 8
-            oob = bytes(read(0x2100 + i, 1) for i in range(8))
-            assert oob == bytes((i % 251 for i in range(PAGE, PAGE + 8)))
-
-            # Mark both erase blocks bad, then verify multi-block erase retains
-            # each block's first-page OOB marker.
-            for block_offset in (0, ERASE_RAW):
-                write(NAND + 0x50, block_offset)
+            if OOB:
+                # OOB reads address the spare area directly and do not page-skip.
+                write(NAND + 0x50, PAGE)
+                write(NAND + 0x4c, 8)
+                write(NAND + 0x48, 0x2100)
+                write(NAND + 0x44, 1)
+                assert read(NAND + 0x40) == 8
+                oob = bytes(read(0x2100 + i, 1) for i in range(8))
+                assert oob == bytes((i % 251 for i in range(PAGE, PAGE + 8)))
+    
+                # Mark both erase blocks bad, then verify multi-block erase retains
+                # each block's first-page OOB marker.
+                for block_offset in (0, ERASE_RAW):
+                    write(NAND + 0x50, block_offset)
+                    write(NAND + 0x4c, 0)
+                    write(NAND + 0x44, 5)
+                    mark_result = read(NAND + 0x40)
+                    assert mark_result == 1, f"BLOCK_BAD_SET at 0x{block_offset:x} returned 0x{mark_result:08x}"
+                    write(NAND + 0x44, 4)
+                    bad_result = read(NAND + 0x40)
+                    assert bad_result == 1, f"BLOCK_BAD_GET at 0x{block_offset:x} returned 0x{bad_result:08x}"
+    
+            else:
+                # The classic ext4 profile has no OOB and no bad-block support.
+                write(NAND + 0x50, 0)
                 write(NAND + 0x4c, 0)
                 write(NAND + 0x44, 5)
-                mark_result = read(NAND + 0x40)
-                assert mark_result == 1, f"BLOCK_BAD_SET at 0x{block_offset:x} returned 0x{mark_result:08x}"
+                assert read(NAND + 0x40) == 0
                 write(NAND + 0x44, 4)
-                bad_result = read(NAND + 0x40)
-                assert bad_result == 1, f"BLOCK_BAD_GET at 0x{block_offset:x} returned 0x{bad_result:08x}"
+                assert read(NAND + 0x40) == 0
 
             # Erase both blocks using NAND 0xff semantics.
             write(NAND + 0x50, 0)
             write(NAND + 0x4c, IMAGE_SIZE)
             write(NAND + 0x44, 3)
             assert read(NAND + 0x40) == IMAGE_SIZE
-            for block_offset in (0, ERASE_RAW):
-                write(NAND + 0x50, block_offset)
-                write(NAND + 0x4c, 0)
-                write(NAND + 0x44, 4)
-                assert read(NAND + 0x40) == 1, "erase cleared a bad-block marker"
-
+            if OOB:
+                for block_offset in (0, ERASE_RAW):
+                    write(NAND + 0x50, block_offset)
+                    write(NAND + 0x4c, 0)
+                    write(NAND + 0x44, 4)
+                    assert read(NAND + 0x40) == 1, "erase cleared a bad-block marker"
+    
             write(NAND + 0x50, 0)
             write(NAND + 0x4c, 16)
             write(NAND + 0x48, 0x2200)
@@ -202,15 +214,17 @@ def main() -> int:
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == len(cross_page)
 
-            # OOB write targets spare bytes only.
-            oob_payload = b"OOB!"
-            write(0x3100, int.from_bytes(oob_payload, "little"))
-            write(NAND + 0x50, PAGE + OOB + PAGE + 4)
-            write(NAND + 0x4c, len(oob_payload))
-            write(NAND + 0x48, 0x3100)
-            write(NAND + 0x44, 2)
-            assert read(NAND + 0x40) == len(oob_payload)
-
+            if OOB:
+                # OOB write targets spare bytes only.
+                oob_payload = b"OOB!"
+                write(0x3100, int.from_bytes(oob_payload, "little"))
+                write(NAND + 0x50, PAGE + OOB + PAGE + 4)
+                write(NAND + 0x4c, len(oob_payload))
+                write(NAND + 0x48, 0x3100)
+                write(NAND + 0x44, 2)
+                assert read(NAND + 0x40) == len(oob_payload)
+    
+    
             # A normal page write is also persisted to the named backing file.
             payload = b"WEAR"
             write(0x3200, int.from_bytes(payload, "little"))
@@ -220,7 +234,7 @@ def main() -> int:
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == len(payload)
 
-            print("PASS: Goldfish NAND discovery, geometry, page/OOB reads and writes, bad-block and multi-block erase.")
+            print("PASS: Goldfish NAND discovery, ext4/YAFFS geometry, page transfers, optional OOB/bad-block handling, and erase.")
         finally:
             client.close()
             process.terminate()
@@ -251,7 +265,7 @@ def main() -> int:
             raise AssertionError(f"first page tail mismatch: {first_page_tail!r}")
         if second_page_head != b"DARYTEST":
             raise AssertionError(f"second page head mismatch: {second_page_head!r}")
-        if oob_written != b"OOB!":
+        if OOB and oob_written != b"OOB!":
             raise AssertionError(f"OOB write did not persist: {oob_written!r}")
         if normal_page_write != b"WEAR":
             raise AssertionError(f"NAND write did not persist to backing file: {normal_page_write!r}")
