@@ -71,6 +71,75 @@ struct WearEmulatorView: View {
         .onAppear { wearCore = WearCoreRuntime() }
     }
 
+
+    private var bootLogScreen: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Image(systemName: "terminal")
+                    .foregroundColor(.cyan)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SYSTEM BOOT LOG")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    Text("Guest UART / serial console")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button("Clear") { bootLog.clear() }
+                    .font(.system(size: 11, weight: .semibold))
+                Button {
+                    bootLog.flushGuestSerial()
+                    showBootLogs = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20))
+                }
+                .padding(.leading, 8)
+                .accessibilityLabel("Close boot logs")
+            }
+            .padding(14)
+
+            Divider().background(Color.white.opacity(0.2))
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(bootLog.lines.enumerated()), id: \\.offset) { index, line in
+                            Text(line)
+                                .font(.system(size: 10, weight: .regular, design: .monospaced))
+                                .foregroundColor(line.contains(" WARN ") ? .orange : .green)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .id(index)
+                        }
+                    }
+                    .padding(12)
+                }
+                .onChange(of: bootLog.lines.count) { count in
+                    guard count > 0 else { return }
+                    proxy.scrollTo(count - 1, anchor: .bottom)
+                }
+            }
+
+            Divider().background(Color.white.opacity(0.2))
+            HStack {
+                Circle().fill(Color.orange).frame(width: 7, height: 7)
+                Text("Guest serial disconnected")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text("\(bootLog.lines.count) lines")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            .padding(12)
+        }
+        .background(Color.black)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.cyan.opacity(0.35), lineWidth: 1))
+        .padding(12)
+        .background(Color.black.opacity(0.92).ignoresSafeArea())
+    }
+
     private func watchBody(size: CGFloat) -> some View {
         ZStack {
             Circle()
