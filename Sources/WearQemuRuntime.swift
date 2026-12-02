@@ -2,20 +2,32 @@ import Combine
 import Darwin
 import Dispatch
 import Foundation
+import UIKit
 
-/// Owns the UTM QEMU child process and forwards its stdio to the app.
+/// Owns the UTM QEMU child process and forwards serial and framebuffer output.
 final class WearQemuRuntime: ObservableObject {
     @Published private(set) var status = "QEMU runtime is not bundled"
     @Published private(set) var isRunning = false
+    @Published private(set) var isStarting = false
     @Published private(set) var hasBundledRuntime = false
+    @Published private(set) var guestFrame: UIImage?
 
     var onSerial: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
+
+    private static let framebufferHeaderSize = 32
+    private static let framebufferCapacity = 8 * 1024 * 1024
+    private static let framebufferFileSize = framebufferHeaderSize + framebufferCapacity
+    private static let framebufferBGRA8888: UInt32 = 1
 
     private let queue = DispatchQueue(label: "com.hrustachke.wearcore.qemu", qos: .userInitiated)
     private var process: OpaquePointer?
     private var readSources: [DispatchSourceRead] = []
     private var pollTimer: DispatchSourceTimer?
+    private var framebufferTimer: DispatchSourceTimer?
+    private var framebufferFD: Int32 = -1
+    private var framebufferMapping: UnsafeMutableRawPointer?
+    private var lastFrameSequence: UInt64 = 0
 
     init() {
         process = wc_qemu_process_create()
@@ -27,7 +39,9 @@ final class WearQemuRuntime: ObservableObject {
 
     deinit {
         pollTimer?.cancel()
+        framebufferTimer?.cancel()
         readSources.forEach { $0.cancel() }
+        closeFramebufferMapping()
         if let process {
             wc_qemu_process_destroy(process)
         }
@@ -40,7 +54,7 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     func start(guestFiles: [String: URL], cacheURL: URL) {
-        guard !isRunning else { return }
+        guard !isRunning, !isStarting else { return }
         guard let libraryURL = Self.bundledRuntimeURL() else {
             status = "Cannot start: libqemu-arm-softmmu.dylib is missing from this IPA"
             return
@@ -65,6 +79,8 @@ final class WearQemuRuntime: ObservableObject {
         let cache = cacheURL.path
         let debugLog = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("qemu-debug.log").path
+        let framebufferURL = cacheURL.deletingLastPathComponent()
+            .appendingPathComponent("framebuffer.bin")
 
         let arguments = [
             "qemu-system-arm",
@@ -84,15 +100,32 @@ final class WearQemuRuntime: ObservableObject {
             "-D", debugLog
         ]
 
-        status = "Launching QEMU ARM32 process…"
+        isStarting = true
+        status = "Preparing guest framebuffer and launching QEMU…"
         queue.async { [weak self] in
             guard let self, let process = self.process else { return }
+
+            do {
+                try self.prepareFramebufferFile(framebufferURL)
+                guard self.openFramebufferMapping(framebufferURL) else {
+                    throw RuntimeError.framebufferMappingFailed
+                }
+            } catch {
+                self.closeFramebufferMapping()
+                DispatchQueue.main.async {
+                    self.isStarting = false
+                    self.status = "Framebuffer setup failed: \(error.localizedDescription)"
+                }
+                return
+            }
 
             var allocated: [UnsafeMutablePointer<CChar>] = []
             for argument in arguments {
                 guard let pointer = argument.withCString({ strdup($0) }) else {
                     allocated.forEach { free($0) }
+                    self.closeFramebufferMapping()
                     DispatchQueue.main.async {
+                        self.isStarting = false
                         self.status = "Cannot allocate QEMU argument memory"
                     }
                     return
@@ -104,16 +137,19 @@ final class WearQemuRuntime: ObservableObject {
             let argv: [UnsafePointer<CChar>?] = allocated.map { UnsafePointer($0) }
             var errorBuffer = [CChar](repeating: 0, count: 1024)
             let result = libraryURL.path.withCString { path in
-                argv.withUnsafeBufferPointer { argvBuffer in
-                    errorBuffer.withUnsafeMutableBufferPointer { error in
-                        wc_qemu_process_start(
-                            process,
-                            path,
-                            Int32(argv.count),
-                            argvBuffer.baseAddress,
-                            error.baseAddress,
-                            error.count
-                        )
+                framebufferURL.path.withCString { framebufferPath in
+                    argv.withUnsafeBufferPointer { argvBuffer in
+                        errorBuffer.withUnsafeMutableBufferPointer { error in
+                            wc_qemu_process_start(
+                                process,
+                                path,
+                                framebufferPath,
+                                Int32(argv.count),
+                                argvBuffer.baseAddress,
+                                error.baseAddress,
+                                error.count
+                            )
+                        }
                     }
                 }
             }
@@ -122,7 +158,9 @@ final class WearQemuRuntime: ObservableObject {
                 let message = errorBuffer.withUnsafeBufferPointer {
                     $0.baseAddress.map { String(cString: $0) } ?? "Unknown QEMU loader error"
                 }
+                self.closeFramebufferMapping()
                 DispatchQueue.main.async {
+                    self.isStarting = false
                     self.status = "QEMU launch failed: \(message)"
                 }
                 return
@@ -133,10 +171,13 @@ final class WearQemuRuntime: ObservableObject {
             self.attachReader(fd: stdoutFD, serial: true)
             self.attachReader(fd: stderrFD, serial: false)
             self.startPolling(process: process)
+            self.startFramebufferPolling()
 
             DispatchQueue.main.async {
+                self.isStarting = false
                 self.isRunning = true
-                self.status = "QEMU process is running; Android boot is not yet confirmed"
+                self.guestFrame = nil
+                self.status = "QEMU is running; waiting for Android framebuffer and boot markers"
             }
         }
     }
@@ -150,8 +191,52 @@ final class WearQemuRuntime: ObservableObject {
             self.releaseProcess()
             DispatchQueue.main.async {
                 self.isRunning = false
+                self.isStarting = false
                 self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
             }
+        }
+    }
+
+    private func prepareFramebufferFile(_ url: URL) throws {
+        let manager = FileManager.default
+        if manager.fileExists(atPath: url.path) {
+            let attributes = try manager.attributesOfItem(atPath: url.path)
+            let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+            if size != Self.framebufferFileSize {
+                try manager.removeItem(at: url)
+            }
+        }
+        if !manager.fileExists(atPath: url.path) {
+            guard manager.createFile(atPath: url.path, contents: nil) else {
+                throw RuntimeError.framebufferFileCreateFailed
+            }
+            let file = try FileHandle(forWritingTo: url)
+            try file.truncate(atOffset: UInt64(Self.framebufferFileSize))
+            try file.close()
+        }
+    }
+
+    private func openFramebufferMapping(_ url: URL) -> Bool {
+        let fd = Darwin.open(url.path, O_RDONLY)
+        guard fd >= 0 else { return false }
+        let mapping = mmap(nil, Self.framebufferFileSize, PROT_READ, MAP_SHARED, fd, 0)
+        guard mapping != MAP_FAILED, let mapping else {
+            _ = Darwin.close(fd)
+            return false
+        }
+        framebufferFD = fd
+        framebufferMapping = mapping
+        return true
+    }
+
+    private func closeFramebufferMapping() {
+        if let mapping = framebufferMapping {
+            _ = munmap(mapping, Self.framebufferFileSize)
+            framebufferMapping = nil
+        }
+        if framebufferFD >= 0 {
+            _ = Darwin.close(framebufferFD)
+            framebufferFD = -1
         }
     }
 
@@ -197,6 +282,7 @@ final class WearQemuRuntime: ObservableObject {
                 self.releaseProcess()
                 DispatchQueue.main.async {
                     self.isRunning = false
+                    self.isStarting = false
                     self.status = "QEMU exited (status \(exitStatus)); check the boot log"
                 }
             } else if result < 0 {
@@ -204,6 +290,7 @@ final class WearQemuRuntime: ObservableObject {
                 self.releaseProcess()
                 DispatchQueue.main.async {
                     self.isRunning = false
+                    self.isStarting = false
                     self.status = "QEMU process status check failed"
                 }
             }
@@ -212,14 +299,115 @@ final class WearQemuRuntime: ObservableObject {
         timer.resume()
     }
 
+    private func startFramebufferPolling() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.1, repeating: 1.0 / 30.0)
+        timer.setEventHandler { [weak self] in
+            self?.consumeFramebuffer()
+        }
+        framebufferTimer = timer
+        timer.resume()
+    }
+
+    private func consumeFramebuffer() {
+        guard let mapping = framebufferMapping else { return }
+
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        var stride: UInt32 = 0
+        var pixelFormat: UInt32 = 0
+        var sequence: UInt64 = 0
+        var pixels = Data(count: Self.framebufferCapacity)
+
+        let result = pixels.withUnsafeMutableBytes { output in
+            wc_qemu_framebuffer_copy(
+                UnsafeRawPointer(mapping),
+                Self.framebufferFileSize,
+                &width,
+                &height,
+                &stride,
+                &pixelFormat,
+                &sequence,
+                output.baseAddress,
+                output.count
+            )
+        }
+        guard result == 1,
+              sequence > lastFrameSequence,
+              pixelFormat == Self.framebufferBGRA8888 else {
+            return
+        }
+
+        let byteCount = Int(stride) * Int(height)
+        guard byteCount > 0, byteCount <= pixels.count else { return }
+        pixels.count = byteCount
+        guard let image = Self.makeImage(pixels: pixels,
+                                         width: Int(width),
+                                         height: Int(height),
+                                         bytesPerRow: Int(stride)) else {
+            return
+        }
+        lastFrameSequence = sequence
+
+        DispatchQueue.main.async {
+            self.guestFrame = image
+        }
+    }
+
+    private static func makeImage(pixels: Data,
+                                  width: Int,
+                                  height: Int,
+                                  bytesPerRow: Int) -> UIImage? {
+        guard width > 0, height > 0,
+              let provider = CGDataProvider(data: pixels as CFData),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+            return nil
+        }
+
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.union(
+            CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+        )
+        guard let image = CGImage(width: width,
+                                  height: height,
+                                  bitsPerComponent: 8,
+                                  bitsPerPixel: 32,
+                                  bytesPerRow: bytesPerRow,
+                                  space: colorSpace,
+                                  bitmapInfo: bitmapInfo,
+                                  provider: provider,
+                                  decode: nil,
+                                  shouldInterpolate: true,
+                                  intent: .defaultIntent) else {
+            return nil
+        }
+        return UIImage(cgImage: image, scale: 1, orientation: .up)
+    }
+
     private func releaseProcess() {
         pollTimer?.cancel()
         pollTimer = nil
+        framebufferTimer?.cancel()
+        framebufferTimer = nil
         readSources.forEach { $0.cancel() }
         readSources.removeAll()
+        closeFramebufferMapping()
         if let process {
             wc_qemu_process_destroy(process)
         }
         process = wc_qemu_process_create()
+    }
+
+    private enum RuntimeError: LocalizedError {
+        case framebufferFileCreateFailed
+        case framebufferMappingFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .framebufferFileCreateFailed:
+                return "could not create framebuffer.bin"
+            case .framebufferMappingFailed:
+                return "could not map framebuffer.bin"
+            }
+        }
     }
 }
