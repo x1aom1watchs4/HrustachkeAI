@@ -59,8 +59,8 @@ if "DEFINE_PROP_END_OF_LIST" not in properties_header:
                 f"expected one legacy property-list sentinel in {relative}, found {count}"
             )
         updated, const_count = re.subn(
-            r"(?m)^static Property (\\w+_properties\\[\\]) =",
-            r"static const Property \\1 =",
+            r"(?m)^static Property (\w+_properties\[\]) =",
+            r"static const Property \1 =",
             updated,
         )
         if const_count != 1:
