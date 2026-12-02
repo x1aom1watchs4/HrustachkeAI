@@ -172,9 +172,12 @@ static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
     }
 
     /*
-     * Match UTM's QEMULauncher/Bootstrap.c: call qemu_init when exported,
-     * then install the parent watcher and enter main() or qemu_main_loop().
+     * Match UTM's QEMULauncher/Bootstrap.c startup order: set QoS, run
+     * qemu_init when exported, install the parent watcher, then enter main()
+     * or qemu_main_loop()/qemu_cleanup().
      */
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
     if (entrypoints->init_fn) {
         (void)entrypoints->init_fn(argc, argv, (const char **)environ);
     }
@@ -183,15 +186,13 @@ static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
         (void)pthread_detach(watcher);
     }
 
-    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-
     if (entrypoints->main_fn) {
-        _exit(entrypoints->main_fn(argc, argv));
+        exit(entrypoints->main_fn(argc, argv));
     }
 
     entrypoints->loop_fn();
     entrypoints->cleanup_fn();
-    _exit(0);
+    exit(0);
 }
 
 WCQemuProcess *wc_qemu_process_create(void)
