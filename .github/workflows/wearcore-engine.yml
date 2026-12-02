@@ -33,6 +33,8 @@ on:
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
+      - "scripts/package-qemu-ios-runtime.py"
+      - "scripts/test-package-qemu-ios-runtime.py"
       - "scripts/patch-utm-build.py"
       - "scripts/patch-qemu-ios-configure.py"
       - "scripts/test-patch-utm-build.py"
