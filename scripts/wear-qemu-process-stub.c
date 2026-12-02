@@ -34,7 +34,7 @@ int main(int argc, const char *argv[])
 {
     (void)argc;
     (void)argv;
-    (void)write(STDOUT_FILENO, "qemu-main\\n", 10);
+    (void)write(STDOUT_FILENO, "qemu-main\n", 10);
     return 0;
 }
 #endif
