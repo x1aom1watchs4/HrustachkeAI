@@ -1,6 +1,7 @@
 #ifndef WEARCORE_FRAMEBUFFER_H
 #define WEARCORE_FRAMEBUFFER_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define WEARCORE_FB_MAGIC 0x57434642u
@@ -17,5 +18,17 @@ typedef struct WCFBSharedHeader {
     uint32_t reserved;
     volatile uint64_t sequence;
 } WCFBSharedHeader;
+
+#if defined(__cplusplus)
+static_assert(sizeof(WCFBSharedHeader) == WEARCORE_FB_HEADER_SIZE,
+              "WearCore framebuffer header ABI size changed");
+static_assert(offsetof(WCFBSharedHeader, sequence) == 24,
+              "WearCore framebuffer sequence offset changed");
+#else
+_Static_assert(sizeof(WCFBSharedHeader) == WEARCORE_FB_HEADER_SIZE,
+               "WearCore framebuffer header ABI size changed");
+_Static_assert(offsetof(WCFBSharedHeader, sequence) == 24,
+               "WearCore framebuffer sequence offset changed");
+#endif
 
 #endif
