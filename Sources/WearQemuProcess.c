@@ -106,10 +106,16 @@ static int load_qemu(const char *path, void **handle, WCQemuEntrypoints *entrypo
     }
 
     (void)dlerror();
-    entrypoints->main_fn = (QemuMainFn)dlsym(*handle, "main");
-    entrypoints->init_fn = (QemuInitFn)dlsym(*handle, "qemu_init");
-    entrypoints->loop_fn = (QemuMainLoopFn)dlsym(*handle, "qemu_main_loop");
-    entrypoints->cleanup_fn = (QemuCleanupFn)dlsym(*handle, "qemu_cleanup");
+    {
+        void *symbol = dlsym(*handle, "main");
+        memcpy(&entrypoints->main_fn, &symbol, sizeof(entrypoints->main_fn));
+        symbol = dlsym(*handle, "qemu_init");
+        memcpy(&entrypoints->init_fn, &symbol, sizeof(entrypoints->init_fn));
+        symbol = dlsym(*handle, "qemu_main_loop");
+        memcpy(&entrypoints->loop_fn, &symbol, sizeof(entrypoints->loop_fn));
+        symbol = dlsym(*handle, "qemu_cleanup");
+        memcpy(&entrypoints->cleanup_fn, &symbol, sizeof(entrypoints->cleanup_fn));
+    }
 
     if (!entrypoints->main_fn &&
         (!entrypoints->init_fn || !entrypoints->loop_fn || !entrypoints->cleanup_fn)) {
