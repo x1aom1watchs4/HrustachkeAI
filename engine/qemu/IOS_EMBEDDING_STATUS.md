@@ -22,8 +22,20 @@ The UTM project maintains a patched QEMU distribution. At UTM commit
 For arm64, the `ios-tci` profile configures QEMU with a threaded TCG
 interpreter (`--enable-tcg-threaded-interpreter`), a shared-library build
 (`--enable-shared-lib`), iOS-specific coroutine/ucontext support, and a
-target list that includes `aarch64-softmmu`. It skips USB builds. The UTM
-script builds a matching iOS sysroot and applies its QEMU 10.0.12 patch set.
+target list that includes `aarch64-softmmu`, x86, PPC, RISC-V and m68k. It
+skips USB builds. **The pinned UTM target list originally omits
+`arm-softmmu`**, which this project needs for its 32-bit `armeabi-v7a` /
+Cortex-A8 Wear API 20 guest. An AArch64-only target would not create the
+required ARM32 machine.
+
+The repository now has a guarded patch step in `scripts/patch-utm-build.py`.
+It adds `arm-softmmu` to the pinned TCI target list and inserts a pre-build
+hook after UTM unpacks QEMU 10.0.12 but before its QEMU compilation. That hook
+runs `scripts/integrate-qemu-goldfish.py` against the extracted UTM QEMU source,
+copying the current Goldfish devices and adding their Meson/Kconfig entries.
+The patch rejects an unknown UTM script layout instead of silently building
+without ARM32 or without the Wear machine. Regression tests cover the target
+injection, hook placement and idempotence.
 
 Reference checkout and documented build entry point:
 
@@ -33,18 +45,21 @@ bash scripts/build-qemu-ios-utm.sh ../UTM
 
 This is a macOS/Xcode/Homebrew build, not a Linux cross-compile command. UTM's
 script checks for Homebrew LLVM, the iOS SDK toolchain, and its own dependency
-tooling, and downloads/builds a substantial dependency set. The result is a
-candidate iOS QEMU sysroot under
+tooling, and downloads/builds a substantial dependency set. The WearCore helper
+patches the pinned UTM build script, applies the Goldfish integration before
+QEMU compilation, and checks for the integrated machine and qemu_pipe sources
+after the build. The result is a candidate iOS QEMU sysroot under
 `sysroot-iOS-TCI-arm64` (with the corresponding build directory
 `build-iOS-TCI-arm64`).
 
-**Important limitation:** this does not automatically make this repository's
-`goldfish-wear` machine available in the UTM app. Our current machine and
-device glue are integrated against upstream QEMU 9.2 APIs; UTM's pinned fork is
-QEMU 10.0.12 with additional patches. The Goldfish device sources must be
-ported to that fork, built into its shared runtime, and linked into this
-project's Xcode target. The exported runtime symbols and exact library layout
-must be inspected from the produced sysroot; they must not be guessed.
+**Important limitation:** the new integration hook has not yet been proven by
+a completed UTM QEMU 10.0.12 iOS build. QEMU 9.2 and UTM's QEMU 10.0.12 are
+different source revisions; the Meson/Kconfig anchors are verified against the
+pinned UTM source, but compiler/API compatibility still has to be tested. The
+separate Linux compatibility job builds the same UTM QEMU release with the
+Goldfish injection and its host qtests; it is not an iOS dylib build. After a
+successful macOS build, the actual ARM32 shared library and its runtime
+dependencies still need inspection, then linking into this app.
 
 UTM references:
 - UTM build scripts and pinned QEMU source manifest:
@@ -53,6 +68,21 @@ UTM references:
   https://docs.getutm.app/advanced/ios/
 - UTM QEMU fork:
   https://github.com/utmapp/qemu
+
+## UTM runtime launch model
+
+The pinned UTM source contains `QEMULauncher/Bootstrap.c`, which loads a QEMU
+shared library with `dlopen`, resolves `qemu_init`, `qemu_main_loop` and
+`qemu_cleanup`, and offers two launch paths: `startQemuFork` starts QEMU in a
+child after `fork`, while `startQemuProcess` runs it directly. The shared
+runner is non-returning and exits after QEMU returns; this is not a reusable
+start/stop API with an externally joinable worker thread.
+
+That changes the app integration work: we must choose and validate a process
+model compatible with iOS sandboxing and the intended installation method,
+then build a lifecycle/serial/framebuffer interface around it. Simply calling
+QEMU's main loop from SwiftUI or treating UTM's launcher as a safe in-process
+start/stop API would be incorrect.
 
 ## Required embedding architecture
 
@@ -94,9 +124,10 @@ References:
 
 ## Acceptance gates
 
-- [ ] Build UTM's QEMU 10.0.12 fork for iOS arm64 with the `ios-tci` profile.
-- [ ] Port this repository's Goldfish machine, NAND/MMC, qemu_pipe, and board
-      integration from QEMU 9.2 to the pinned UTM QEMU 10.0.12 source.
+- [ ] Run the guarded UTM build helper on macOS and compile the integrated
+      `arm-softmmu` Goldfish machine for iOS arm64 TCI.
+- [ ] Inspect the produced ARM32 shared library and its complete dynamic
+      dependency closure in the iOS sysroot.
 - [ ] Confirm the shared runtime exports a stable start/stop entry point and
       determine all dynamic-library dependencies from the built sysroot.
 - [ ] Link the runtime and dependencies into the actual Xcode app target.
