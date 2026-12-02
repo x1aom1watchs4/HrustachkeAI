@@ -36,12 +36,12 @@ for source, target in copies.items():
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text((repo / source).read_text())
 
-# QEMU 10 replaced the legacy NULL-terminated Property array API with
-# device_class_set_props(), which takes an explicit array length and rejects
-# the old DEFINE_PROP_END_OF_LIST() sentinel. Keep the repository sources
-# compatible with QEMU 9.2, and adapt only the copied files for the newer API.
-qdev_core = (qemu / "include/hw/qdev-core.h").read_text()
-if "device_class_set_props_n" in qdev_core:
+# QEMU 10 removed DEFINE_PROP_END_OF_LIST() and changed
+# device_class_set_props() to receive an explicit array length. Detect that
+# API from qdev-properties.h (the macro is present in QEMU 9.2 but absent in
+# the pinned UTM QEMU 10.0.12 headers), then adapt only the copied files.
+properties_header = (qemu / "include/hw/qdev-properties.h").read_text()
+if "DEFINE_PROP_END_OF_LIST" not in properties_header:
     for relative in (
         "hw/display/goldfish_legacy_fb.c",
         "hw/misc/goldfish_legacy_mmc.c",
@@ -50,7 +50,7 @@ if "device_class_set_props_n" in qdev_core:
         destination = qemu / relative
         source = destination.read_text()
         updated, count = re.subn(
-            r"(?m)^[ \t]*DEFINE_PROP_END_OF_LIST\(\),[ \t]*\n",
+            r"(?m)^[ \\t]*DEFINE_PROP_END_OF_LIST\\(\\),[ \\t]*\\n",
             "",
             source,
         )
@@ -59,14 +59,7 @@ if "device_class_set_props_n" in qdev_core:
                 f"expected one legacy property-list sentinel in {relative}, found {count}"
             )
         destination.write_text(updated)
-
-def insert_once(path: Path, needle: str, addition: str) -> None:
-    data = path.read_text()
-    if addition.strip() in data:
-        return
-    if needle not in data:
-        raise SystemExit(f"expected integration anchor missing in {path}: {needle!r}")
-    path.write_text(data.replace(needle, needle + addition, 1))
+        print(f"Adapted {relative} for QEMU 10 property-array API.")
 
 # The machine Kconfig symbol is defined once in hw/arm/Kconfig and consumed
 # by the device and machine Meson source sets.
