@@ -70,6 +70,26 @@ if "DEFINE_PROP_END_OF_LIST" not in properties_header:
         destination.write_text(updated)
         print(f"Adapted {relative} for QEMU 10 property-array API.")
 
+    # QEMU 10 moved several system headers from sysemu/ to system/.
+    # Keep the repository's QEMU 9.2 sources unchanged and update only copies.
+    header_moves = {
+        "sysemu/block-backend.h": "system/block-backend.h",
+        "sysemu/qtest.h": "system/qtest.h",
+        "sysemu/sysemu.h": "system/system.h",
+    }
+    for target in (*copies.values(), "hw/arm/goldfish_wear.c"):
+        destination = qemu / target
+        source = destination.read_text()
+        updated = source
+        for old_header, new_header in header_moves.items():
+            updated = updated.replace(
+                f'#include "{old_header}"',
+                f'#include "{new_header}"',
+            )
+        if updated != source:
+            destination.write_text(updated)
+            print(f"Updated QEMU 10 system header includes in {target}.")
+
 def insert_once(path: Path, needle: str, addition: str) -> None:
     data = path.read_text()
     if addition.strip() in data:
