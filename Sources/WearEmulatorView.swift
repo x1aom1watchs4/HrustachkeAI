@@ -225,10 +225,21 @@ struct WearEmulatorView: View {
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(guestPackage.cacheImageURL == nil ? WearPalette.muted : WearPalette.mint)
                 }
+                HStack(spacing: 9) {
+                    Image(systemName: guestPackage.sdCardImageURL == nil ? "circle.dashed" : "checkmark.circle.fill")
+                        .foregroundStyle(guestPackage.sdCardImageURL == nil ? WearPalette.muted : WearPalette.mint)
+                    Text(WearGuestPackageStore.optionalSDCardFile)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text(guestPackage.sdCardImageURL == nil ? "Optional" : "Validated")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(guestPackage.sdCardImageURL == nil ? WearPalette.muted : WearPalette.mint)
+                }
                 Button {
                     showGuestImporter = true
                 } label: {
-                    Label("Import guest images and cache", systemImage: "square.and.arrow.down")
+                    Label("Import guest images, cache and optional SD card", systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -240,13 +251,31 @@ struct WearEmulatorView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("KERNEL COMMAND LINE")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(1)
+                        .foregroundStyle(WearPalette.muted)
+                    TextField("console=ttyS0,115200 androidboot.hardware=goldfish qemu=1",
+                              text: $qemuRuntime.kernelCommandLine)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
                 HStack(spacing: 9) {
                     Button {
                         guard let cache = guestPackage.cacheImageURL else {
                             bootLog.record("Cannot start QEMU: cache.img is missing", level: "ERROR")
                             return
                         }
-                        qemuRuntime.start(guestFiles: guestPackage.importedFiles, cacheURL: cache)
+                        qemuRuntime.start(
+                            guestFiles: guestPackage.importedFiles,
+                            cacheURL: cache,
+                            sdCardURL: guestPackage.sdCardImageURL
+                        )
                     } label: {
                         Label("Start Android", systemImage: "play.fill")
                             .font(.system(size: 11, weight: .semibold))
