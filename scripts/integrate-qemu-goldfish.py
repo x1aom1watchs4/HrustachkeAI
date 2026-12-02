@@ -82,18 +82,19 @@ header_moves = {
     "sysemu/qtest.h": "system/qtest.h",
     "sysemu/sysemu.h": "system/system.h",
 }
-for target in (*copies.values(), "hw/arm/goldfish_wear.c"):
-    destination = qemu / target
-    source = destination.read_text()
-    updated = source
-    for old_header, new_header in header_moves.items():
-        updated = updated.replace(
-            f'#include "{old_header}"',
-            f'#include "{new_header}"',
-        )
-    if updated != source:
-        destination.write_text(updated)
-        print(f"Updated QEMU 10 system header includes in {target}.")
+if (qemu / "include/system/block-backend.h").is_file():
+    for target in copies.values():
+        destination = qemu / target
+        source = destination.read_text()
+        updated = source
+        for old_header, new_header in header_moves.items():
+            updated = updated.replace(
+                f'#include "{old_header}"',
+                f'#include "{new_header}"',
+            )
+        if updated != source:
+            destination.write_text(updated)
+            print(f"Updated QEMU 10 system header includes in {target}.")
 
 
 def insert_once(path: Path, needle: str, addition: str) -> None:
