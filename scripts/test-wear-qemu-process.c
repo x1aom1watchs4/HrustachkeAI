@@ -254,7 +254,8 @@ int main(int argc, char **argv)
         return 2;
     }
     if (check_framebuffer_copy() != 0 ||
-        check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0 ||\n        check_already_reaped_stop(argv[1]) != 0) {
+        check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0 ||
+        check_already_reaped_stop(argv[1]) != 0) {
         return 1;
     }
     puts("PASS: QEMU process lifecycle, UART pipe, stop/reap edge case, and framebuffer protocol.");
