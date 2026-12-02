@@ -379,10 +379,16 @@ int wc_qemu_process_stop(WCQemuProcess *process)
 
     for (attempt = 0; attempt < 75; attempt++) {
         pid_t result = waitpid(process->pid, &status, WNOHANG);
-        if (result == process->pid || (result < 0 && errno == ECHILD)) {
+        if (result == process->pid) {
             process->running = false;
             process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
                                                           : 128 + SIGTERM;
+            return 0;
+        }
+        if (result < 0 && errno == ECHILD) {
+            /* The polling path already reaped the child; status is undefined. */
+            process->running = false;
+            process->last_exit_status = 128 + SIGTERM;
             return 0;
         }
         if (result < 0 && errno != EINTR) {
