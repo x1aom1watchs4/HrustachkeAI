@@ -93,7 +93,7 @@ class RuntimePackagerTests(unittest.TestCase):
         self.assertFalse((self.output / "lib" / self.source.name).exists())
         manifest = (self.output / "RuntimeManifest.txt").read_text()
         self.assertIn("deduplicated identical QEMU runtime dependency", manifest)
-        self.assertIn("libqemu-arm-softmmu.dylib: @rpath/libqemu-arm-softmmu.dylib -> @rpath/libqemu-arm-softmmu.dylib", manifest)
+        self.assertIn("deduplicated identical QEMU runtime dependency: @rpath/libqemu-arm-softmmu.dylib", manifest)
 
     def test_rejects_unresolved_dependency(self):
         self.dep_map[str(self.source.resolve())] = ["@rpath/libmissing.dylib"]
