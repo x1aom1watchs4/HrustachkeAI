@@ -4,10 +4,10 @@
 from pathlib import Path
 import sys
 
-CROSS_PROPERTIES_ANCHOR = '  echo "[properties]" >> $cross\\n'
+CROSS_PROPERTIES_ANCHOR = '  echo "[properties]" >> $cross\n'
 PATCH_LINES = (
-    '  # WearCore iOS target shares arm64 with macOS; never run target binaries here.\\n'
-    '  echo "needs_exe_wrapper = true" >> $cross\\n'
+    '  # WearCore iOS target shares arm64 with macOS; never run target binaries here.\n'
+    '  echo "needs_exe_wrapper = true" >> $cross\n'
 )
 
 
