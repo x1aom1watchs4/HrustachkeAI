@@ -12,11 +12,9 @@ final class WearQemuRuntime: ObservableObject {
     @Published private(set) var hasBundledRuntime = false
     @Published private(set) var hasInputConnection = false
     @Published private(set) var guestFrame: UIImage?
-    @Published var kernelCommandLine = "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1"
 
     var onSerial: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
-    var onStopped: (() -> Void)?
 
     private static let framebufferHeaderSize = 32
     private static let framebufferCapacity = 8 * 1024 * 1024
@@ -42,7 +40,9 @@ final class WearQemuRuntime: ObservableObject {
     init() {
         process = wc_qemu_process_create()
         hasBundledRuntime = Self.bundledRuntimeURL() != nil
-        if hasBundledRuntime {
+        if process == nil {
+            status = "Cannot allocate the QEMU process handle"
+        } else if hasBundledRuntime {
             status = "QEMU ARM32 runtime bundled; guest images are required"
         }
     }
@@ -61,16 +61,17 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     static func bundledRuntimeURL() -> URL? {
-        let frameworks = Bundle.main.privateFrameworksURL
-            ?? Bundle.main.bundleURL.appendingPathComponent("Frameworks", isDirectory: true)
+        guard let frameworks = Bundle.main.privateFrameworksURL else { return nil }
         let library = frameworks.appendingPathComponent("libqemu-arm-softmmu.dylib")
         return FileManager.default.fileExists(atPath: library.path) ? library : nil
     }
 
-    func start(guestFiles: [String: URL],
-               cacheURL: URL,
-               sdCardURL: URL? = nil) {
+    func start(guestFiles: [String: URL], cacheURL: URL) {
         guard !isRunning, !isStarting else { return }
+        guard process != nil else {
+            status = "Cannot start: QEMU process handle allocation failed"
+            return
+        }
         guard let libraryURL = Self.bundledRuntimeURL() else {
             status = "Cannot start: libqemu-arm-softmmu.dylib is missing from this IPA"
             return
@@ -87,18 +88,12 @@ final class WearQemuRuntime: ObservableObject {
             status = "Cannot start: cache.img is missing"
             return
         }
-        if let sdCardURL,
-           !FileManager.default.fileExists(atPath: sdCardURL.path) {
-            status = "Cannot start: sdcard.img is missing"
-            return
-        }
 
         let kernel = guestFiles["kernel-qemu"]!.path
         let ramdisk = guestFiles["ramdisk.img"]!.path
         let system = guestFiles["system.img"]!.path
         let userdata = guestFiles["userdata.img"]!.path
         let cache = cacheURL.path
-        let kernelAppend = kernelCommandLine.trimmingCharacters(in: .whitespacesAndNewlines)
         let debugLog = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("qemu-debug.log").path
         let framebufferURL = cacheURL.deletingLastPathComponent()
@@ -107,17 +102,14 @@ final class WearQemuRuntime: ObservableObject {
         // short because the app-container temporary-directory prefix is long.
         let qmpURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("q.sock")
-        // Remove a stale socket before QEMU starts. Do not unlink it later:
-        // QEMU creates and owns this path when its QMP server is initialized.
-        try? FileManager.default.removeItem(at: qmpURL)
 
-        var arguments = [
+        let arguments = [
             "qemu-system-arm",
             "-machine", "goldfish-wear",
             "-m", "512M",
             "-kernel", kernel,
             "-initrd", ramdisk,
-            "-append", kernelAppend.isEmpty ? "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1" : kernelAppend,
+            "-append", "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1",
             "-drive", "if=none,id=wear-system,file=\(system),format=raw,readonly=on",
             "-drive", "if=none,id=wear-data,file=\(userdata),format=raw",
             "-drive", "if=none,id=wear-cache,file=\(cache),format=raw",
@@ -129,25 +121,11 @@ final class WearQemuRuntime: ObservableObject {
             "-d", "guest_errors,unimp",
             "-D", debugLog
         ]
-        if let sdCardURL {
-            arguments += [
-                "-drive",
-                "if=none,id=wear-sdcard,file=\(sdCardURL.path),format=raw"
-            ]
-        }
 
-        hasInputConnection = false
         isStarting = true
         status = "Preparing guest framebuffer and launching QEMU…"
         queue.async { [weak self] in
-            guard let self else { return }
-            guard let process = self.process else {
-                DispatchQueue.main.async {
-                    self.isStarting = false
-                    self.status = "Cannot start: could not allocate QEMU process handle"
-                }
-                return
-            }
+            guard let self, let process = self.process else { return }
 
             self.lastFrameSequence = 0
             self.framebufferPixelBuffer = [UInt8](repeating: 0, count: Self.framebufferCapacity)
@@ -232,28 +210,16 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     func stop() {
-        guard isRunning || isStarting else { return }
-        hasInputConnection = false
+        guard isRunning else { return }
         status = "Stopping QEMU…"
         queue.async { [weak self] in
-            guard let self else { return }
-            guard let process = self.process else {
-                DispatchQueue.main.async {
-                    self.isRunning = false
-                    self.isStarting = false
-                    self.status = "QEMU stop failed: process handle is unavailable"
-                    self.onStopped?()
-                }
-                return
-            }
+            guard let self, let process = self.process else { return }
             let result = wc_qemu_process_stop(process)
             self.releaseProcess()
             DispatchQueue.main.async {
                 self.isRunning = false
                 self.isStarting = false
-                self.guestFrame = nil
                 self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
-                self.onStopped?()
             }
         }
     }
@@ -312,6 +278,7 @@ final class WearQemuRuntime: ObservableObject {
         qmpReady = false
         qmpCommandCounter = 0
         qmpSocketPath = path
+        try? FileManager.default.removeItem(atPath: path)
 
         let pathBytes = Array(path.utf8CString)
         var connectedFD: Int32 = -1
@@ -353,7 +320,7 @@ final class WearQemuRuntime: ObservableObject {
                 }
                 _ = Darwin.close(fd)
             }
-            Thread.sleep(forTimeInterval: 0.1)
+            usleep(100_000)
         }
 
         guard connectedFD >= 0 else {
@@ -484,6 +451,9 @@ final class WearQemuRuntime: ObservableObject {
             qmpFD = -1
         }
         qmpReady = false
+        DispatchQueue.main.async {
+            self.hasInputConnection = false
+        }
         if let path = qmpSocketPath {
             try? FileManager.default.removeItem(atPath: path)
             qmpSocketPath = nil
@@ -576,10 +546,7 @@ final class WearQemuRuntime: ObservableObject {
                 DispatchQueue.main.async {
                     self.isRunning = false
                     self.isStarting = false
-                    self.hasInputConnection = false
-                    self.guestFrame = nil
                     self.status = "QEMU exited (status \(exitStatus)); check the boot log"
-                    self.onStopped?()
                 }
             } else if result < 0 {
                 timer.cancel()
@@ -587,10 +554,7 @@ final class WearQemuRuntime: ObservableObject {
                 DispatchQueue.main.async {
                     self.isRunning = false
                     self.isStarting = false
-                    self.hasInputConnection = false
-                    self.guestFrame = nil
                     self.status = "QEMU process status check failed"
-                    self.onStopped?()
                 }
             }
         }

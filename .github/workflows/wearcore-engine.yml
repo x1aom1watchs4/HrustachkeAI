@@ -12,7 +12,6 @@ on:
       - "scripts/test-wear-qemu-process.c"
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
-      - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
@@ -27,7 +26,6 @@ on:
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
-      - "scripts/test-qemu-qmp-unix.py"
       - "scripts/boot-wear-api20.sh"
       - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
@@ -43,7 +41,6 @@ on:
       - "scripts/test-wear-qemu-process.c"
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
-      - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
@@ -58,7 +55,6 @@ on:
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
-      - "scripts/test-qemu-qmp-unix.py"
       - "scripts/boot-wear-api20.sh"
       - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
@@ -71,7 +67,7 @@ on:
 concurrency:
   # QEMU host builds are expensive; validate the newest revision per branch/PR.
   group: wearcore-engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -306,7 +302,6 @@ jobs:
             lipo -archs "$library" | grep -qw arm64
             otool -L "$library"
           done
-          python3 scripts/test-qemu-ios-runtime-bundle.py "$APP_PATH"
           echo "QEMU runtime and ext4 cache are embedded. Guest kernel, ramdisk, system and userdata images must be imported by the user."
 
       - name: Package unsigned runtime-enabled IPA
