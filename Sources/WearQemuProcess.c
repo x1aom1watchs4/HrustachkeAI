@@ -26,8 +26,8 @@
 
 extern char **environ;
 
-typedef int (*QemuMainFn)(int, const char *[]);
-typedef int (*QemuInitFn)(int, const char *[], const char *[]);
+typedef int (*QemuMainFn)(int, const char *const []);
+typedef int (*QemuInitFn)(int, const char *const [], const char *const []);
 typedef void (*QemuMainLoopFn)(void);
 typedef void (*QemuCleanupFn)(void);
 
