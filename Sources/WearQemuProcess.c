@@ -26,8 +26,8 @@
 
 extern char **environ;
 
-typedef int (*QemuMainFn)(int, const char *const []);
-typedef int (*QemuInitFn)(int, const char *const [], const char *const []);
+typedef int (*QemuMainFn)(int, const char *[]);
+typedef int (*QemuInitFn)(int, const char *[], const char *[]);
 typedef void (*QemuMainLoopFn)(void);
 typedef void (*QemuCleanupFn)(void);
 
@@ -158,7 +158,7 @@ static void *watch_parent_termination(void *unused)
 
 static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
                            int argc,
-                           const char *const argv[],
+                           const char *argv[],
                            const char *framebuffer_path)
 {
     pthread_t watcher;
@@ -172,7 +172,7 @@ static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
     }
 
     if (entrypoints->init_fn) {
-        (void)entrypoints->init_fn(argc, argv, (const char *const *)environ);
+        (void)entrypoints->init_fn(argc, argv, (const char **)environ);
     }
 
     if (pthread_create(&watcher, NULL, watch_parent_termination, NULL) == 0) {
@@ -208,7 +208,7 @@ int wc_qemu_process_start(WCQemuProcess *process,
                           const char *dylib_path,
                           const char *framebuffer_path,
                           int argc,
-                          const char *const argv[],
+                          const char *argv[],
                           char *error_message,
                           size_t error_capacity)
 {
