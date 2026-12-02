@@ -276,6 +276,12 @@ struct WearEmulatorView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(qemuRuntime.isRunning ? WearPalette.mint : WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                Text(qemuRuntime.hasInputConnection
+                     ? "Guest touch, keys and crown connected"
+                     : "Guest input bridge waiting for QMP handshake")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(qemuRuntime.hasInputConnection ? WearPalette.mint : WearPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !qemuRuntime.hasBundledRuntime {
                     Text("This build does not contain the iOS ARM32 QEMU runtime yet. The start control activates only in the runtime-enabled IPA.")
                         .font(.system(size: 9, weight: .medium))
@@ -290,25 +296,39 @@ struct WearEmulatorView: View {
 
     private var deviceControls: some View {
         VStack(alignment: .leading, spacing: 13) {
-            sectionHeading("WATCH CONTROLS", subtitle: "Physical buttons & crown")
+            sectionHeading("WATCH CONTROLS", subtitle: qemuRuntime.isRunning
+                         ? "Live guest buttons and crown"
+                         : "Local preview controls")
             HStack(spacing: 10) {
-                controlTile(title: "Power", detail: isPoweredOn ? "On" : "Off", icon: "power", tint: isPoweredOn ? WearPalette.mint : .gray) {
-                    isPoweredOn.toggle()
-                    _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: true)
-                    _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: false)
-                    if isPoweredOn { page = "face" }
+                controlTile(title: "Power", detail: qemuRuntime.isRunning ? "Guest key" : (isPoweredOn ? "On" : "Off"), icon: "power", tint: isPoweredOn ? WearPalette.mint : .gray) {
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendKey("power")
+                    } else {
+                        isPoweredOn.toggle()
+                        _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: true)
+                        _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: false)
+                        if isPoweredOn { page = "face" }
+                    }
                 }
                 controlTile(title: "Volume", detail: "\(volume)%", icon: "speaker.wave.2.fill", tint: WearPalette.cyan) {
                     volume = min(100, volume + 5)
-                    _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: true)
-                    _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: false)
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendKey("volumeup")
+                    } else {
+                        _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: true)
+                        _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: false)
+                    }
                 }
                 controlTile(title: "Crown", detail: "Navigate", icon: "circle.grid.3x3.fill", tint: .purple) {
-                    guard isPoweredOn else { return }
-                    _ = wearCore?.crown(detents: 1)
-                    if page == "face" { page = "apps" }
-                    else if page == "apps" { page = "quick" }
-                    else { page = "face" }
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendCrown(detents: 1)
+                    } else {
+                        guard isPoweredOn else { return }
+                        _ = wearCore?.crown(detents: 1)
+                        if page == "face" { page = "apps" }
+                        else if page == "apps" { page = "quick" }
+                        else { page = "face" }
+                    }
                 }
             }
             HStack(spacing: 12) {
@@ -319,8 +339,12 @@ struct WearEmulatorView: View {
                     .tint(WearPalette.cyan)
                 Button {
                     volume = max(0, volume - 5)
-                    _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: true)
-                    _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: false)
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendKey("volumedown")
+                    } else {
+                        _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: true)
+                        _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: false)
+                    }
                 } label: {
                     Image(systemName: "minus.circle.fill")
                         .font(.system(size: 20))
@@ -359,12 +383,36 @@ struct WearEmulatorView: View {
         VStack(alignment: .leading, spacing: 13) {
             sectionHeading("SYSTEM OVERVIEW", subtitle: "Emulator integration status")
             HStack(spacing: 10) {
-                overviewCard(title: "ENGINE", value: "Prototype", note: "QEMU not linked", icon: "cpu", tint: .orange)
-                overviewCard(title: "ANDROID", value: "Not booted", note: "Guest image pending", icon: "android.logo", tint: .green)
+                overviewCard(
+                    title: "ENGINE",
+                    value: qemuRuntime.isRunning ? "Running" : (qemuRuntime.hasBundledRuntime ? "Ready" : "Missing"),
+                    note: qemuRuntime.hasBundledRuntime ? "ARM32 iOS runtime" : "QEMU dylib not bundled",
+                    icon: "cpu",
+                    tint: qemuRuntime.isRunning ? WearPalette.mint : .orange
+                )
+                overviewCard(
+                    title: "ANDROID",
+                    value: bootLog.systemReady ? "Booted" : (qemuRuntime.isRunning ? "Starting" : "Not booted"),
+                    note: bootLog.systemReady ? "Guest ready marker received" : "Waiting for guest userspace",
+                    icon: "android.logo",
+                    tint: .green
+                )
             }
             HStack(spacing: 10) {
-                overviewCard(title: "SERIAL", value: "Offline", note: "UART not connected", icon: "terminal", tint: WearPalette.cyan)
-                overviewCard(title: "DISPLAY", value: "Preview", note: "No guest framebuffer", icon: "display", tint: .purple)
+                overviewCard(
+                    title: "SERIAL",
+                    value: qemuRuntime.isRunning ? "Connected" : "Offline",
+                    note: qemuRuntime.isRunning ? "Guest UART process pipe" : "QEMU not running",
+                    icon: "terminal",
+                    tint: WearPalette.cyan
+                )
+                overviewCard(
+                    title: "DISPLAY",
+                    value: qemuRuntime.guestFrame != nil ? "Live" : (qemuRuntime.isRunning ? "Waiting" : "Preview"),
+                    note: qemuRuntime.guestFrame != nil ? "Guest framebuffer" : "No guest frame received",
+                    icon: "display",
+                    tint: .purple
+                )
             }
         }
     }
@@ -572,12 +620,44 @@ struct WearEmulatorView: View {
                         .resizable()
                         .interpolation(.none)
                         .aspectRatio(contentMode: .fit)
+                } else if qemuRuntime.isRunning || qemuRuntime.isStarting {
+                    VStack(spacing: 8) {
+                        ProgressView().tint(WearPalette.cyan)
+                        Text("Starting Android Wear")
+                            .font(.system(size: 9, weight: .medium))
+                        Text("Waiting for guest display")
+                            .font(.system(size: 7, weight: .medium))
+                            .foregroundStyle(WearPalette.muted)
+                    }
+                    .foregroundStyle(.white)
                 } else {
                     screenContent
                 }
             }
             .frame(width: size - 34, height: size - 34)
             .clipShape(Circle())
+            .contentShape(Circle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard qemuRuntime.isRunning, qemuRuntime.guestFrame != nil else { return }
+                        let side = size - 34
+                        qemuRuntime.sendTouch(
+                            x: value.location.x / side,
+                            y: value.location.y / side,
+                            down: true
+                        )
+                    }
+                    .onEnded { value in
+                        guard qemuRuntime.isRunning, qemuRuntime.guestFrame != nil else { return }
+                        let side = size - 34
+                        qemuRuntime.sendTouch(
+                            x: value.location.x / side,
+                            y: value.location.y / side,
+                            down: false
+                        )
+                    }
+            )
         }
         .frame(width: size, height: size)
     }
