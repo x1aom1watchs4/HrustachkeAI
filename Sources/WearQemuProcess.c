@@ -158,9 +158,18 @@ static void *watch_parent_termination(void *unused)
 
 static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
                            int argc,
-                           const char *const argv[])
+                           const char *const argv[],
+                           const char *framebuffer_path)
 {
     pthread_t watcher;
+
+    if (framebuffer_path && framebuffer_path[0]) {
+        if (setenv("WEARCORE_FB_PATH", framebuffer_path, 1) != 0) {
+            _exit(125);
+        }
+    } else {
+        (void)unsetenv("WEARCORE_FB_PATH");
+    }
 
     if (entrypoints->init_fn) {
         (void)entrypoints->init_fn(argc, argv, (const char *const *)environ);
@@ -197,6 +206,7 @@ WCQemuProcess *wc_qemu_process_create(void)
 
 int wc_qemu_process_start(WCQemuProcess *process,
                           const char *dylib_path,
+                          const char *framebuffer_path,
                           int argc,
                           const char *const argv[],
                           char *error_message,
@@ -267,7 +277,7 @@ int wc_qemu_process_start(WCQemuProcess *process,
         close_fd(&output_pipe[1]);
         close_fd(&error_pipe[1]);
 
-        run_qemu_child(&entrypoints, argc, argv);
+        run_qemu_child(&entrypoints, argc, argv, framebuffer_path);
     }
 
     close_fd(&input_pipe[0]);
@@ -389,6 +399,70 @@ int wc_qemu_process_stop(WCQemuProcess *process)
     process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
                                                   : 128 + SIGKILL;
     return 0;
+}
+
+
+int wc_qemu_framebuffer_copy(const void *mapping,
+                             size_t mapping_size,
+                             uint32_t *width,
+                             uint32_t *height,
+                             uint32_t *stride,
+                             uint32_t *pixel_format,
+                             uint64_t *sequence,
+                             void *pixel_output,
+                             size_t output_capacity)
+{
+    const WCFBSharedHeader *header;
+    uint64_t first_sequence;
+    uint64_t second_sequence;
+    uint64_t byte_count;
+
+    if (!mapping || mapping_size < WEARCORE_FB_HEADER_SIZE ||
+        !width || !height || !stride || !pixel_format || !sequence ||
+        !pixel_output) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    header = (const WCFBSharedHeader *)mapping;
+    if (header->magic != WEARCORE_FB_MAGIC) {
+        return 0;
+    }
+
+    first_sequence = __atomic_load_n(&header->sequence, __ATOMIC_ACQUIRE);
+    if (first_sequence == 0 || (first_sequence & 1u)) {
+        return 0;
+    }
+
+    if (header->width == 0 || header->height == 0 ||
+        header->width > 2048 || header->height > 2048 ||
+        header->stride < header->width * 4u ||
+        header->pixel_format != WEARCORE_FB_PIXEL_FORMAT_BGRA8888) {
+        return -1;
+    }
+
+    byte_count = (uint64_t)header->stride * header->height;
+    if (byte_count > WEARCORE_FB_CAPACITY ||
+        byte_count > mapping_size - WEARCORE_FB_HEADER_SIZE ||
+        byte_count > output_capacity) {
+        return -1;
+    }
+
+    memcpy(pixel_output,
+           (const uint8_t *)mapping + WEARCORE_FB_HEADER_SIZE,
+           (size_t)byte_count);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    second_sequence = __atomic_load_n(&header->sequence, __ATOMIC_ACQUIRE);
+    if (first_sequence != second_sequence || (second_sequence & 1u)) {
+        return 0;
+    }
+
+    *width = header->width;
+    *height = header->height;
+    *stride = header->stride;
+    *pixel_format = header->pixel_format;
+    *sequence = second_sequence;
+    return 1;
 }
 
 void wc_qemu_process_destroy(WCQemuProcess *process)
