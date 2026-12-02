@@ -5,9 +5,11 @@ import Combine
 final class WearGuestPackageStore: ObservableObject {
     static let requiredFiles = ["kernel-qemu", "ramdisk.img", "system.img", "userdata.img"]
     static let cacheFile = "cache.img"
+    static let optionalSDCardFile = "sdcard.img"
 
     @Published private(set) var importedFiles: [String: URL] = [:]
     @Published private(set) var cacheImageURL: URL?
+    @Published private(set) var sdCardImageURL: URL?
     @Published private(set) var status = "No guest files imported"
 
     init() {
@@ -33,7 +35,9 @@ final class WearGuestPackageStore: ObservableObject {
                 }
 
                 let name = source.lastPathComponent
-                guard Self.requiredFiles.contains(name) || name == Self.cacheFile else { continue }
+                guard Self.requiredFiles.contains(name)
+                        || name == Self.cacheFile
+                        || name == Self.optionalSDCardFile else { continue }
                 try Self.validate(source, named: name)
 
                 let destination = directory.appendingPathComponent(name)
@@ -43,6 +47,8 @@ final class WearGuestPackageStore: ObservableObject {
                 try FileManager.default.copyItem(at: source, to: destination)
                 if name == Self.cacheFile {
                     cacheImageURL = destination
+                } else if name == Self.optionalSDCardFile {
+                    sdCardImageURL = destination
                 } else {
                     importedFiles[name] = destination
                 }
@@ -77,6 +83,12 @@ final class WearGuestPackageStore: ObservableObject {
             if FileManager.default.fileExists(atPath: cache.path) {
                 try Self.validate(cache, named: Self.cacheFile)
                 cacheImageURL = cache
+            }
+
+            let sdCard = directory.appendingPathComponent(Self.optionalSDCardFile)
+            if FileManager.default.fileExists(atPath: sdCard.path) {
+                try Self.validate(sdCard, named: Self.optionalSDCardFile)
+                sdCardImageURL = sdCard
             }
 
             if isReadyToBoot {
@@ -141,6 +153,12 @@ final class WearGuestPackageStore: ObservableObject {
             guard try handle.read(upToCount: 2) == Data([0x1f, 0x8b]) else {
                 throw ImportError.invalidRamdisk
             }
+        case "sdcard.img":
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+            guard size >= 9 * 1024 * 1024, size % 512 == 0 else {
+                throw ImportError.invalidSDCard
+            }
         case "system.img", "userdata.img", Self.cacheFile:
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
@@ -159,6 +177,7 @@ final class WearGuestPackageStore: ObservableObject {
         case invalidRamdisk
         case invalidImageSize(String)
         case invalidExt4(String)
+        case invalidSDCard
         case unknownFile
 
         var errorDescription: String? {
@@ -167,6 +186,7 @@ final class WearGuestPackageStore: ObservableObject {
             case .invalidRamdisk: return "ramdisk.img is not gzip-compressed"
             case .invalidImageSize(let name): return "\(name) must be non-empty and 32 KiB aligned"
             case .invalidExt4(let name): return "\(name) does not contain an ext4 superblock signature"
+            case .invalidSDCard: return "sdcard.img must be at least 9 MiB and 512-byte sector aligned"
             case .unknownFile: return "Unrecognized guest file"
             }
         }
