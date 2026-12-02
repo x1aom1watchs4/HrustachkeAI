@@ -76,7 +76,7 @@ struct WearEmulatorView: View {
                                level: qemuRuntime.hasBundledRuntime ? "INFO" : "WARN")
             }
         }
-        .fileImporter(isPresented: $showGuestImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showGuestImporter, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
                 guestPackage.importFiles(urls)
@@ -242,7 +242,7 @@ struct WearEmulatorView: View {
                 Button {
                     showGuestImporter = true
                 } label: {
-                    Label("Import guest images, cache and optional SD card", systemImage: "square.and.arrow.down")
+                    Label("Choose image folder or files", systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
