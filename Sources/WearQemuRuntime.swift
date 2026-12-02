@@ -28,6 +28,7 @@ final class WearQemuRuntime: ObservableObject {
     private var framebufferTimer: DispatchSourceTimer?
     private var framebufferFD: Int32 = -1
     private var framebufferMapping: UnsafeMutableRawPointer?
+    private var framebufferPixelBuffer = [UInt8]()
     private var lastFrameSequence: UInt64 = 0
     private var qmpFD: Int32 = -1
     private var qmpSource: DispatchSourceRead?
@@ -51,6 +52,7 @@ final class WearQemuRuntime: ObservableObject {
         readSources.forEach { $0.cancel() }
         closeQMP()
         closeFramebufferMapping()
+        framebufferPixelBuffer.removeAll(keepingCapacity: false)
         if let process {
             wc_qemu_process_destroy(process)
         }
@@ -119,6 +121,8 @@ final class WearQemuRuntime: ObservableObject {
         queue.async { [weak self] in
             guard let self, let process = self.process else { return }
 
+            self.lastFrameSequence = 0
+            self.framebufferPixelBuffer = [UInt8](repeating: 0, count: Self.framebufferCapacity)
             do {
                 try self.prepareFramebufferFile(framebufferURL)
                 guard self.openFramebufferMapping(framebufferURL) else {
@@ -554,7 +558,7 @@ final class WearQemuRuntime: ObservableObject {
 
     private func startFramebufferPolling() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + .milliseconds(33), repeating: .milliseconds(33))
+        timer.schedule(deadline: .now() + .milliseconds(66), repeating: .milliseconds(66))
         timer.setEventHandler { [weak self] in
             self?.consumeFramebuffer()
         }
@@ -570,9 +574,9 @@ final class WearQemuRuntime: ObservableObject {
         var stride: UInt32 = 0
         var pixelFormat: UInt32 = 0
         var sequence: UInt64 = 0
-        var pixels = Data(count: Self.framebufferCapacity)
+        guard framebufferPixelBuffer.count == Self.framebufferCapacity else { return }
 
-        let result = pixels.withUnsafeMutableBytes { output in
+        let result = framebufferPixelBuffer.withUnsafeMutableBytes { output in
             wc_qemu_framebuffer_copy(
                 UnsafeRawPointer(mapping),
                 Self.framebufferFileSize,
@@ -593,7 +597,7 @@ final class WearQemuRuntime: ObservableObject {
 
         let byteCount = Int(stride) * Int(height)
         guard byteCount > 0, byteCount <= pixels.count else { return }
-        pixels = Data(pixels.prefix(byteCount))
+        let pixels = Data(framebufferPixelBuffer.prefix(byteCount))
         guard let image = Self.makeImage(pixels: pixels,
                                          width: Int(width),
                                          height: Int(height),
