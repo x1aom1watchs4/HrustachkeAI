@@ -207,6 +207,112 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  ios-app-runtime-package:
+    needs: utm-ios-qemu-arm64
+    if: success()
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_PATH" ]; then sudo xcode-select -s "$XCODE_PATH/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Download iOS ARM32 QEMU runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: wearcore-qemu-ios-arm64-tci
+          path: build/utm-ios-qemu-arm64
+
+      - name: Install XcodeGen and ext4 tooling
+        run: |
+          brew install xcodegen e2fsprogs
+          xcodegen --version
+
+      - name: Create a bundled ext4 cache bank
+        run: |
+          set -euo pipefail
+          mkdir -p build/guest-assets
+          truncate -s 64M build/guest-assets/cache.img
+          MKE2FS="$(find "$(brew --prefix e2fsprogs)" -type f -name mke2fs -print -quit)"
+          test -x "$MKE2FS"
+          "$MKE2FS" -t ext4 -F -L cache build/guest-assets/cache.img
+          python3 - <<'PY'
+          from pathlib import Path
+          image = Path("build/guest-assets/cache.img")
+          with image.open("rb") as stream:
+              stream.seek(1080)
+              assert stream.read(2) == bytes((0x53, 0xef)), "cache image is not ext4"
+          assert image.stat().st_size == 64 * 1024 * 1024
+          print("Validated 64 MiB ext4 cache image")
+          PY
+
+      - name: Test QEMU process lifecycle bridge
+        run: bash scripts/test-wear-qemu-process.sh
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS application
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild -project HrustachkeAI.xcodeproj -scheme HrustachkeAI -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build | tee build/xcodebuild-qemu-app.log
+
+      - name: Embed QEMU runtime and cache image
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HrustachkeAI.app"
+          test -d "$APP_PATH"
+          test -s build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib
+          mkdir -p "$APP_PATH/Frameworks"
+          cp build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib "$APP_PATH/Frameworks/"
+          while IFS= read -r dependency; do
+            cp "$dependency" "$APP_PATH/Frameworks/"
+          done < <(find build/utm-ios-qemu-arm64/lib -maxdepth 1 -type f -name '*.dylib' -print)
+          cp build/guest-assets/cache.img "$APP_PATH/cache.img"
+          test -s "$APP_PATH/Frameworks/libqemu-arm-softmmu.dylib"
+          test -s "$APP_PATH/cache.img"
+          for library in "$APP_PATH"/Frameworks/*.dylib; do
+            echo "$library"
+            lipo -archs "$library" | grep -qw arm64
+            otool -L "$library"
+          done
+          echo "QEMU runtime and ext4 cache are embedded. Guest kernel, ramdisk, system and userdata images must be imported by the user."
+
+      - name: Package unsigned runtime-enabled IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HrustachkeAI.app"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -r ../../WearOSEmulator-ARM32-QEMU-unsigned.ipa Payload
+          cd ../..
+          ls -lh WearOSEmulator-ARM32-QEMU-unsigned.ipa
+
+      - name: Upload runtime-enabled unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WearOSEmulator-ARM32-QEMU-unsigned-IPA
+          path: WearOSEmulator-ARM32-QEMU-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload app build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WearOSEmulator-QEMU-app-build-logs
+          path: build/xcodebuild-qemu-app.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   qemu-arm-host:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
