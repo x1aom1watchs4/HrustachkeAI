@@ -26,6 +26,7 @@ struct WearEmulatorView: View {
     @State private var showGuestImporter = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
+    @StateObject private var qemuRuntime = WearQemuRuntime()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
         ("Assistant", "mic.fill", .cyan),
@@ -59,10 +60,17 @@ struct WearEmulatorView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             wearCore = WearCoreRuntime()
+            qemuRuntime.onSerial = { data in
+                bootLog.appendGuestSerial(data)
+            }
+            qemuRuntime.onDiagnostic = { message in
+                bootLog.record(message, level: "QEMU")
+            }
             if bootLog.lines.isEmpty {
                 bootLog.record("WearCore app started")
                 bootLog.record("Native input-device model initialized")
-                bootLog.record("Guest serial: not connected — QEMU is not embedded in this iOS prototype", level: "WARN")
+                bootLog.record("QEMU runtime: \(qemuRuntime.status)",
+                               level: qemuRuntime.hasBundledRuntime ? "INFO" : "WARN")
             }
         }
         .fileImporter(isPresented: $showGuestImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -206,10 +214,21 @@ struct WearEmulatorView: View {
                             .foregroundStyle(guestPackage.importedFiles[name] == nil ? WearPalette.muted : WearPalette.mint)
                     }
                 }
+                HStack(spacing: 9) {
+                    Image(systemName: guestPackage.cacheImageURL == nil ? "circle.dashed" : "checkmark.circle.fill")
+                        .foregroundStyle(guestPackage.cacheImageURL == nil ? WearPalette.muted : WearPalette.mint)
+                    Text(WearGuestPackageStore.cacheFile)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text(guestPackage.cacheImageURL == nil ? "Missing" : "Validated")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(guestPackage.cacheImageURL == nil ? WearPalette.muted : WearPalette.mint)
+                }
                 Button {
                     showGuestImporter = true
                 } label: {
-                    Label("Import guest images", systemImage: "square.and.arrow.down")
+                    Label("Import guest images and cache", systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -221,10 +240,48 @@ struct WearEmulatorView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Images are copied into app storage. Importing does not start Android: the iOS QEMU runtime is not yet linked.")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.orange.opacity(0.9))
+                HStack(spacing: 9) {
+                    Button {
+                        guard let cache = guestPackage.cacheImageURL else {
+                            bootLog.record("Cannot start QEMU: cache.img is missing", level: "ERROR")
+                            return
+                        }
+                        qemuRuntime.start(guestFiles: guestPackage.importedFiles, cacheURL: cache)
+                    } label: {
+                        Label("Start Android", systemImage: "play.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(WearPalette.mint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(WearPalette.mint)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning)
+                    .opacity((!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning) ? 0.4 : 1)
+                    Button {
+                        qemuRuntime.stop()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: 100)
+                            .padding(.vertical, 11)
+                            .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!qemuRuntime.isRunning)
+                    .opacity(qemuRuntime.isRunning ? 1 : 0.4)
+                }
+                Text(qemuRuntime.status)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(qemuRuntime.isRunning ? WearPalette.mint : WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                if !qemuRuntime.hasBundledRuntime {
+                    Text("This build does not contain the iOS ARM32 QEMU runtime yet. The start control activates only in the runtime-enabled IPA.")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.orange.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(14)
             .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
