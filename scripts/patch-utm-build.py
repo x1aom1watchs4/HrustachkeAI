@@ -12,7 +12,23 @@ TARGET_PATTERN = re.compile(
 )
 VERSION_CHECK_BLOCK = "version_check() {\n    [ \"$1\" = \"$(echo \"$1\\n$2\" | sort -V | head -n1)\" ]\n}"
 VERSION_CHECK_MARKER = "# WearCore portable bison version check."
-PORTABLE_VERSION_CHECK = "# WearCore portable bison version check.\nversion_check() {\n    # Use printf so the two versions are always separate input lines;\n    # echo does not interpret backslash escapes consistently across shells.\n    [ \"$1\" = \"$(printf '%s\\n%s\\n' \"$1\" \"$2\" | sort -V | head -n1)\" ]\n}"
+PORTABLE_VERSION_CHECK = """# WearCore portable bison version check.
+version_check() {
+    # macOS ships BSD sort, which does not support GNU sort's -V option.
+    # Compare dotted numeric components with awk so the check works on macOS.
+    awk -v minimum="$1" -v actual="$2" 'BEGIN {
+        n = split(minimum, min_parts, ".")
+        m = split(actual, actual_parts, ".")
+        count = (n > m ? n : m)
+        for (i = 1; i <= count; i++) {
+            min_value = (i <= n ? min_parts[i] + 0 : 0)
+            actual_value = (i <= m ? actual_parts[i] + 0 : 0)
+            if (actual_value > min_value) exit 0
+            if (actual_value < min_value) exit 1
+        }
+        exit 0
+    }'
+}"""
 
 DOWNLOAD_ANCHOR = (
     'if [ -z "$REBUILD" ]; then\n'
