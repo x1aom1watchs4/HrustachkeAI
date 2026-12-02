@@ -269,8 +269,8 @@ struct WearEmulatorView: View {
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!qemuRuntime.isRunning)
-                    .opacity(qemuRuntime.isRunning ? 1 : 0.4)
+                    .disabled(!qemuRuntime.isRunning && !qemuRuntime.isStarting)
+                    .opacity((qemuRuntime.isRunning || qemuRuntime.isStarting) ? 1 : 0.4)
                 }
                 Text(qemuRuntime.status)
                     .font(.system(size: 10, weight: .medium))
