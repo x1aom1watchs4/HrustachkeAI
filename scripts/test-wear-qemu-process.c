@@ -1,0 +1,156 @@
+#include "WearQemuProcess.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static int read_until(WCQemuProcess *process, const char *needle,
+                      char *output, size_t capacity, int timeout_ms)
+{
+    int fd = wc_qemu_process_stdout_fd(process);
+    size_t used = strlen(output);
+    int elapsed = 0;
+
+    while (elapsed < timeout_ms && used + 1 < capacity) {
+        char chunk[128];
+        ssize_t count = read(fd, chunk, sizeof(chunk) - 1);
+        if (count > 0) {
+            chunk[count] = '\0';
+            if ((size_t)count > capacity - used - 1) {
+                count = (ssize_t)(capacity - used - 1);
+                chunk[count] = '\0';
+            }
+            memcpy(output + used, chunk, (size_t)count);
+            used += (size_t)count;
+            output[used] = '\0';
+            if (strstr(output, needle)) {
+                return 1;
+            }
+        } else if (count == 0) {
+            return 0;
+        } else if (errno != EAGAIN && errno != EINTR) {
+            return -1;
+        }
+        usleep(10000);
+        elapsed += 10;
+    }
+    return 0;
+}
+
+static int drain_until_eof(WCQemuProcess *process, char *output, size_t capacity)
+{
+    int fd = wc_qemu_process_stdout_fd(process);
+    size_t used = strlen(output);
+    int elapsed = 0;
+
+    while (elapsed < 5000 && used + 1 < capacity) {
+        char chunk[128];
+        ssize_t count = read(fd, chunk, sizeof(chunk) - 1);
+        if (count > 0) {
+            chunk[count] = '\0';
+            if ((size_t)count > capacity - used - 1) {
+                count = (ssize_t)(capacity - used - 1);
+                chunk[count] = '\0';
+            }
+            memcpy(output + used, chunk, (size_t)count);
+            used += (size_t)count;
+            output[used] = '\0';
+        } else if (count == 0) {
+            return 1;
+        } else if (errno != EAGAIN && errno != EINTR) {
+            return -1;
+        }
+        usleep(10000);
+        elapsed += 10;
+    }
+    return 0;
+}
+
+static int check_normal_exit(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
+    char error[512] = { 0 };
+    char output[1024] = { 0 };
+    int exit_status = -1;
+    int poll_result;
+    int result = 1;
+
+    if (!process) {
+        fprintf(stderr, "cannot allocate process handle\n");
+        return 1;
+    }
+    if (setenv("WC_QEMU_TEST_HANG", "0", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, 3, argv,
+                              error, sizeof(error)) != 0) {
+        fprintf(stderr, "normal launch failed: %s\n", error);
+        goto done;
+    }
+    if (!drain_until_eof(process, output, sizeof(output))) {
+        fprintf(stderr, "QEMU stub did not close its serial pipe\n");
+        goto done;
+    }
+    poll_result = wc_qemu_process_poll(process, &exit_status);
+    if (poll_result != 0 || exit_status != 0 ||
+        !strstr(output, "qemu-init") ||
+        !strstr(output, "guest-uart-ready") ||
+        !strstr(output, "qemu-cleanup")) {
+        fprintf(stderr, "normal run did not complete as expected (poll=%d, exit=%d): %s\n",
+                poll_result, exit_status, output);
+        goto done;
+    }
+    result = 0;
+
+done:
+    wc_qemu_process_destroy(process);
+    return result;
+}
+
+static int check_stop(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
+    char error[512] = { 0 };
+    char output[1024] = { 0 };
+    int result = 1;
+
+    if (!process) {
+        fprintf(stderr, "cannot allocate stop-test process handle\n");
+        return 1;
+    }
+    if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, 3, argv,
+                              error, sizeof(error)) != 0) {
+        fprintf(stderr, "stop-test launch failed: %s\n", error);
+        goto done;
+    }
+    if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
+        fprintf(stderr, "QEMU stub did not reach its running state: %s\n", output);
+        goto done;
+    }
+    if (wc_qemu_process_stop(process) != 0) {
+        fprintf(stderr, "QEMU stop request failed\n");
+        goto done;
+    }
+    result = 0;
+
+done:
+    wc_qemu_process_destroy(process);
+    return result;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2) {
+        fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_STUB_DYLIB\n");
+        return 2;
+    }
+    if (check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0) {
+        return 1;
+    }
+    puts("PASS: QEMU dylib loading, child process, UART pipe, normal exit and stop.");
+    return 0;
+}
