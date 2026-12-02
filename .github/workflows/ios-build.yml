@@ -9,7 +9,7 @@ on:
       - "engine/src/**"
       - ".github/workflows/ios-build.yml"
   pull_request:
-    branches: [wearcore-port]
+    branches: [wearcore-port, wearcore-guest-import-ci]
     paths:
       - "Sources/**"
       - "project.yml"
