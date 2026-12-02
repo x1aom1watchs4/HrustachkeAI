@@ -30,6 +30,7 @@ copies = {
     "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
     "engine/qemu/goldfish_legacy_events.c": "hw/input/goldfish_legacy_events.c",
     "engine/qemu/goldfish_legacy_events.h": "include/hw/input/goldfish_legacy_events.h",
+    "engine/qemu/goldfish_wear.c": "hw/arm/goldfish_wear.c",
 }
 for source, target in copies.items():
     destination = qemu / target
@@ -122,6 +123,4 @@ insert_once(qemu / "hw/display/meson.build",
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
-(qemu / "hw/arm/goldfish_wear.c").write_text(
-    (repo / "engine/qemu/goldfish_wear.c").read_text())
 print("Integrated WearCore legacy Goldfish PIC/timer/RTC/bus/NAND/MMC/pipe/framebuffer/events and ARM board sources.")
