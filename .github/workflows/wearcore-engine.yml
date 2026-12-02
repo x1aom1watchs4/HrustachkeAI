@@ -48,10 +48,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Keep each commit's verification independent; rapid pushes must not cancel
-  # the only build that can validate the current source revision.
-  group: wearcore-engine-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  # QEMU host builds are expensive; validate the newest revision per branch/PR.
+  group: wearcore-engine-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
