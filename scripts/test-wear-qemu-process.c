@@ -202,28 +202,28 @@ static int check_already_reaped_poll(const char *library_path)
     int result = 1;
 
     if (!process) {
-        fprintf(stderr, "cannot allocate already-reaped poll process handle\\n");
+        fprintf(stderr, "cannot allocate already-reaped poll process handle\n");
         return 1;
     }
     if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
         wc_qemu_process_start(process, library_path, NULL, 3, argv,
                               error, sizeof(error)) != 0) {
-        fprintf(stderr, "already-reaped poll launch failed: %s\\n", error);
+        fprintf(stderr, "already-reaped poll launch failed: %s\n", error);
         goto done;
     }
     if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
-        fprintf(stderr, "QEMU stub did not reach running state: %s\\n", output);
+        fprintf(stderr, "QEMU stub did not reach running state: %s\n", output);
         goto done;
     }
 
     pid = wc_qemu_process_pid(process);
     if (kill(pid, SIGTERM) != 0 || waitpid(pid, &status, 0) != pid) {
-        fprintf(stderr, "could not externally reap QEMU poll-test child\\n");
+        fprintf(stderr, "could not externally reap QEMU poll-test child\n");
         goto done;
     }
     poll_result = wc_qemu_process_poll(process, &exit_status);
     if (poll_result != 0 || exit_status != -1) {
-        fprintf(stderr, "poll did not report unknown reaped-child status (poll=%d, exit=%d)\\n",
+        fprintf(stderr, "poll did not report unknown reaped-child status (poll=%d, exit=%d)\n",
                 poll_result, exit_status);
         goto done;
     }
@@ -346,7 +346,8 @@ int main(int argc, char **argv)
         check_normal_exit(argv[1]) != 0 ||
         check_main_entrypoint(argv[2]) != 0 ||
         check_stop(argv[1]) != 0 ||
-        check_already_reaped_stop(argv[1]) != 0 ||\n        check_already_reaped_poll(argv[1]) != 0) {
+        check_already_reaped_stop(argv[1]) != 0 ||
+        check_already_reaped_poll(argv[1]) != 0) {
         return 1;
     }
     puts("PASS: QEMU init/main paths, process lifecycle, UART pipe, stop/reap edge cases, and framebuffer protocol.");
