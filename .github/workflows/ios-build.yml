@@ -43,6 +43,8 @@ jobs:
           test -s Sources/WearGuestPackageStore.swift
           grep -q 'guestImportSection' Sources/WearEmulatorView.swift
           grep -q 'WearGuestPackageStore' Sources/WearEmulatorView.swift
+          grep -q 'UTType.folder' Sources/WearEmulatorView.swift || grep -q 'allowedContentTypes: \[.item, .folder\]' Sources/WearEmulatorView.swift
+          grep -q 'FileManager.default.enumerator' Sources/WearGuestPackageStore.swift
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned iOS app
