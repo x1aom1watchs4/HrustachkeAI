@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Regression tests for package-qemu-ios-runtime.py."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+SCRIPT = Path(__file__).with_name("package-qemu-ios-runtime.py")
+SPEC = importlib.util.spec_from_file_location("package_qemu_ios_runtime", SCRIPT)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class RuntimePackagerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.sysroot = self.root / "sysroot"
+        self.sysroot.mkdir()
+        self.source = self.root / "libqemu-arm-softmmu.dylib"
+        self.glib = self.sysroot / "libglib-2.0.0.dylib"
+        self.intl = self.sysroot / "libintl.8.dylib"
+        self.unused = self.sysroot / "libunused.dylib"
+        for path in (self.source, self.glib, self.intl, self.unused):
+            path.write_bytes(b"fixture")
+        self.output = self.root / "package"
+        self.calls = []
+        self.dep_map = {
+            str(self.source.resolve()): [
+                "@rpath/libglib-2.0.0.dylib",
+                "/usr/lib/libSystem.B.dylib",
+            ],
+            str(self.glib.resolve()): [
+                "@rpath/libintl.8.dylib",
+            ],
+            str(self.intl.resolve()): [],
+        }
+
+        def fake_run(*args):
+            self.calls.append(args)
+            if args[0] == "otool":
+                binary = str(Path(args[-1]).resolve())
+                return "binary:\n" + "".join(
+                    f"\t{dep} (compatibility version 1.0.0, current version 1.0.0)\n"
+                    for dep in self.dep_map[binary]
+                )
+            if args[0] == "lipo":
+                return "arm64"
+            return ""
+
+        self.fake_run = fake_run
+
+    def test_packages_only_transitive_arm64_dependencies(self):
+        with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
+            MODULE, "run", side_effect=self.fake_run
+        ):
+            MODULE.package(self.source, self.sysroot, self.output)
+
+        self.assertTrue((self.output / self.source.name).is_file())
+        self.assertTrue((self.output / "lib" / self.glib.name).is_file())
+        self.assertTrue((self.output / "lib" / self.intl.name).is_file())
+        self.assertFalse((self.output / "lib" / self.unused.name).exists())
+        manifest = (self.output / "RuntimeManifest.txt").read_text()
+        self.assertIn("@rpath/libintl.8.dylib", manifest)
+        self.assertTrue(any("install_name_tool" == call[0] and "-change" in call for call in self.calls))
+
+    def test_rejects_unresolved_dependency(self):
+        self.dep_map[str(self.source.resolve())] = ["@rpath/libmissing.dylib"]
+        with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
+            MODULE, "run", side_effect=self.fake_run
+        ):
+            with self.assertRaises(FileNotFoundError):
+                MODULE.package(self.source, self.sysroot, self.output)
+
+
+if __name__ == "__main__":
+    unittest.main()
