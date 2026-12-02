@@ -119,6 +119,7 @@ final class WearQemuRuntime: ObservableObject {
             "-D", debugLog
         ]
 
+        hasInputConnection = false
         isStarting = true
         status = "Preparing guest framebuffer and launching QEMU…"
         queue.async { [weak self] in
@@ -208,6 +209,7 @@ final class WearQemuRuntime: ObservableObject {
 
     func stop() {
         guard isRunning || isStarting else { return }
+        hasInputConnection = false
         status = "Stopping QEMU…"
         queue.async { [weak self] in
             guard let self, let process = self.process else { return }
@@ -447,9 +449,6 @@ final class WearQemuRuntime: ObservableObject {
             qmpFD = -1
         }
         qmpReady = false
-        DispatchQueue.main.async {
-            self.hasInputConnection = false
-        }
         if let path = qmpSocketPath {
             try? FileManager.default.removeItem(atPath: path)
             qmpSocketPath = nil
@@ -542,6 +541,7 @@ final class WearQemuRuntime: ObservableObject {
                 DispatchQueue.main.async {
                     self.isRunning = false
                     self.isStarting = false
+                    self.hasInputConnection = false
                     self.status = "QEMU exited (status \(exitStatus)); check the boot log"
                 }
             } else if result < 0 {
@@ -550,6 +550,7 @@ final class WearQemuRuntime: ObservableObject {
                 DispatchQueue.main.async {
                     self.isRunning = false
                     self.isStarting = false
+                    self.hasInputConnection = false
                     self.status = "QEMU process status check failed"
                 }
             }
