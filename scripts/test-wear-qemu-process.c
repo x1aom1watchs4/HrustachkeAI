@@ -248,8 +248,8 @@ done:
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_STUB_DYLIB\n");
+    if (argc != 3) {
+        fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_INIT_DYLIB PATH_TO_MAIN_DYLIB\n");
         return 2;
     }
     if (check_framebuffer_copy() != 0 ||
