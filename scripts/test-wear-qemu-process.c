@@ -157,27 +157,27 @@ static int check_already_reaped_stop(const char *library_path)
     int result = 1;
 
     if (!process) {
-        fprintf(stderr, "cannot allocate already-reaped test process handle\\n");
+        fprintf(stderr, "cannot allocate already-reaped test process handle\n");
         return 1;
     }
     if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
         wc_qemu_process_start(process, library_path, NULL, 3, argv,
                               error, sizeof(error)) != 0) {
-        fprintf(stderr, "already-reaped launch failed: %s\\n", error);
+        fprintf(stderr, "already-reaped launch failed: %s\n", error);
         goto done;
     }
     if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
-        fprintf(stderr, "QEMU stub did not reach running state: %s\\n", output);
+        fprintf(stderr, "QEMU stub did not reach running state: %s\n", output);
         goto done;
     }
 
     pid = wc_qemu_process_pid(process);
     if (kill(pid, SIGTERM) != 0 || waitpid(pid, &status, 0) != pid) {
-        fprintf(stderr, "could not externally reap QEMU test child\\n");
+        fprintf(stderr, "could not externally reap QEMU test child\n");
         goto done;
     }
     if (wc_qemu_process_stop(process) != 0) {
-        fprintf(stderr, "stop failed after child was already reaped\\n");
+        fprintf(stderr, "stop failed after child was already reaped\n");
         goto done;
     }
     result = 0;
