@@ -12,6 +12,7 @@ on:
       - "scripts/patch-utm-build.py"
       - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-property-api.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
@@ -32,6 +33,7 @@ on:
       - "scripts/patch-utm-build.py"
       - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-property-api.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
@@ -115,6 +117,9 @@ jobs:
 
       - name: Validate UTM QEMU host build script syntax
         run: bash -n scripts/build-qemu-utm-host.sh
+
+      - name: Test QEMU 9.2 and 10 property-array migration
+        run: python3 scripts/test-qemu-goldfish-property-api.py
 
       - name: Build UTM QEMU 10.0.12 ARM Goldfish machine and qtests
         run: |
