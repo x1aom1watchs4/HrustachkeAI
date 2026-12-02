@@ -67,7 +67,7 @@ on:
 concurrency:
   # QEMU host builds are expensive; validate the newest revision per branch/PR.
   group: wearcore-engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
