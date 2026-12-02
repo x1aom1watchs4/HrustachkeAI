@@ -49,7 +49,19 @@ echo "Deleting old sysroot"
 def test_adds_arm_target_and_integration_hook() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "build_dependencies.sh"
-        path.write_text(FIXTURE, encoding="utf-8")
+        full_fixture = (
+            FIXTURE
+            + "\n"
+            + MODULE.DOWNLOAD_ALL_BLOCK
+            + "\n"
+            + MODULE.QEMU_DEPENDENCIES_BLOCK
+            + "\n"
+            + MODULE.GST_CLEAN_BLOCK
+            + "\n"
+            + MODULE.POST_BUILD_RUNTIME_BLOCK
+            + "\n"
+        )
+        path.write_text(full_fixture, encoding="utf-8")
 
         assert MODULE.patch_build_script(path) is True
         patched = path.read_text(encoding="utf-8")
@@ -65,6 +77,17 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert 'if [ -z "$REBUILD" ] || [ "$DIR" = "$QEMU_DIR" ]; then' in patched
         assert './configure --prefix="$PREFIX" --host="$CHOST" "$@"' in patched
         assert '&& [ ! -d "$QEMU_DIR" ]; then' in patched
+        assert MODULE.HEADLESS_TCI_MARKER in patched
+        assert "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies." in patched
+        assert MODULE.HEADLESS_TCI_QEMU_DEPENDENCIES in patched
+        assert MODULE.POST_BUILD_HEADLESS_RUNTIME in patched
+        assert "build_angle" not in MODULE.HEADLESS_TCI_QEMU_DEPENDENCIES
+        assert "build_vulkan_drivers" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
+        assert "build_d3d_drivers" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
+        assert "build_spice_client" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
+        assert "download $SLIRP_SRC" in patched
+        assert "meson_darwin_build $SLIRP_SRC" in patched
+        assert "remove_shared_gst_plugins () {\n    if [ -d" in patched
         assert MODULE.patch_build_script(path) is False
         assert path.read_text(encoding="utf-8") == patched
 

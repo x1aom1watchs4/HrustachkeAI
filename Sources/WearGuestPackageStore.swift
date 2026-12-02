@@ -121,7 +121,9 @@ final class WearGuestPackageStore: ObservableObject {
             }
             try Self.validate(destination, named: Self.cacheFile)
             cacheImageURL = destination
-            status = "Bundled ext4 cache image installed"
+            status = isComplete
+                ? "All guest images and the bundled ext4 cache are ready"
+                : "Bundled ext4 cache is ready; missing guest images: \(missingFiles.joined(separator: ", "))"
         } catch {
             status = "Bundled cache image rejected: \(error.localizedDescription)"
         }

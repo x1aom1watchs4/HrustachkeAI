@@ -274,6 +274,7 @@ struct WearEmulatorView: View {
                             bootLog.record("Cannot start QEMU: cache.img is missing", level: "ERROR")
                             return
                         }
+                        bootLog.beginNewBoot()
                         qemuRuntime.start(
                             guestFiles: guestPackage.importedFiles,
                             cacheURL: cache,

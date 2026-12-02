@@ -140,7 +140,14 @@ final class WearQemuRuntime: ObservableObject {
         isStarting = true
         status = "Preparing guest framebuffer and launching QEMU…"
         queue.async { [weak self] in
-            guard let self, let process = self.process else { return }
+            guard let self else { return }
+            guard let process = self.process else {
+                DispatchQueue.main.async {
+                    self.isStarting = false
+                    self.status = "Cannot start: could not allocate QEMU process handle"
+                }
+                return
+            }
 
             self.lastFrameSequence = 0
             self.framebufferPixelBuffer = [UInt8](repeating: 0, count: Self.framebufferCapacity)
@@ -229,7 +236,16 @@ final class WearQemuRuntime: ObservableObject {
         hasInputConnection = false
         status = "Stopping QEMU…"
         queue.async { [weak self] in
-            guard let self, let process = self.process else { return }
+            guard let self else { return }
+            guard let process = self.process else {
+                DispatchQueue.main.async {
+                    self.isRunning = false
+                    self.isStarting = false
+                    self.status = "QEMU stop failed: process handle is unavailable"
+                    self.onStopped?()
+                }
+                return
+            }
             let result = wc_qemu_process_stop(process)
             self.releaseProcess()
             DispatchQueue.main.async {

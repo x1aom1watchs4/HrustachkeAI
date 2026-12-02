@@ -61,10 +61,21 @@ final class WearBootLogStore: ObservableObject {
         }
     }
 
+    /// Starts a new guest attempt without carrying over the previous boot marker.
+    func beginNewBoot() {
+        onMain { [weak self] in
+            guard let self else { return }
+            self.pendingSerialText = ""
+            self.systemReady = false
+            self.appendLine("[HOST] Starting a new Android guest boot attempt")
+        }
+    }
+
     func clear() {
         onMain { [weak self] in
             self?.lines.removeAll(keepingCapacity: true)
             self?.pendingSerialText = ""
+            self?.systemReady = false
         }
     }
 
