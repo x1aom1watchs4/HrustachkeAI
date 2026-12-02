@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Check QEMU 9.2/10 Property-array migration in the Goldfish integration."""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+INTEGRATOR = ROOT / "scripts" / "integrate-qemu-goldfish.py"
+PROPERTY_SOURCES = (
+    "hw/display/goldfish_legacy_fb.c",
+    "hw/misc/goldfish_legacy_mmc.c",
+    "hw/misc/goldfish_legacy_nand.c",
+)
+
+
+def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
+    files = {
+        "include/hw/qdev-properties.h": (
+            "#define DEFINE_PROP_END_OF_LIST() { 0 }\n"
+            if legacy_property_api
+            else "/* QEMU 10 explicit property-array length API */\n"
+        ),
+        "hw/arm/meson.build": "arm_ss.add(files('boot.c'))\n",
+        "hw/arm/Kconfig": "config ARM_VIRT\n    bool\n",
+        "hw/intc/meson.build": "system_ss.add(files('intc.c'))\n",
+        "hw/timer/meson.build": (
+            "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n"
+        ),
+        "hw/misc/meson.build": (
+            "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n"
+        ),
+        "hw/input/meson.build": "system_ss.add(files('hid.c'))\n",
+        "hw/display/meson.build": (
+            "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n"
+        ),
+    }
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+def run_integration(qemu: Path) -> None:
+    subprocess.run(
+        [sys.executable, str(INTEGRATOR), str(qemu), str(ROOT)],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+
+
+def test_qemu_9_2_keeps_legacy_terminators() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        qemu = Path(temporary) / "qemu"
+        make_qemu_fixture(qemu, legacy_property_api=True)
+        run_integration(qemu)
+        for relative in PROPERTY_SOURCES:
+            source = (qemu / relative).read_text(encoding="utf-8")
+            assert "DEFINE_PROP_END_OF_LIST()" in source, relative
+
+
+def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        qemu = Path(temporary) / "qemu"
+        make_qemu_fixture(qemu, legacy_property_api=False)
+        run_integration(qemu)
+        for relative in PROPERTY_SOURCES:
+            source = (qemu / relative).read_text(encoding="utf-8")
+            assert "DEFINE_PROP_END_OF_LIST()" not in source, relative
+
+        # The repository's QEMU 9.2 source templates remain untouched.
+        for relative in (
+            "engine/qemu/goldfish_legacy_fb.c",
+            "engine/qemu/goldfish_legacy_mmc.c",
+            "engine/qemu/goldfish_legacy_nand.c",
+        ):
+            source = (ROOT / relative).read_text(encoding="utf-8")
+            assert "DEFINE_PROP_END_OF_LIST()" in source, relative
+
+
+def main() -> None:
+    test_qemu_9_2_keeps_legacy_terminators()
+    test_qemu_10_strips_legacy_terminators_from_copies()
+    print("QEMU 9.2/10 Goldfish property migration tests passed")
+
+
+if __name__ == "__main__":
+    main()
