@@ -10,6 +10,7 @@ final class WearQemuRuntime: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var isStarting = false
     @Published private(set) var hasBundledRuntime = false
+    @Published private(set) var hasInputConnection = false
     @Published private(set) var guestFrame: UIImage?
 
     var onSerial: ((Data) -> Void)?
@@ -190,8 +191,8 @@ final class WearQemuRuntime: ObservableObject {
                 self.isRunning = true
                 self.guestFrame = nil
                 self.status = inputReady
-                    ? "QEMU is running; guest input channel connected"
-                    : "QEMU is running; guest input channel unavailable"
+                    ? "QEMU is running; waiting for QMP input handshake"
+                    : "QEMU is running; guest input socket unavailable"
             }
         }
     }
@@ -348,6 +349,9 @@ final class WearQemuRuntime: ObservableObject {
                 qmpFD = -1
             }
             qmpReady = false
+            DispatchQueue.main.async {
+                self.hasInputConnection = false
+            }
         }
     }
 
@@ -367,6 +371,9 @@ final class WearQemuRuntime: ObservableObject {
            identifier == "wearcore-capabilities",
            message["error"] == nil {
             qmpReady = true
+            DispatchQueue.main.async {
+                self.hasInputConnection = true
+            }
             return
         }
 
@@ -432,6 +439,9 @@ final class WearQemuRuntime: ObservableObject {
             qmpFD = -1
         }
         qmpReady = false
+        DispatchQueue.main.async {
+            self.hasInputConnection = false
+        }
         if let path = qmpSocketPath {
             try? FileManager.default.removeItem(atPath: path)
             qmpSocketPath = nil
