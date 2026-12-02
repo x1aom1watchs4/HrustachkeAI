@@ -181,6 +181,7 @@ final class WearQemuRuntime: ObservableObject {
             defer { allocated.forEach { free($0) } }
 
             var argv: [UnsafePointer<CChar>?] = allocated.map { UnsafePointer($0) }
+            let argumentCount = Int32(argv.count)
             var errorBuffer = [CChar](repeating: 0, count: 1024)
             let result = libraryURL.path.withCString { path in
                 framebufferURL.path.withCString { framebufferPath in
@@ -190,7 +191,7 @@ final class WearQemuRuntime: ObservableObject {
                                 process,
                                 path,
                                 framebufferPath,
-                                Int32(argv.count),
+                                argumentCount,
                                 argvBuffer.baseAddress,
                                 error.baseAddress,
                                 error.count
