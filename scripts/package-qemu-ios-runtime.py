@@ -22,7 +22,9 @@ def run(*args: str) -> str:
 
 def dependencies(binary: Path) -> list[str]:
     output = run("otool", "-L", str(binary))
-    lines = output.splitlines()[1:]
+    # For a dylib, otool -L prints its own LC_ID_DYLIB immediately after
+    # the header. That install ID is not a dependency and must be skipped.
+    lines = output.splitlines()[2:]
     result = []
     for line in lines:
         value = line.strip()
