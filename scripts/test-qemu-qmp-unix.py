@@ -55,7 +55,6 @@ def run_test(qemu: Path) -> int:
             "-serial", "null",
             "-monitor", "none",
             "-qmp", f"unix:{socket_path},server=on,wait=off",
-            "-S",
             "-no-reboot",
         ]
         process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -86,13 +85,10 @@ def run_test(qemu: Path) -> int:
 
             qmp_command(reader, writer, "qmp_capabilities", None, "wearcore-capabilities")
             status = qmp_command(reader, writer, "query-status", None, "wearcore-status")
-            if status.get("status") not in ("paused", "prelaunch"):
-                raise RuntimeError(f"expected a paused QEMU without a guest, got {status}")
+            if status.get("status") != "running":
+                raise RuntimeError(f"expected the empty QEMU machine to be running, got {status}")
 
-            # QEMU rejects input-send-event while the VM is still in prelaunch.
-            # Start the empty machine before exercising the Goldfish input path.
-            qmp_command(reader, writer, "cont", None, "wearcore-cont")
-
+            # Start QEMU without -S so input-send-event is accepted by QMP.
             qmp_command(
                 reader,
                 writer,
