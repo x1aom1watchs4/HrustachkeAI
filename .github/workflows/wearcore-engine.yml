@@ -125,6 +125,38 @@ jobs:
           chmod +x scripts/build-qemu-utm-host.sh
           ./scripts/build-qemu-utm-host.sh
 
+  utm-ios-qemu-arm64:
+    needs: qemu-utm-arm-host-compat
+    if: success()
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and verify iOS SDK
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_PATH" ]; then sudo xcode-select -s "$XCODE_PATH/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Install UTM build prerequisites
+        run: brew install cmake meson ninja pkg-config llvm
+
+      - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
+        run: |
+          bash -n scripts/build-qemu-ios-utm.sh
+          bash scripts/build-qemu-ios-utm.sh "$RUNNER_TEMP/UTM"
+
+      - name: Upload iOS ARM32 QEMU runtime and sysroot libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: wearcore-qemu-ios-arm64-tci
+          path: build/utm-ios-qemu-arm64
+          if-no-files-found: error
+          retention-days: 7
+
   qemu-arm-host:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
