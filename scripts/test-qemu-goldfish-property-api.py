@@ -69,6 +69,8 @@ def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
         for relative in PROPERTY_SOURCES:
             source = (qemu / relative).read_text(encoding="utf-8")
             assert "DEFINE_PROP_END_OF_LIST()" not in source, relative
+            assert "static const Property " in source, relative
+            assert "static Property " not in source, relative
 
         # The repository's QEMU 9.2 source templates remain untouched.
         for relative in (
@@ -78,6 +80,8 @@ def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
         ):
             source = (ROOT / relative).read_text(encoding="utf-8")
             assert "DEFINE_PROP_END_OF_LIST()" in source, relative
+            assert "static Property " in source, relative
+            assert "static const Property " not in source, relative
 
 
 def main() -> None:
