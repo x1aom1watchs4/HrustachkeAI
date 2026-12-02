@@ -108,7 +108,7 @@ final class WearQemuRuntime: ObservableObject {
             "-display", "none",
             "-serial", "stdio",
             "-monitor", "none",
-            "-qmp", "unix:\\(qmpURL.path),server=on,wait=off",
+            "-qmp", "unix:\(qmpURL.path),server=on,wait=off",
             "-no-reboot",
             "-d", "guest_errors,unimp",
             "-D", debugLog
@@ -395,7 +395,7 @@ final class WearQemuRuntime: ObservableObject {
         qmpCommandCounter &+= 1
         var message: [String: Any] = [
             "execute": command,
-            "id": commandID ?? "wearcore-\\(qmpCommandCounter)"
+            "id": commandID ?? "wearcore-\(qmpCommandCounter)"
         ]
         if let arguments {
             message["arguments"] = arguments
@@ -428,7 +428,7 @@ final class WearQemuRuntime: ObservableObject {
             }
         } catch {
             DispatchQueue.main.async {
-                self.onDiagnostic?("Could not encode QMP command: \\(error.localizedDescription)")
+                self.onDiagnostic?("Could not encode QMP command: \(error.localizedDescription)")
             }
         }
     }
