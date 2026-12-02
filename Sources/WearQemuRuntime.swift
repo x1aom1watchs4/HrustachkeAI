@@ -233,6 +233,7 @@ final class WearQemuRuntime: ObservableObject {
             DispatchQueue.main.async {
                 self.isRunning = false
                 self.isStarting = false
+                self.guestFrame = nil
                 self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
             }
         }
@@ -557,6 +558,7 @@ final class WearQemuRuntime: ObservableObject {
                     self.isRunning = false
                     self.isStarting = false
                     self.hasInputConnection = false
+                    self.guestFrame = nil
                     self.status = "QEMU exited (status \(exitStatus)); check the boot log"
                 }
             } else if result < 0 {
@@ -566,6 +568,7 @@ final class WearQemuRuntime: ObservableObject {
                     self.isRunning = false
                     self.isStarting = false
                     self.hasInputConnection = false
+                    self.guestFrame = nil
                     self.status = "QEMU process status check failed"
                 }
             }
