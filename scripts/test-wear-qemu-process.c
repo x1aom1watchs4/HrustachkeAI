@@ -64,7 +64,7 @@ static int drain_until_eof(WCQemuProcess *process, char *output, size_t capacity
         } else if (errno != EAGAIN && errno != EINTR) {
             return -1;
         }
-        usleep(10000);
+        { const struct timespec delay = { 0, 10000000 }; (void)nanosleep(&delay, NULL); }
         elapsed += 10;
     }
     return 0;
