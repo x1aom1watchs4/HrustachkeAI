@@ -291,7 +291,8 @@ static void goldfish_fb_gfx_update(void *opaque)
             unsigned int red = ((pixel >> 11) & 0x1f) * 255 / 31;
             unsigned int green = ((pixel >> 5) & 0x3f) * 255 / 63;
             unsigned int blue = (pixel & 0x1f) * 255 / 31;
-            uint32_t color = rgb_to_pixel32(red, green, blue);
+            /* Export opaque BGRA8888 for the Swift/CoreGraphics consumer. */
+            uint32_t color = rgb_to_pixel32(red, green, blue) | 0xff000000U;
             uint32_t dx, dy;
 
             switch (s->rotation) {
