@@ -27,3 +27,14 @@ void qemu_cleanup(void)
 {
     (void)write(STDOUT_FILENO, "qemu-cleanup\n", 13);
 }
+
+#ifdef WEAR_QEMU_TEST_MAIN
+/* UTM's QEMU dylib can export both qemu_init and main. */
+int main(int argc, const char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    (void)write(STDOUT_FILENO, "qemu-main\\n", 10);
+    return 0;
+}
+#endif
