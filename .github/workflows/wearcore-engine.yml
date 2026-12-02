@@ -8,6 +8,8 @@ on:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
+      - "scripts/patch-utm-build.py"
+      - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
@@ -25,6 +27,8 @@ on:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
+      - "scripts/patch-utm-build.py"
+      - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
@@ -56,8 +60,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate UTM iOS QEMU build runner syntax
-        run: bash -n scripts/build-qemu-ios-utm.sh
+      - name: Validate UTM iOS QEMU build runner and ARM32 integration patch
+        run: |
+          bash -n scripts/build-qemu-ios-utm.sh
+          python3 scripts/test-patch-utm-build.py
 
       - name: Compile WearCore native C core for iOS 15 arm64
         run: |
