@@ -69,6 +69,17 @@ def test_qemu_9_2_keeps_legacy_terminators() -> None:
             source = (qemu / relative).read_text(encoding="utf-8")
             assert "DEFINE_PROP_END_OF_LIST()" in source, relative
 
+        legacy_headers = {
+            "hw/misc/goldfish_legacy_nand.c": "sysemu/block-backend.h",
+            "hw/misc/goldfish_legacy_mmc.c": "sysemu/block-backend.h",
+            "hw/misc/goldfish_legacy_bus.c": "sysemu/qtest.h",
+            "hw/arm/goldfish_wear.c": "sysemu/sysemu.h",
+        }
+        for relative, expected_header in legacy_headers.items():
+            source = (qemu / relative).read_text(encoding="utf-8")
+            assert f'#include "{expected_header}"' in source, relative
+            assert "system/" not in source, relative
+
 
 def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
     with tempfile.TemporaryDirectory() as temporary:
