@@ -58,9 +58,14 @@ class RuntimePackagerTests(unittest.TestCase):
                         binary = str(self.source.resolve())
                 if binary not in self.dep_map:
                     raise AssertionError(f"unexpected otool target in test: {binary_path}")
-                return "binary:\n" + "".join(
-                    f"\t{dep} (compatibility version 1.0.0, current version 1.0.0)\n"
-                    for dep in self.dep_map[binary]
+                install_id = f"@rpath/{binary_path.name}"
+                return (
+                    "binary:\n"
+                    f"\t{install_id} (compatibility version 1.0.0, current version 1.0.0)\n"
+                    + "".join(
+                        f"\t{dep} (compatibility version 1.0.0, current version 1.0.0)\n"
+                        for dep in self.dep_map[binary]
+                    )
                 )
             if args[0] == "lipo":
                 return "arm64"
@@ -105,6 +110,21 @@ class RuntimePackagerTests(unittest.TestCase):
         manifest = (self.output / "RuntimeManifest.txt").read_text()
         self.assertIn("deduplicated identical QEMU runtime dependency", manifest)
         self.assertIn("deduplicated identical QEMU runtime dependency: @rpath/libqemu-arm-softmmu.dylib", manifest)
+
+    def test_ignores_own_install_id_when_sysroot_has_same_name(self):
+        # The sysroot may contain a different file with the same basename.
+        # The source dylib's LC_ID_DYLIB is metadata, not a dependency.
+        duplicate = self.sysroot / self.source.name
+        duplicate.write_bytes(b"different binary")
+        with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
+            MODULE, "run", side_effect=self.fake_run
+        ):
+            MODULE.package(self.source, self.sysroot, self.output)
+
+        self.assertTrue((self.output / self.source.name).is_file())
+        self.assertFalse((self.output / "lib" / self.source.name).exists())
+        manifest = (self.output / "RuntimeManifest.txt").read_text()
+        self.assertNotIn("collision", manifest)
 
     def test_rejects_unresolved_dependency(self):
         self.dep_map[str(self.source.resolve())] = ["@rpath/libmissing.dylib"]
