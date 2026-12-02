@@ -256,8 +256,8 @@ struct WearEmulatorView: View {
                             .foregroundStyle(WearPalette.mint)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning)
-                    .opacity((!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning) ? 0.4 : 1)
+                    .disabled(!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning || qemuRuntime.isStarting)
+                    .opacity((!guestPackage.isReadyToBoot || !qemuRuntime.hasBundledRuntime || qemuRuntime.isRunning || qemuRuntime.isStarting) ? 0.4 : 1)
                     Button {
                         qemuRuntime.stop()
                     } label: {
@@ -452,7 +452,9 @@ struct WearEmulatorView: View {
     private var footer: some View {
         HStack(spacing: 7) {
             Image(systemName: "info.circle")
-            Text("Interactive interface preview · Android system image is not loaded")
+            Text(qemuRuntime.guestFrame == nil
+                 ? "Interactive interface preview · Android guest framebuffer not received"
+                 : "Live Android guest framebuffer · QEMU runtime")
             Spacer(minLength: 0)
         }
         .font(.system(size: 10, weight: .medium))
@@ -565,6 +567,11 @@ struct WearEmulatorView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundStyle(WearPalette.muted)
+                } else if let guestFrame = qemuRuntime.guestFrame {
+                    Image(uiImage: guestFrame)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
                 } else {
                     screenContent
                 }
