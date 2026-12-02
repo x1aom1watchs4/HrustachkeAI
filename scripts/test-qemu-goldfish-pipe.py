@@ -86,7 +86,7 @@ def main() -> int:
                 if read(BUS + 0x10) == PIPE:
                     assert read(BUS + 0x0C) == 0xFFFFFFFF
                     assert read(BUS + 0x14) == 0x2000
-                    assert read(BUS + 0x18) == 15
+                    assert read(BUS + 0x18) == 14  # RTC, framebuffer, battery, events, then qemu_pipe
                     assert read(BUS + 0x1C) == 1
                     found = True
                     break
