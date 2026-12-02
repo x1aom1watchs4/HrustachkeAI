@@ -89,6 +89,10 @@ def run_test(qemu: Path) -> int:
             if status.get("status") not in ("paused", "prelaunch"):
                 raise RuntimeError(f"expected a paused QEMU without a guest, got {status}")
 
+            # QEMU rejects input-send-event while the VM is still in prelaunch.
+            # Start the empty machine before exercising the Goldfish input path.
+            qmp_command(reader, writer, "cont", None, "wearcore-cont")
+
             qmp_command(
                 reader,
                 writer,
