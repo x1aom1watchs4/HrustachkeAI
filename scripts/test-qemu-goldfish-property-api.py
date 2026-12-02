@@ -72,6 +72,17 @@ def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
             assert "static const Property " in source, relative
             assert "static Property " not in source, relative
 
+        moved_headers = {
+            "hw/misc/goldfish_legacy_nand.c": "system/block-backend.h",
+            "hw/misc/goldfish_legacy_mmc.c": "system/block-backend.h",
+            "hw/misc/goldfish_legacy_bus.c": "system/qtest.h",
+            "hw/arm/goldfish_wear.c": "system/system.h",
+        }
+        for relative, expected_header in moved_headers.items():
+            source = (qemu / relative).read_text(encoding="utf-8")
+            assert f'#include "{expected_header}"' in source, relative
+            assert "sysemu/" not in source, relative
+
         # The repository's QEMU 9.2 source templates remain untouched.
         for relative in (
             "engine/qemu/goldfish_legacy_fb.c",
