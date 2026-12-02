@@ -24,8 +24,39 @@ HOOK = (
     'if [ -n "${WEARCORE_QEMU_SOURCE_ROOT:-}" ]; then\n'
     '    command -v python3 >/dev/null 2>&1 || { echo "python3 is required for WearCore QEMU integration" >&2; exit 1; }\n'
     '    python3 "$WEARCORE_QEMU_SOURCE_ROOT/scripts/integrate-qemu-goldfish.py" "$QEMU_DIR" "$WEARCORE_QEMU_SOURCE_ROOT"\n'
+    '    python3 "$WEARCORE_QEMU_SOURCE_ROOT/scripts/patch-qemu-ios-configure.py" "$QEMU_DIR/configure"\n'
     'fi\n'
 )
+
+RESUME_GUARD = (
+    'if [ ! -f "$BUILD_DIR/BUILD_SUCCESS" ]; then\n'
+    '    if [ ! -z "$REBUILD" ]; then\n'
+    '        echo "${RED}Error, no previous successful build found.${NC}"\n'
+    '        exit 1\n'
+    '    fi\n'
+    'fi\n'
+)
+RESUME_GUARD_PATCH = (
+    'if [ ! -f "$BUILD_DIR/BUILD_SUCCESS" ] && [ ! -z "$REBUILD" ] && [ ! -d "$QEMU_DIR" ]; then\n'
+    '    echo "${RED}Error, no cached QEMU source tree is available to resume.${NC}"\n'
+    '    exit 1\n'
+    'fi\n'
+)
+BUILD_CONFIGURE_BLOCK = (
+    '    if [ -z "$REBUILD" ]; then\n'
+    '        echo "${GREEN}Configuring ${NAME}...${NC}"\n'
+    '        ./configure --prefix="$PREFIX" --host="$CHOST" $@\n'
+    '    fi\n'
+)
+BUILD_CONFIGURE_PATCH = (
+    '    if [ -z "$REBUILD" ] || [ "$DIR" = "$QEMU_DIR" ]; then\n'
+    '        echo "${GREEN}Configuring ${NAME}...${NC}"\n'
+    '        ./configure --prefix="$PREFIX" --host="$CHOST" "$@"\n'
+    '    fi\n'
+)
+QEMU_BUILD_CALL = 'build $QEMU_DIR --cross-prefix="" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
+QEMU_BUILD_CALL_PATCH = 'build $QEMU_DIR --cross-prefix="" --host-cc="${CC_FOR_BUILD:-cc}" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
+
 
 
 def patch_build_script(path: Path) -> bool:
@@ -60,6 +91,21 @@ def patch_build_script(path: Path) -> bool:
         updated = updated.replace(VERSION_CHECK_BLOCK, PORTABLE_VERSION_CHECK, 1)
 
 
+    if RESUME_GUARD in updated:
+        updated = updated.replace(RESUME_GUARD, RESUME_GUARD_PATCH, 1)
+    elif RESUME_GUARD_PATCH not in updated:
+        raise ValueError("could not find the unique UTM resume guard")
+
+    if BUILD_CONFIGURE_BLOCK in updated:
+        updated = updated.replace(BUILD_CONFIGURE_BLOCK, BUILD_CONFIGURE_PATCH, 1)
+    elif BUILD_CONFIGURE_PATCH not in updated:
+        raise ValueError("could not find the unique UTM build() configure block")
+
+    if QEMU_BUILD_CALL in updated:
+        updated = updated.replace(QEMU_BUILD_CALL, QEMU_BUILD_CALL_PATCH, 1)
+    elif QEMU_BUILD_CALL_PATCH not in updated:
+        raise ValueError("could not find the unique UTM QEMU build invocation")
+
     if MARKER not in updated:
         if updated.count(DOWNLOAD_ANCHOR) != 1:
             raise ValueError(
@@ -67,8 +113,8 @@ def patch_build_script(path: Path) -> bool:
                 "UTM build script; refusing an unsafe integration"
             )
         updated = updated.replace(DOWNLOAD_ANCHOR, DOWNLOAD_ANCHOR + HOOK, 1)
-    elif "integrate-qemu-goldfish.py" not in updated:
-        raise ValueError("WearCore integration marker exists but hook is incomplete")
+    elif "patch-qemu-ios-configure.py" not in updated:
+        raise ValueError("WearCore integration marker exists but QEMU configure patch hook is incomplete")
 
     if updated != original:
         path.write_text(updated, encoding="utf-8")

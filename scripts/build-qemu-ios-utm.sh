@@ -89,7 +89,12 @@ host_sdk="$(xcrun --sdk macosx --show-sdk-path)"
   cd "$checkout"
   export CC_FOR_BUILD="env -u SDKROOT $host_clang -isysroot $host_sdk"
   export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"
-  bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
+  build_args=(-p ios-tci -a arm64)
+  if [ "${WEARCORE_RESUME_BUILD:-0}" = "1" ]; then
+    echo "Resuming the cached UTM dependency build instead of rebuilding from scratch."
+    build_args+=(-r)
+  fi
+  bash ./scripts/build_dependencies.sh "${build_args[@]}"
 )
 
 build_dir="$checkout/build-iOS-TCI-arm64"

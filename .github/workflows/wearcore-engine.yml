@@ -10,6 +10,7 @@ on:
       - "scripts/build-qemu-utm-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
       - "scripts/patch-utm-build.py"
+      - "scripts/patch-qemu-ios-configure.py"
       - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-property-api.py"
@@ -31,6 +32,7 @@ on:
       - "scripts/build-qemu-utm-host.sh"
       - "scripts/build-qemu-ios-utm.sh"
       - "scripts/patch-utm-build.py"
+      - "scripts/patch-qemu-ios-configure.py"
       - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
       - "scripts/test-qemu-goldfish-property-api.py"
@@ -146,6 +148,23 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Prepare pinned UTM checkout
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/utmapp/UTM.git "$RUNNER_TEMP/UTM"
+          git -C "$RUNNER_TEMP/UTM" fetch --filter=blob:none origin 3d4b8d8cb1ce93a8b1a9610695c12487685f0c15
+          git -C "$RUNNER_TEMP/UTM" checkout --detach 3d4b8d8cb1ce93a8b1a9610695c12487685f0c15
+
+      - name: Restore UTM iOS TCI dependency build cache
+        id: utm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/UTM/build-iOS-TCI-arm64
+            ${{ runner.temp }}/UTM/sysroot-iOS-TCI-arm64
+          key: wearcore-utm-ios-tci-v1-${{ runner.os }}-3d4b8d8-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            wearcore-utm-ios-tci-v1-${{ runner.os }}-3d4b8d8-
+
       - name: Install UTM build prerequisites
         run: |
           brew install cmake meson ninja pkg-config llvm spirv-llvm-translator libxcb libxrandr glib libgpg-error gettext bison
@@ -156,9 +175,22 @@ jobs:
           echo "$RUNNER_TEMP/utm-python/bin" >> "$GITHUB_PATH"
 
       - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
+        id: build-utm-qemu
+        env:
+          WEARCORE_RESUME_BUILD: ${{ steps.utm-cache.outputs.cache-matched-key != '' && '1' || '0' }}
         run: |
           bash -n scripts/build-qemu-ios-utm.sh
           bash scripts/build-qemu-ios-utm.sh "$RUNNER_TEMP/UTM"
+
+      - name: Save reusable UTM dependency build cache
+        if: always() && steps.build-utm-qemu.outcome != 'skipped' && steps.utm-cache.outputs.cache-matched-key != steps.utm-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ runner.temp }}/UTM/build-iOS-TCI-arm64
+            ${{ runner.temp }}/UTM/sysroot-iOS-TCI-arm64
+          key: ${{ steps.utm-cache.outputs.cache-primary-key }}
 
       - name: Upload iOS ARM32 QEMU runtime and sysroot libraries
         uses: actions/upload-artifact@v4
