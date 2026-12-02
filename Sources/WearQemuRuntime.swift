@@ -16,6 +16,7 @@ final class WearQemuRuntime: ObservableObject {
 
     var onSerial: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
+    var onStopped: (() -> Void)?
 
     private static let framebufferHeaderSize = 32
     private static let framebufferCapacity = 8 * 1024 * 1024
@@ -236,6 +237,7 @@ final class WearQemuRuntime: ObservableObject {
                 self.isStarting = false
                 self.guestFrame = nil
                 self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
+                self.onStopped?()
             }
         }
     }
@@ -561,6 +563,7 @@ final class WearQemuRuntime: ObservableObject {
                     self.hasInputConnection = false
                     self.guestFrame = nil
                     self.status = "QEMU exited (status \(exitStatus)); check the boot log"
+                    self.onStopped?()
                 }
             } else if result < 0 {
                 timer.cancel()
@@ -571,6 +574,7 @@ final class WearQemuRuntime: ObservableObject {
                     self.hasInputConnection = false
                     self.guestFrame = nil
                     self.status = "QEMU process status check failed"
+                    self.onStopped?()
                 }
             }
         }
