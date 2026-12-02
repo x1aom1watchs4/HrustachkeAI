@@ -27,11 +27,9 @@ final class WearBootLogStore: ObservableObject {
     /// accepted from guest output; app startup or UI state cannot fake it.
     func appendGuestSerial(_ data: Data) {
         onMain { [weak self] in
-            guard let self,
-                  let text = String(data: data, encoding: .utf8),
-                  !text.isEmpty else {
-                return
-            }
+            guard let self else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            guard !text.isEmpty else { return }
             self.pendingSerialText += text
             let pieces = self.pendingSerialText.components(separatedBy: "\n")
             self.pendingSerialText = pieces.last ?? ""
@@ -63,10 +61,21 @@ final class WearBootLogStore: ObservableObject {
         }
     }
 
+    /// Starts a new guest attempt without carrying over the previous boot marker.
+    func beginNewBoot() {
+        onMain { [weak self] in
+            guard let self else { return }
+            self.pendingSerialText = ""
+            self.systemReady = false
+            self.appendLine("[HOST] Starting a new Android guest boot attempt")
+        }
+    }
+
     func clear() {
         onMain { [weak self] in
             self?.lines.removeAll(keepingCapacity: true)
             self?.pendingSerialText = ""
+            self?.systemReady = false
         }
     }
 

@@ -60,6 +60,16 @@ def verify_arm64(binary: Path) -> None:
         raise RuntimeError(f"{binary} is not an arm64 Mach-O binary (architectures: {archs})")
 
 
+def ensure_loader_rpath(binary: Path) -> None:
+    """Let every bundled dylib resolve sibling @rpath dependencies in Frameworks/."""
+    load_commands = run("otool", "-l", str(binary))
+    for line in load_commands.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("path @loader_path "):
+            return
+    run("install_name_tool", "-add_rpath", "@loader_path", str(binary))
+
+
 def package(source: Path, sysroot: Path, output: Path) -> None:
     for tool in ("otool", "lipo", "install_name_tool"):
         if shutil.which(tool) is None:
@@ -78,6 +88,7 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
     root_copy = output / root_name
     shutil.copy2(source, root_copy)
     run("install_name_tool", "-id", f"@rpath/{root_name}", str(root_copy))
+    ensure_loader_rpath(root_copy)
     queue: list[tuple[Path, Path]] = [(source.resolve(), root_copy)]
     visited: set[Path] = set()
     packaged: dict[str, Path] = {root_name: source.resolve()}
@@ -120,6 +131,7 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
             if not target.exists():
                 shutil.copy2(dependency, target)
                 run("install_name_tool", "-id", f"@rpath/{name}", str(target))
+                ensure_loader_rpath(target)
                 queue.append((dependency, target))
             run("install_name_tool", "-change", load_name, f"@rpath/{name}", str(bundled))
             manifest.append(f"{bundled.name}: {load_name} -> @rpath/{name}")

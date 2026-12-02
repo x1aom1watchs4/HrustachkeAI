@@ -15,6 +15,33 @@ The supplied archive does not contain a separate cache image. The runner creates
 
 The current machine's EXT4 pseudo-NAND mode is flat, with 512-byte pages and zero OOB bytes. Pass the ext4 files directly: do not run them through `pack-wear-nand.py`. The QEMU board expects three ordered bank backends: system, userdata, cache.
 
+## Import the guest into the iOS app
+
+The current iOS prototype includes a guest-package importer. Select these four files
+from an authorized Android SDK installation:
+
+- `kernel-qemu`
+- `ramdisk.img`
+- `system.img`
+- `userdata.img`
+
+The app validates the kernel zImage marker, gzip ramdisk header and raw ext4
+superblock/alignment before copying them into its private Application Support
+directory. A compatible `cache.img` is created and embedded by the CI IPA job;
+the importer can also accept a manually prepared ext4 cache image. An optional
+raw `sdcard.img` is accepted when it is at least 9 MiB and sector-aligned.
+
+The app exposes a provisional kernel command line field. The initial value is
+`console=ttyS0,115200 androidboot.hardware=goldfish qemu=1`; this has not been
+confirmed for every API 20 package. QEMU's UART output appears in the in-app
+boot console. A displayed guest frame and a guest serial readiness marker are
+required before reporting the guest as booted.
+
+**Import success does not prove guest boot.** The app's runtime-enabled IPA and
+the real API 20 guest package must both be present. The iOS TCI runtime build,
+QMP input, serial forwarding, shared framebuffer and boot sequence still need
+end-to-end validation on the target iPhone.
+
 ## Validate command construction
 
 From the repository root:

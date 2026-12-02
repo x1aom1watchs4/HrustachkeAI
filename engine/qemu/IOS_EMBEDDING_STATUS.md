@@ -1,14 +1,31 @@
 # iOS QEMU embedding status
 
-## Verified current state
+## Current implementation state (source present, runtime not yet verified)
 
-The iOS application is **not a QEMU emulator yet**.
+The iOS application is still **not a verified Android Wear emulator**. The repository now contains an experimental QEMU integration path, but a successful iOS QEMU build and guest boot have not been demonstrated.
 
-- `project.yml` compiles the SwiftUI `Sources/` tree, `engine/src/wearcore_device.c`, and `Sources/WearCoreBridge.c`. It does not compile `engine/qemu/` or link a QEMU runtime.
-- `WearCoreBridge.c` forwards touch, button, and crown events to the portable `wc_device` model. It does not create an ARM CPU, guest RAM, QEMU main loop, block devices, or a serial chardev.
-- `WearCoreRuntime.swift` owns that input model only. `WearBootLogStore.appendGuestSerial(_:) ` accepts bytes, but no QEMU serial producer is connected.
-- The `ios-arm64-core` CI job builds a native input/device-model archive. It is not an iOS QEMU build and does not prove a guest can boot.
-- `scripts/build-qemu-host.sh` builds an Ubuntu/Linux `qemu-system-arm` executable for host qtests. That executable is not an iOS framework or an iPhone-compatible runtime.
+Implemented in the current feature branch:
+
+- `Sources/WearGuestPackageStore.swift` imports `kernel-qemu`, `ramdisk.img`, `system.img`, `userdata.img`, `cache.img`, and an optional raw `sdcard.img`. It validates the ARM zImage marker, gzip ramdisk signature, ext4 superblock, image alignment and SD-card sector size, then copies the files into app-owned Application Support storage and restores them on later launches.
+- `Sources/WearQemuProcess.c/.h` loads UTM's QEMU dylib with `dlopen`, starts its supported entry point in a child process, exposes stdout/stderr pipes, polls process exit, and implements stop/cleanup.
+- `Sources/WearQemuRuntime.swift` owns that process, passes the Goldfish board and guest image paths, supports the optional `wear-sdcard` MMC backend and an editable provisional kernel command line, forwards guest serial output to `WearBootLogStore`, and reads a shared framebuffer buffer.
+- `engine/qemu/goldfish_legacy_fb.c` contains an experimental shared-memory BGRA framebuffer publisher. The protocol is defined in `engine/qemu/wearcore_framebuffer.h`; the C reader checks frame sequence consistency before Swift turns pixels into a `UIImage`.
+- QEMU's QMP Unix socket is used for touchscreen ABS/BTN events, power/volume key events and crown wheel events. These are sent to the Goldfish legacy input handler in `engine/qemu/goldfish_legacy_events.c`.
+- `Sources/WearEmulatorView.swift` now has guest-image import, start/stop controls, QEMU/serial status, a live-frame display path, and QMP-backed touch/button/crown controls. Its local watch-face preview remains a fallback until a guest frame arrives.
+- `.github/workflows/wearcore-engine.yml` contains process/framebuffer tests, Unix QMP handshake/input tests, the pinned UTM iOS TCI build, and a dependent job intended to embed the QEMU dylib/dependencies plus a generated ext4 cache image into an unsigned IPA. A bundle verifier checks arm64 slices, `@loader_path` resolution and cache format before packaging.
+
+These are source-level implementation claims, not test results. The latest feature-branch CI must compile these files and pass the QEMU process/framebuffer tests. The pinned UTM QEMU build must separately succeed before the runtime-enabled IPA job can run.
+
+Important distinctions:
+
+- `ios-arm64-core` only compiles the native WearCore C sources; by itself it is not an iOS QEMU build.
+- The Linux `qemu-arm-host` artifact is for host smoke tests and is not an iOS runtime.
+- The separate `iOS Build` workflow produces an unsigned prototype IPA; it does not embed the QEMU dylib.
+- The `ios-app-runtime-package` job is the path intended to make an unsigned IPA with QEMU in `Frameworks/`. It has not yet been confirmed successful on the current implementation.
+- No Android Wear kernel, ramdisk or system/data image is currently bundled by this repository. Those guest files must be imported into the app.
+- A QEMU process starting, a kernel banner, or a displayed UI preview does not count as a successful Android boot.
+
+The native `WearCoreBridge.c` input-device model remains a separate portable device-model library. Guest input is sent through QMP to the QEMU Goldfish input device; the older `WearCoreRuntime.swift` bridge is not itself a guest CPU or emulator.
 
 ## A verified iOS-capable QEMU path: UTM's fork
 
@@ -95,27 +112,32 @@ then build a lifecycle/serial/framebuffer interface around it. Simply calling
 QEMU's main loop from SwiftUI or treating UTM's launcher as a safe in-process
 start/stop API would be incorrect.
 
-## Required embedding architecture
+## Current runtime bridge architecture
 
-After the QEMU 10.0.12 port is built, the app still needs an owned in-process
-C ABI, for example:
+The current branch deliberately follows UTM's process-based launcher model
+instead of calling QEMU's main loop on the SwiftUI thread:
 
-1. `wc_qemu_start(config, callbacks)` validates file URLs and starts the QEMU
-   runtime on a dedicated worker thread.
-2. `wc_qemu_stop()` requests a graceful stop and joins the worker; it must not
-   terminate the app process.
-3. A serial callback forwards guest UART bytes to Swift without blocking the
-   vCPU thread.
-4. A display callback publishes completed guest framebuffer frames to a
-   Swift-managed buffer.
-5. The app supplies the kernel, ramdisk, ext4 system/data/cache images, and
-   optional removable-media image through app-owned file URLs.
+1. The app validates and stores the guest files in its Application Support
+   directory.
+2. `WearQemuRuntime` creates a shared framebuffer file and a short AF_UNIX
+   QMP socket path in the app's temporary directory.
+3. `WearQemuProcess.c` loads `libqemu-arm-softmmu.dylib`, forks the child,
+   sets `WEARCORE_FB_PATH`, connects stdin/stdout/stderr pipes, and launches
+   QEMU. The process is polled and can be stopped by the parent. The parent
+   preserves QEMU's QMP Unix socket after launch and only removes stale socket
+   files before starting a new process.
+4. QEMU's `-serial stdio` output is delivered to `WearBootLogStore`.
+   QMP `input-send-event` commands deliver touchscreen, keyboard and wheel
+   events to the Goldfish input device.
+5. The Goldfish framebuffer publisher writes opaque BGRA8888 frames into a
+   shared mmap buffer with an even/odd sequence counter. Swift copies only a
+   stable frame and publishes it as the watch display image.
 
-The QEMU main loop and all guest-device state must remain off the SwiftUI main
-thread. Callback lifetime, thread shutdown, file access, and memory ownership
-need explicit tests. The QEMU CLI entry point currently assumes process-style
-startup/shutdown; embedding requires a supported in-process entry point or a
-carefully maintained integration patch.
+This design is implemented in source but still needs validation under the
+pinned UTM iOS build and on a real iPhone. The shared framebuffer pixel format,
+QMP availability in the iOS build, child-process lifecycle and iOS sandbox
+socket/file behavior all remain integration test gates.
+
 
 ## CPU execution options and risk
 
@@ -135,21 +157,28 @@ References:
 
 ## Acceptance gates
 
-- [ ] Run the guarded UTM build helper on macOS and compile the integrated
-      `arm-softmmu` Goldfish machine for iOS arm64 TCI.
-- [ ] Inspect the produced ARM32 shared library and its complete dynamic
-      dependency closure in the iOS sysroot.
-- [ ] Confirm the shared runtime exports a stable start/stop entry point and
-      determine all dynamic-library dependencies from the built sysroot.
-- [ ] Link the runtime and dependencies into the actual Xcode app target.
-- [ ] Start and stop a no-guest `goldfish-wear` machine from a Swift-owned
-      runtime thread without hanging or terminating the app.
-- [ ] Feed serial bytes through the bridge and verify the callback on Swift.
-- [ ] Boot a small ARM test guest and render its framebuffer.
-- [ ] Measure instruction throughput, memory use, thermal behavior, and
-      sustained runtime on the target iPhone.
-- [ ] Only after those gates pass, connect the API 20 kernel, ramdisk, and
-      storage images.
+- [x] Add an app-side guest-image importer with format checks and persistent
+      app-owned storage.
+- [x] Add source for a parent/child QEMU lifecycle bridge with serial pipes,
+      process polling, stop and cleanup.
+- [x] Add source for a shared framebuffer protocol and Swift display path.
+- [x] Add source for QMP touch, key and crown input routing.
+- [x] Add optional raw SD-card import and an editable guest kernel command line.
+- [x] Add host regression coverage for shared BGRA frame publication and Unix QMP input.
+- [x] Add a runtime bundle dependency/rpath verifier for the unsigned IPA job.
+- [ ] Pass the latest macOS iOS compile and process/framebuffer regression tests.
+- [ ] Complete the pinned UTM QEMU 10.0.12 `ios-tci` build with
+      `arm-softmmu` and the Goldfish machine integrated.
+- [ ] Inspect the ARM32 dylib and the complete dependency closure.
+- [ ] Produce the runtime-enabled unsigned IPA from the dependent CI job.
+- [ ] Validate QMP, UART and real guest framebuffer against the built iOS dylib.
+- [ ] Obtain/import the matching API 20 ARM guest images and boot a test guest.
+- [ ] Verify Android userspace readiness from actual guest serial output.
+- [ ] Sign and install the app on the target iPhone 7.
+- [ ] Measure instruction throughput, memory use, thermal behavior and
+      sustained runtime on the target phone.
 
-Until these gates pass, the iOS application remains a UI plus a native
-input-device model. No QEMU-in-IPA or Android Wear boot claim is made.
+The checked boxes describe implementation present in source only. They do
+not mean those components have passed CI or run successfully on a device.
+There is currently no verified QEMU-enabled IPA, signed install, or Android
+Wear boot result.

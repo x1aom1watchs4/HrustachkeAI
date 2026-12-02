@@ -13,6 +13,11 @@
 #include "ui/console.h"
 #include "ui/pixel_ops.h"
 #include "hw/display/goldfish_legacy_fb.h"
+#include "wearcore_framebuffer.h"
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define GF_FB_WIDTH 320
 #define GF_FB_HEIGHT 320
@@ -55,6 +60,98 @@ struct GoldfishLegacyFBState {
     bool base_pending;
     bool invalidate;
 };
+
+/* Shared-memory display handoff to the parent iOS application. */
+static int wearcore_fb_shared_fd = -1;
+static WCFBSharedHeader *wearcore_fb_shared;
+static size_t wearcore_fb_shared_size;
+static bool wearcore_fb_shared_attempted;
+
+static bool goldfish_fb_open_shared(void)
+{
+    const char *path = getenv("WEARCORE_FB_PATH");
+    struct stat file_info;
+    void *mapping;
+
+    if (wearcore_fb_shared_attempted) {
+        return wearcore_fb_shared != NULL;
+    }
+    wearcore_fb_shared_attempted = true;
+
+    if (!path || !path[0]) {
+        return false;
+    }
+    wearcore_fb_shared_fd = open(path, O_RDWR);
+    if (wearcore_fb_shared_fd < 0) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-fb: cannot open shared framebuffer file %s: %s\n",
+                      path, strerror(errno));
+        return false;
+    }
+    if (fstat(wearcore_fb_shared_fd, &file_info) != 0 ||
+        file_info.st_size < (off_t)(WEARCORE_FB_HEADER_SIZE + WEARCORE_FB_CAPACITY)) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-fb: shared framebuffer file has an invalid size\n");
+        close(wearcore_fb_shared_fd);
+        wearcore_fb_shared_fd = -1;
+        return false;
+    }
+
+    wearcore_fb_shared_size = (size_t)file_info.st_size;
+    mapping = mmap(NULL, wearcore_fb_shared_size, PROT_READ | PROT_WRITE,
+                   MAP_SHARED, wearcore_fb_shared_fd, 0);
+    if (mapping == MAP_FAILED) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-fb: cannot map shared framebuffer: %s\n",
+                      strerror(errno));
+        close(wearcore_fb_shared_fd);
+        wearcore_fb_shared_fd = -1;
+        return false;
+    }
+
+    wearcore_fb_shared = mapping;
+    return true;
+}
+
+static void goldfish_fb_publish_shared(DisplaySurface *surface,
+                                       uint32_t width,
+                                       uint32_t height)
+{
+    uint32_t stride;
+    uint64_t byte_count;
+    uint64_t sequence;
+
+    if (!goldfish_fb_open_shared() || !surface || !wearcore_fb_shared) {
+        return;
+    }
+
+    stride = surface_stride(surface);
+    byte_count = (uint64_t)stride * height;
+    if (stride < width * 4U || byte_count > WEARCORE_FB_CAPACITY ||
+        byte_count > wearcore_fb_shared_size - WEARCORE_FB_HEADER_SIZE) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-fb: shared framebuffer dimensions exceed capacity\n");
+        return;
+    }
+
+    sequence = __atomic_load_n(&wearcore_fb_shared->sequence, __ATOMIC_RELAXED);
+    if (sequence & 1U) {
+        sequence++;
+    }
+    __atomic_store_n(&wearcore_fb_shared->sequence, sequence + 1U, __ATOMIC_RELEASE);
+
+    wearcore_fb_shared->magic = WEARCORE_FB_MAGIC;
+    wearcore_fb_shared->width = width;
+    wearcore_fb_shared->height = height;
+    wearcore_fb_shared->stride = stride;
+    wearcore_fb_shared->pixel_format = WEARCORE_FB_PIXEL_FORMAT_BGRA8888;
+    wearcore_fb_shared->reserved = 0;
+    memcpy((uint8_t *)wearcore_fb_shared + WEARCORE_FB_HEADER_SIZE,
+           surface_data(surface), (size_t)byte_count);
+
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&wearcore_fb_shared->sequence, sequence + 2U, __ATOMIC_RELEASE);
+}
 
 static void goldfish_fb_update_irq(GoldfishLegacyFBState *s)
 {
@@ -194,7 +291,8 @@ static void goldfish_fb_gfx_update(void *opaque)
             unsigned int red = ((pixel >> 11) & 0x1f) * 255 / 31;
             unsigned int green = ((pixel >> 5) & 0x3f) * 255 / 63;
             unsigned int blue = (pixel & 0x1f) * 255 / 31;
-            uint32_t color = rgb_to_pixel32(red, green, blue);
+            /* Export opaque BGRA8888 for the Swift/CoreGraphics consumer. */
+            uint32_t color = rgb_to_pixel32(red, green, blue) | 0xff000000U;
             uint32_t dx, dy;
 
             switch (s->rotation) {
@@ -221,6 +319,7 @@ static void goldfish_fb_gfx_update(void *opaque)
     }
 
     dpy_gfx_update(s->con, 0, 0, out_width, out_height);
+    goldfish_fb_publish_shared(surface, out_width, out_height);
     g_free(source);
 
     if (s->base_pending) {
