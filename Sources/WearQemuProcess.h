@@ -23,7 +23,7 @@ int wc_qemu_process_start(WCQemuProcess *process,
                           const char *dylib_path,
                           const char *framebuffer_path,
                           int argc,
-                          const char *const argv[],
+                          const char *argv[],
                           char *error_message,
                           size_t error_capacity);
 
