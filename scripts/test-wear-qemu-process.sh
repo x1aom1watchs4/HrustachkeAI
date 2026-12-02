@@ -12,7 +12,12 @@ trap 'rm -rf "$TMP"' EXIT
 
 clang -std=c11 -Wall -Wextra -Werror -pedantic -dynamiclib \
   "$ROOT/scripts/wear-qemu-process-stub.c" \
-  -o "$TMP/libqemu-process-stub.dylib"
+  -o "$TMP/libqemu-process-init-stub.dylib"
+
+clang -std=c11 -Wall -Wextra -Werror -pedantic -dynamiclib \
+  -DWEAR_QEMU_TEST_MAIN \
+  "$ROOT/scripts/wear-qemu-process-stub.c" \
+  -o "$TMP/libqemu-process-main-stub.dylib"
 
 clang -std=c11 -Wall -Wextra -Werror -pedantic \
   -I"$ROOT/Sources" \
@@ -21,4 +26,6 @@ clang -std=c11 -Wall -Wextra -Werror -pedantic \
   -ldl -lpthread \
   -o "$TMP/test-wear-qemu-process"
 
-"$TMP/test-wear-qemu-process" "$TMP/libqemu-process-stub.dylib"
+"$TMP/test-wear-qemu-process" \
+  "$TMP/libqemu-process-init-stub.dylib" \
+  "$TMP/libqemu-process-main-stub.dylib"
