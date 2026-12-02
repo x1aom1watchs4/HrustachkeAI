@@ -22,9 +22,6 @@ def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
             if legacy_property_api
             else "/* QEMU 10 explicit property-array length API */\n"
         ),
-        "include/system/block-backend.h": "/* QEMU 10 moved header */\n",
-        "include/system/qtest.h": "/* QEMU 10 moved header */\n",
-        "include/system/system.h": "/* QEMU 10 moved header */\n",
         "hw/arm/meson.build": "arm_ss.add(files('boot.c'))\n",
         "hw/arm/Kconfig": "config ARM_VIRT\n    bool\n",
         "hw/intc/meson.build": "system_ss.add(files('intc.c'))\n",
@@ -39,6 +36,12 @@ def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
             "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n"
         ),
     }
+    if not legacy_property_api:
+        files.update({
+            "include/system/block-backend.h": "/* QEMU 10 moved header */\\n",
+            "include/system/qtest.h": "/* QEMU 10 moved header */\\n",
+            "include/system/system.h": "/* QEMU 10 moved header */\\n",
+        })
     for relative, content in files.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
