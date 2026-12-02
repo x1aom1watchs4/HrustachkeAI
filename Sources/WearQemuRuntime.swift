@@ -333,7 +333,7 @@ final class WearQemuRuntime: ObservableObject {
                 }
                 _ = Darwin.close(fd)
             }
-            usleep(100_000)
+            Thread.sleep(forTimeInterval: 0.1)
         }
 
         guard connectedFD >= 0 else {
