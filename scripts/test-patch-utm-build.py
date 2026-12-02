@@ -57,7 +57,8 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert MODULE.MARKER in patched
         assert "integrate-qemu-goldfish.py" in patched
         assert MODULE.VERSION_CHECK_MARKER in patched
-        assert "printf '%s\\n%s\\n'" in patched
+        assert 'awk -v minimum="$1" -v actual="$2"' in patched
+        assert "sort -V" not in patched
         assert patched.index("download_all") < patched.index("integrate-qemu-goldfish.py")
         assert "patch-qemu-ios-configure.py" in patched
         assert '--host-cc="${CC_FOR_BUILD:-cc}"' in patched
