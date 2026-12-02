@@ -191,7 +191,7 @@ struct WearEmulatorView: View {
 
     private var guestImportSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("ANDROID WEAR API 20", subtitle: "Import and validate guest image files")
+            sectionHeading("ANDROID WEAR API 20", subtitle: "\(WearGuestPackageStore.requiredFiles.count - guestPackage.missingFiles.count)/4 guest images validated")
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(WearGuestPackageStore.requiredFiles, id: \.self) { name in
                     HStack(spacing: 9) {
