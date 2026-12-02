@@ -99,6 +99,10 @@ def run_test(qemu: Path) -> int:
                         {"type": "abs", "data": {"axis": "y", "value": 16384}},
                         {"type": "btn", "data": {"button": "left", "down": True}},
                         {"type": "btn", "data": {"button": "left", "down": False}},
+                        {"type": "key", "data": {"key": {"type": "qcode", "data": "power"}, "down": True}},
+                        {"type": "key", "data": {"key": {"type": "qcode", "data": "power"}, "down": False}},
+                        {"type": "key", "data": {"key": {"type": "qcode", "data": "volumeup"}, "down": True}},
+                        {"type": "key", "data": {"key": {"type": "qcode", "data": "volumeup"}, "down": False}},
                         {"type": "btn", "data": {"button": "wheel-up", "down": True}},
                         {"type": "btn", "data": {"button": "wheel-up", "down": False}},
                     ]
@@ -110,7 +114,7 @@ def run_test(qemu: Path) -> int:
             process.wait(timeout=5)
             if process.returncode not in (0, None):
                 raise RuntimeError(f"QEMU exited after QMP quit with status {process.returncode}")
-            print("PASS: Unix QMP greeting, capabilities, status, touch and crown input, and clean quit.")
+            print("PASS: Unix QMP greeting, capabilities, status, touch, power/volume keys, crown input, and clean quit.")
             return 0
         finally:
             if connection is not None:
