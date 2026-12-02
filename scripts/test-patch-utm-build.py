@@ -58,7 +58,8 @@ def test_ios_builder_uses_native_meson_build_compiler() -> None:
         encoding="utf-8"
     )
     assert 'xcrun --sdk macosx --find clang' in build_script
-    assert 'export CC_FOR_BUILD="env -u SDKROOT $host_clang"' in build_script
+    assert 'host_sdk="$(xcrun --sdk macosx --show-sdk-path)"' in build_script
+    assert 'export CC_FOR_BUILD="env -u SDKROOT $host_clang -isysroot $host_sdk"' in build_script
     assert 'export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"' in build_script
 
 

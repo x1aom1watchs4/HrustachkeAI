@@ -80,10 +80,14 @@ echo "UTM's build_dependencies.sh installs/builds a substantial third-party depe
 # clang, causing Meson to try to execute an iOS binary on the macOS runner.
 host_clang="$(xcrun --sdk macosx --find clang)"
 [ -x "$host_clang" ] || die "could not locate the native macOS Clang compiler"
+# Native build helpers must use the macOS SDK explicitly after SDKROOT is
+# cleared; otherwise Clang cannot find standard headers such as stdio.h.
+host_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+[ -d "$host_sdk" ] || die "could not locate the macOS SDK"
 
 (
   cd "$checkout"
-  export CC_FOR_BUILD="env -u SDKROOT $host_clang"
+  export CC_FOR_BUILD="env -u SDKROOT $host_clang -isysroot $host_sdk"
   export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"
   bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
 )
