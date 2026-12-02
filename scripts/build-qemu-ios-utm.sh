@@ -90,6 +90,15 @@ arm_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
 echo "ARM32 QEMU shared library: $arm_qemu_library"
 file "$arm_qemu_library"
 
+artifact_dir="$repo_root/build/utm-ios-qemu-arm64"
+rm -rf "$artifact_dir"
+mkdir -p "$artifact_dir"
+cp "$arm_qemu_library" "$artifact_dir/libqemu-arm-softmmu.dylib"
+cp -R "$sysroot_dir/lib" "$artifact_dir/lib"
+otool -L "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/qemu-dependencies.txt"
+shasum -a 256 "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/SHA256SUMS"
+printf 'UTM commit: %s\\nQEMU target: arm-softmmu\\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
+
 echo "Build completed. Shared libraries in the iOS sysroot:"
 find "$sysroot_dir/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort
 echo
