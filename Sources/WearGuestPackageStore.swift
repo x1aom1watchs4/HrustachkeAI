@@ -1,19 +1,25 @@
 import Foundation
 import Combine
 
-/// Imports and validates the four Android Wear API 20 guest images.
-/// This prepares app-owned inputs; it deliberately does not claim to boot them.
+/// Imports and validates the Android Wear API 20 ARM guest images.
 final class WearGuestPackageStore: ObservableObject {
     static let requiredFiles = ["kernel-qemu", "ramdisk.img", "system.img", "userdata.img"]
+    static let cacheFile = "cache.img"
 
     @Published private(set) var importedFiles: [String: URL] = [:]
+    @Published private(set) var cacheImageURL: URL?
     @Published private(set) var status = "No guest files imported"
+
+    init() {
+        installBundledCacheImage()
+    }
 
     var missingFiles: [String] {
         Self.requiredFiles.filter { importedFiles[$0] == nil }
     }
 
     var isComplete: Bool { missingFiles.isEmpty }
+    var isReadyToBoot: Bool { isComplete && cacheImageURL != nil }
 
     func importFiles(_ urls: [URL]) {
         do {
@@ -26,7 +32,7 @@ final class WearGuestPackageStore: ObservableObject {
                 }
 
                 let name = source.lastPathComponent
-                guard Self.requiredFiles.contains(name) else { continue }
+                guard Self.requiredFiles.contains(name) || name == Self.cacheFile else { continue }
                 try Self.validate(source, named: name)
 
                 let destination = directory.appendingPathComponent(name)
@@ -34,19 +40,50 @@ final class WearGuestPackageStore: ObservableObject {
                     try FileManager.default.removeItem(at: destination)
                 }
                 try FileManager.default.copyItem(at: source, to: destination)
-                importedFiles[name] = destination
+                if name == Self.cacheFile {
+                    cacheImageURL = destination
+                } else {
+                    importedFiles[name] = destination
+                }
                 accepted += 1
             }
 
             if accepted == 0 {
                 status = "No recognized guest files selected"
-            } else if isComplete {
-                status = "All four guest images imported and validated"
+            } else if isReadyToBoot {
+                status = "Guest kernel, ramdisk and all three ext4 NAND banks are ready"
             } else {
-                status = "Imported \(accepted) file(s); missing: \(missingFiles.joined(separator: ", "))"
+                let missing = missingFiles
+                let cacheNote = cacheImageURL == nil ? [Self.cacheFile] : []
+                status = "Imported \(accepted) file(s); missing: \((missing + cacheNote).joined(separator: ", "))"
             }
         } catch {
             status = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func installBundledCacheImage() {
+        let candidates = [
+            Bundle.main.url(forResource: "cache", withExtension: "img"),
+            Bundle.main.bundleURL.appendingPathComponent(Self.cacheFile)
+        ]
+        guard let source = candidates.compactMap({ $0 }).first(where: {
+            FileManager.default.fileExists(atPath: $0.path)
+        }) else {
+            return
+        }
+
+        do {
+            try Self.validate(source, named: Self.cacheFile)
+            let destination = try guestDirectory().appendingPathComponent(Self.cacheFile)
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.copyItem(at: source, to: destination)
+            }
+            try Self.validate(destination, named: Self.cacheFile)
+            cacheImageURL = destination
+            status = "Bundled ext4 cache image installed"
+        } catch {
+            status = "Bundled cache image rejected: \(error.localizedDescription)"
         }
     }
 
@@ -76,7 +113,7 @@ final class WearGuestPackageStore: ObservableObject {
             guard try handle.read(upToCount: 2) == Data([0x1f, 0x8b]) else {
                 throw ImportError.invalidRamdisk
             }
-        case "system.img", "userdata.img":
+        case "system.img", "userdata.img", Self.cacheFile:
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
             guard size > 0, size % 32768 == 0 else { throw ImportError.invalidImageSize(name) }
