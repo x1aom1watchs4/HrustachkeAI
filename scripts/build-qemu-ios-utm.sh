@@ -82,6 +82,14 @@ qemu_source="$build_dir/qemu-10.0.12-utm"
 [ -d "$sysroot_dir/lib" ] ||
   die "expected UTM iOS sysroot library directory is missing: $sysroot_dir/lib"
 
+arm_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
+  -name 'libqemu-arm-softmmu.dylib' -print -quit)
+[ -n "$arm_qemu_library" ] ||
+  die "UTM completed without producing libqemu-arm-softmmu.dylib; arm-softmmu was not built"
+
+echo "ARM32 QEMU shared library: $arm_qemu_library"
+file "$arm_qemu_library"
+
 echo "Build completed. Shared libraries in the iOS sysroot:"
 find "$sysroot_dir/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort
 echo
