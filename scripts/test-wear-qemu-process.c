@@ -123,7 +123,7 @@ static int check_stop(const char *library_path)
         return 1;
     }
     if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, 3, argv,
+        wc_qemu_process_start(process, library_path, NULL, 3, argv,
                               error, sizeof(error)) != 0) {
         fprintf(stderr, "stop-test launch failed: %s\n", error);
         goto done;
@@ -143,15 +143,77 @@ done:
     return result;
 }
 
+
+static int check_framebuffer_copy(void)
+{
+    size_t mapping_size = WEARCORE_FB_HEADER_SIZE + 64;
+    uint8_t mapping[WEARCORE_FB_HEADER_SIZE + 64] = { 0 };
+    uint8_t output[64] = { 0 };
+    WCFBSharedHeader *header = (WCFBSharedHeader *)mapping;
+    uint32_t width = 0, height = 0, stride = 0, format = 0;
+    uint64_t sequence = 0;
+    const uint8_t expected[16] = {
+        1, 2, 3, 4, 5, 6, 7, 8,
+        9, 10, 11, 12, 13, 14, 15, 16
+    };
+
+    header->magic = WEARCORE_FB_MAGIC;
+    header->width = 2;
+    header->height = 2;
+    header->stride = 8;
+    header->pixel_format = WEARCORE_FB_PIXEL_FORMAT_BGRA8888;
+    header->sequence = 2;
+    memcpy(mapping + WEARCORE_FB_HEADER_SIZE, expected, sizeof(expected));
+
+    if (wc_qemu_framebuffer_copy(mapping, mapping_size, &width, &height,
+                                 &stride, &format, &sequence,
+                                 output, sizeof(output)) != 1 ||
+        width != 2 || height != 2 || stride != 8 ||
+        format != WEARCORE_FB_PIXEL_FORMAT_BGRA8888 ||
+        sequence != 2 || memcmp(output, expected, sizeof(expected)) != 0) {
+        fprintf(stderr, "framebuffer reader did not copy a valid frame\n");
+        return 1;
+    }
+
+    header->sequence = 3;
+    if (wc_qemu_framebuffer_copy(mapping, mapping_size, &width, &height,
+                                 &stride, &format, &sequence,
+                                 output, sizeof(output)) != 0) {
+        fprintf(stderr, "framebuffer reader accepted an in-progress frame\n");
+        return 1;
+    }
+
+    header->sequence = 4;
+    header->magic = 0;
+    if (wc_qemu_framebuffer_copy(mapping, mapping_size, &width, &height,
+                                 &stride, &format, &sequence,
+                                 output, sizeof(output)) != 0) {
+        fprintf(stderr, "framebuffer reader accepted an invalid magic value\n");
+        return 1;
+    }
+
+    header->magic = WEARCORE_FB_MAGIC;
+    header->width = 2049;
+    if (wc_qemu_framebuffer_copy(mapping, mapping_size, &width, &height,
+                                 &stride, &format, &sequence,
+                                 output, sizeof(output)) != -1) {
+        fprintf(stderr, "framebuffer reader accepted unsafe dimensions\n");
+        return 1;
+    }
+
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
         fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_STUB_DYLIB\n");
         return 2;
     }
-    if (check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0) {
+    if (check_framebuffer_copy() != 0 ||
+        check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0) {
         return 1;
     }
-    puts("PASS: QEMU dylib loading, child process, UART pipe, normal exit and stop.");
+    puts("PASS: QEMU process lifecycle, UART pipe, stop, and framebuffer protocol.");
     return 0;
 }
