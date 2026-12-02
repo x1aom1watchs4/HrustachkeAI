@@ -62,6 +62,27 @@ The engine must remain isolated from the iOS front end so it can be built and te
 - AOSP: [Android emulator source architecture — classic QEMU1 and QEMU2](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/DEVELOPMENT.md)
 - QEMU: [Build system architecture](https://www.qemu.org/docs/master/devel/build-system.html)
 
-## Current status
+## Current status (2026-12-02)
 
-The WearCore virtual watch input/framebuffer data model and its host unit tests are implemented. The CI job builds upstream QEMU ARM as the engine feasibility test. No Goldfish machine port, Android image, successful Android boot, iOS engine build or iPhone 7 performance result exists yet.
+Verified in GitHub Actions on the `wearcore-port` branch:
+
+- The upstream QEMU ARM host build completed successfully, producing the host smoke-test binary.
+- The UTM QEMU 10.0.12 ARM Goldfish integration and qtests completed successfully on Linux. This validates the injected machine/device sources against that QEMU revision, but does not prove that the iOS TCI build succeeds.
+- The portable WearCore C device-model tests passed.
+- The iOS 15 arm64 WearCore C device-model archive compiled successfully. This archive contains the portable device models only; it is not the QEMU CPU/runtime.
+- The QEMU 9.2/10 property-array migration test, guest package inspection tests, NAND packer tests and API 20 boot-runner tests passed.
+
+The first full UTM iOS TCI build attempt exposed a checkout-script defect: a `--no-checkout` clone could report the pinned commit in `HEAD` while leaving the working tree empty. The helper now explicitly checks out the pinned commit, and the macOS workflow installs the prerequisites required by UTM. That corrected full iOS build is pending CI verification.
+
+The application remains a SwiftUI prototype with a native input-device model. The guest UART log store now marshals updates onto the main queue so a future QEMU worker-thread callback can safely feed it, but no QEMU serial producer is connected yet.
+
+Not yet verified:
+
+- A completed ARM32 QEMU TCI shared-library build for iOS.
+- A supported in-process QEMU start/stop interface linked into the app.
+- A guest serial callback or guest framebuffer connected to SwiftUI.
+- A successful Android Wear API 20 guest boot on desktop or iPhone.
+- A signed IPA, installation on iPhone 7, or performance/thermal measurements on that device.
+- The complete Wear-specific system layer and any proprietary Google services.
+
+Milestone interpretation: host QEMU feasibility and the host-side Goldfish integration gates have passed; the API 20 guest boot gate, full iOS runtime gate, app integration gate and physical-device performance gate remain open. No Android boot or iPhone compatibility claim is made.

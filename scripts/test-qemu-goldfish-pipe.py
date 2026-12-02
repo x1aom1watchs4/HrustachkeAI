@@ -8,7 +8,7 @@ import tempfile
 import time
 
 BUS = 0xFF001000
-PIPE = 0xFF015000
+PIPE = 0xFF014000
 RAM = 0x1000
 CHANNEL = 0x1234
 PIPE_ERROR_AGAIN = 0xFFFFFFFE
@@ -26,7 +26,7 @@ def main() -> int:
             [
                 qemu, "-machine", "goldfish-wear", "-accel", "qtest",
                 "-m", "64M", "-display", "none", "-serial", "null",
-                "-monitor", "none", "-S",
+                "-monitor", "none",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
@@ -91,7 +91,7 @@ def main() -> int:
                     found = True
                     break
             if not found:
-                raise AssertionError("qemu_pipe was not enumerated at 0xff015000")
+                raise AssertionError("qemu_pipe was not enumerated at 0xff014000")
 
             # Open a channel and connect it to the built-in pingpong service.
             write(reg(0x08), CHANNEL)
@@ -150,8 +150,20 @@ def main() -> int:
             assert get_bytes(RAM + 0x500, 8) == bytes(8)
             write(reg(0x00), 2)
 
+            # Connector strings must end at their first NUL byte.
+            trailing_channel = CHANNEL + 2
+            write(reg(0x08), trailing_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:zero\0junk\0"
+            put_bytes(RAM + 0x580, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x580)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
+            write(reg(0x00), 2)
+
             # Unknown service names must fail closed with PIPE_ERROR_INVAL.
-            bad_channel = CHANNEL + 2
+            bad_channel = CHANNEL + 3
             write(reg(0x08), bad_channel)
             write(reg(0x00), 1)
             invite = b"pipe:not-registered\0"
@@ -164,7 +176,7 @@ def main() -> int:
 
             # Exercise the framed API-era qemud sensors service bootstrap.
             # The initial board advertises only a deterministic accelerometer.
-            sensors_channel = CHANNEL + 3
+            sensors_channel = CHANNEL + 4
             write(reg(0x08), sensors_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:sensors\0"
@@ -219,12 +231,21 @@ def main() -> int:
             assert get_bytes(RAM + 0xD00, len(sensor_events)) == sensor_events
 
             # Advancing qtest virtual time must produce a periodic sample.
-            command("clock_step 20000000")
+            clock_response = command("clock_step 100000000")
+            clock_ns = int(clock_response.split()[1], 0)
+            assert clock_ns >= 100000000, (
+                f"qtest virtual clock did not advance as requested: {clock_response}"
+            )
+            write(reg(0x00), 3)  # CMD_POLL: confirm data before issuing a read
+            sensor_poll = read(reg(0x04))
+            assert sensor_poll & 1, "sensor timer did not make the pipe readable"
             write(reg(0x0C), 64)
             write(reg(0x10), RAM + 0xD80)
             write(reg(0x00), 6)
             streamed_len = read(reg(0x04))
-            assert streamed_len > 0, "sensor timer did not emit a periodic sample"
+            assert 0 < streamed_len <= 64, (
+                f"sensor timer read returned invalid length/status: {streamed_len:#x}"
+            )
             streamed = get_bytes(RAM + 0xD80, streamed_len)
             assert b"acceleration:0:0:9.81" in streamed
             assert b"sync:" in streamed
@@ -238,7 +259,7 @@ def main() -> int:
             write(reg(0x00), 2)
 
             # boot-properties returns framed key/value messages and a NUL terminator.
-            boot_channel = CHANNEL + 4
+            boot_channel = CHANNEL + 5
             write(reg(0x08), boot_channel)
             write(reg(0x00), 1)
             invite = b"pipe:qemud:boot-properties\0"
@@ -249,11 +270,16 @@ def main() -> int:
             assert read(reg(0x04)) == len(invite)
 
             request = b"0004list"
-            put_bytes(RAM + 0x1000, request)
-            write(reg(0x0C), len(request))
+            put_bytes(RAM + 0x1000, request[:2])
+            write(reg(0x0C), 2)
             write(reg(0x10), RAM + 0x1000)
             write(reg(0x00), 4)
-            assert read(reg(0x04)) == len(request)
+            assert read(reg(0x04)) == 2
+            put_bytes(RAM + 0x1002, request[2:])
+            write(reg(0x0C), len(request) - 2)
+            write(reg(0x10), RAM + 0x1002)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request) - 2
 
             expected_properties = (
                 b"0017qemu.sf.lcd_density=240"
@@ -267,7 +293,43 @@ def main() -> int:
             assert get_bytes(RAM + 0x1100, len(expected_properties)) == expected_properties
             write(reg(0x00), 2)
 
-            print("PASS: qemu_pipe bus enumeration, channel open/close, connector handshake, pingpong transfer, poll, EAGAIN/read-wakeup signaling, zero service, unknown-service rejection, periodic qemud sensors, and boot-properties.")
+            # hw-control is registered but intentionally has no modeled
+            # backlight/vibrator response yet.
+            control_channel = CHANNEL + 6
+            write(reg(0x08), control_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:hw-control\0"
+            put_bytes(RAM + 0x1200, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x1200)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(invite)
+            control_message = b"power:light:brightness:backlight:50"
+            request = f"{len(control_message):04x}".encode("ascii") + control_message
+            put_bytes(RAM + 0x1300, request)
+            write(reg(0x0C), len(request))
+            write(reg(0x10), RAM + 0x1300)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == len(request)
+            write(reg(0x0C), 8)
+            write(reg(0x10), RAM + 0x1400)
+            write(reg(0x00), 6)
+            assert read(reg(0x04)) == PIPE_ERROR_AGAIN
+            write(reg(0x00), 2)
+
+            # Unknown QEMUD service names are rejected at connector time.
+            bad_qemud_channel = CHANNEL + 7
+            write(reg(0x08), bad_qemud_channel)
+            write(reg(0x00), 1)
+            invite = b"pipe:qemud:not-registered\0"
+            put_bytes(RAM + 0x1500, invite)
+            write(reg(0x0C), len(invite))
+            write(reg(0x10), RAM + 0x1500)
+            write(reg(0x00), 4)
+            assert read(reg(0x04)) == PIPE_ERROR_INVAL
+            write(reg(0x00), 2)
+
+            print("PASS: qemu_pipe enumeration, channel lifecycle, strict connector framing, pingpong/zero services, poll and wakeups, split QEMUD framing, sensors timer, boot properties, hw-control stub, and unknown-service rejection.")
             return 0
         finally:
             client.close()

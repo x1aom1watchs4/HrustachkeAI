@@ -1,4 +1,14 @@
 import SwiftUI
+import UIKit
+
+private enum WearPalette {
+    static let background = Color(red: 0.035, green: 0.045, blue: 0.075)
+    static let panel = Color(red: 0.075, green: 0.09, blue: 0.13)
+    static let panelLight = Color(red: 0.105, green: 0.125, blue: 0.17)
+    static let cyan = Color(red: 0.31, green: 0.88, blue: 0.96)
+    static let mint = Color(red: 0.43, green: 0.94, blue: 0.72)
+    static let muted = Color(red: 0.57, green: 0.63, blue: 0.72)
+}
 
 struct WearEmulatorView: View {
     @State private var isPoweredOn = true
@@ -11,6 +21,8 @@ struct WearEmulatorView: View {
     @State private var bluetoothEnabled = true
     @State private var batterySaver = false
     @State private var wearCore: WearCoreRuntime?
+    @State private var showBootLogs = false
+    @StateObject private var bootLog = WearBootLogStore()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
         ("Assistant", "mic.fill", .cyan),
@@ -22,53 +34,395 @@ struct WearEmulatorView: View {
     ]
 
     var body: some View {
-        GeometryReader { geometry in
-            let watchSize = min(geometry.size.width * 0.76, geometry.size.height * 0.53)
-            VStack(spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("WEAR OS EMULATOR")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .tracking(1.4)
-                        Text("Virtual watch • iPhone edition")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    Circle()
-                        .fill(isPoweredOn ? Color.green : Color.gray)
-                        .frame(width: 8, height: 8)
-                    Text(isPoweredOn ? "ON" : "OFF")
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(.secondary)
+        ZStack {
+            WearPalette.background.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    header
+                    watchSection
+                    deviceControls
+                    systemOverview
+                    quickActions
+                    footer
                 }
                 .padding(.horizontal, 20)
-                Spacer(minLength: 4)
-                HStack(spacing: 12) {
-                    watchBody(size: watchSize)
-                    sideControls
-                }
-                Spacer(minLength: 4)
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                    Text("Interactive Wear OS-style environment • system image not loaded")
-                }
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
+                .padding(.top, 14)
+                .padding(.bottom, 30)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                LinearGradient(
-                    colors: [Color(red: 0.08, green: 0.09, blue: 0.15), Color.black],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
         }
         .preferredColorScheme(.dark)
-        .onAppear { wearCore = WearCoreRuntime() }
+        .onAppear {
+            wearCore = WearCoreRuntime()
+            if bootLog.lines.isEmpty {
+                bootLog.record("WearCore app started")
+                bootLog.record("Native input-device model initialized")
+                bootLog.record("Guest serial: not connected — QEMU is not embedded in this iOS prototype", level: "WARN")
+            }
+        }
+        .sheet(isPresented: $showBootLogs) {
+            bootLogScreen
+                .preferredColorScheme(.dark)
+        }
+        .onChange(of: bootLog.systemReady) { ready in
+            if ready {
+                bootLog.record("Android guest reported boot completion")
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(WearPalette.cyan.opacity(0.13))
+                    .frame(width: 46, height: 46)
+                Image(systemName: "watchface.applewatch.case")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(WearPalette.cyan)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("WEARCORE")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .tracking(2.2)
+                    .foregroundStyle(WearPalette.cyan)
+                Text("Virtual Watch")
+                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+            Spacer()
+            Button {
+                showBootLogs = true
+            } label: {
+                Image(systemName: "terminal")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(WearPalette.panelLight, in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.07), lineWidth: 1))
+            }
+            .accessibilityLabel("Open boot log")
+        }
+    }
+
+    private var watchSection: some View {
+        VStack(spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("LIVE PREVIEW")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .tracking(1.8)
+                        .foregroundStyle(WearPalette.muted)
+                    Text("Classic round")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(isPoweredOn ? WearPalette.mint : Color.gray)
+                        .frame(width: 7, height: 7)
+                    Text(isPoweredOn ? "POWERED ON" : "POWERED OFF")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(isPoweredOn ? WearPalette.mint : WearPalette.muted)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background((isPoweredOn ? WearPalette.mint : Color.gray).opacity(0.10), in: Capsule())
+            }
+
+            watchBody(size: 252)
+                .padding(.vertical, 2)
+
+            HStack(spacing: 8) {
+                previewTab("Face", icon: "clock", value: "face")
+                previewTab("Apps", icon: "square.grid.2x2", value: "apps")
+                previewTab("Quick", icon: "slider.horizontal.3", value: "quick")
+                previewTab("Settings", icon: "gearshape", value: "settings")
+            }
+        }
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.12, green: 0.17, blue: 0.23), WearPalette.panel],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                }
+        }
+    }
+
+    private func previewTab(_ title: String, icon: String, value: String) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { page = value }
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(page == value ? WearPalette.background : WearPalette.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(page == value ? WearPalette.cyan : Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var deviceControls: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            sectionHeading("WATCH CONTROLS", subtitle: "Physical buttons & crown")
+            HStack(spacing: 10) {
+                controlTile(title: "Power", detail: isPoweredOn ? "On" : "Off", icon: "power", tint: isPoweredOn ? WearPalette.mint : .gray) {
+                    isPoweredOn.toggle()
+                    _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: true)
+                    _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: false)
+                    if isPoweredOn { page = "face" }
+                }
+                controlTile(title: "Volume", detail: "\(volume)%", icon: "speaker.wave.2.fill", tint: WearPalette.cyan) {
+                    volume = min(100, volume + 5)
+                    _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: true)
+                    _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: false)
+                }
+                controlTile(title: "Crown", detail: "Navigate", icon: "circle.grid.3x3.fill", tint: .purple) {
+                    guard isPoweredOn else { return }
+                    _ = wearCore?.crown(detents: 1)
+                    if page == "face" { page = "apps" }
+                    else if page == "apps" { page = "quick" }
+                    else { page = "face" }
+                }
+            }
+            HStack(spacing: 12) {
+                Image(systemName: "speaker.wave.1.fill")
+                    .foregroundStyle(WearPalette.muted)
+                    .font(.system(size: 12))
+                Slider(value: Binding(get: { Double(volume) }, set: { volume = Int($0) }), in: 0...100)
+                    .tint(WearPalette.cyan)
+                Button {
+                    volume = max(0, volume - 5)
+                    _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: true)
+                    _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: false)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(WearPalette.muted)
+                }
+                .accessibilityLabel("Volume down")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func controlTile(title: String, detail: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    Text(detail).font(.system(size: 10, weight: .medium)).foregroundStyle(WearPalette.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(13)
+            .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.05), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var systemOverview: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            sectionHeading("SYSTEM OVERVIEW", subtitle: "Emulator integration status")
+            HStack(spacing: 10) {
+                overviewCard(title: "ENGINE", value: "Prototype", note: "QEMU not linked", icon: "cpu", tint: .orange)
+                overviewCard(title: "ANDROID", value: "Not booted", note: "Guest image pending", icon: "android.logo", tint: .green)
+            }
+            HStack(spacing: 10) {
+                overviewCard(title: "SERIAL", value: "Offline", note: "UART not connected", icon: "terminal", tint: WearPalette.cyan)
+                overviewCard(title: "DISPLAY", value: "Preview", note: "No guest framebuffer", icon: "display", tint: .purple)
+            }
+        }
+    }
+
+    private func overviewCard(title: String, value: String, note: String, icon: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                Spacer()
+                Circle().fill(tint.opacity(0.8)).frame(width: 6, height: 6)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(1.1)
+                    .foregroundStyle(WearPalette.muted)
+                Text(value)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(note)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(WearPalette.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.05), lineWidth: 1))
+    }
+
+    private var quickActions: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            sectionHeading("QUICK SETTINGS", subtitle: "Local preview controls")
+            VStack(spacing: 0) {
+                settingsRow(title: "Wi-Fi", detail: wifiEnabled ? "Enabled" : "Disabled", icon: "wifi", tint: WearPalette.cyan, isOn: $wifiEnabled)
+                Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 48)
+                settingsRow(title: "Bluetooth", detail: bluetoothEnabled ? "Enabled" : "Disabled", icon: "bolt.horizontal", tint: .purple, isOn: $bluetoothEnabled)
+                Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 48)
+                settingsRow(title: "Battery saver", detail: batterySaver ? "Enabled" : "Disabled", icon: "battery.25", tint: WearPalette.mint, isOn: $batterySaver)
+            }
+            .padding(.horizontal, 14)
+            .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+            HStack(spacing: 10) {
+                Image(systemName: "sun.max.fill").foregroundStyle(.yellow)
+                Text("Brightness")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(brightness)%")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(WearPalette.muted)
+            }
+            .padding(.horizontal, 14)
+            Slider(value: Binding(get: { Double(brightness) }, set: { brightness = Int($0) }), in: 10...100)
+                .tint(WearPalette.cyan)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+                .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    private func settingsRow(title: String, detail: String, icon: String, tint: Color, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 30)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    Text(detail).font(.system(size: 10)).foregroundStyle(WearPalette.muted)
+                }
+            }
+        }
+        .toggleStyle(SwitchToggleStyle(tint: WearPalette.cyan))
+        .padding(.vertical, 11)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "info.circle")
+            Text("Interactive interface preview · Android system image is not loaded")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(WearPalette.muted)
+        .padding(.top, 2)
+    }
+
+    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .tracking(1.7)
+                .foregroundStyle(WearPalette.cyan)
+            Text(subtitle)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WearPalette.muted)
+        }
+    }
+
+    private var bootLogScreen: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "terminal.fill")
+                    .foregroundStyle(WearPalette.cyan)
+                    .font(.system(size: 16))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("BOOT CONSOLE")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Text(bootLog.systemReady ? "Android system ready" : "Guest UART / serial console")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(WearPalette.muted)
+                }
+                Spacer()
+                Button("Copy") {
+                    UIPasteboard.general.string = bootLog.lines.joined(separator: "\n")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WearPalette.cyan)
+                Button("Clear") { bootLog.clear() }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WearPalette.cyan)
+            }
+            .padding(16)
+
+            Divider().overlay(Color.white.opacity(0.08))
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(bootLog.lines.indices, id: \.self) { index in
+                            let line = bootLog.lines[index]
+                            Text(line)
+                                .font(.system(size: 10, weight: .regular, design: .monospaced))
+                                .foregroundStyle(line.contains(" WARN ") ? .orange : WearPalette.mint)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .id(index)
+                        }
+                    }
+                    .padding(14)
+                }
+                .onChange(of: bootLog.lines.count) { count in
+                    guard count > 0 else { return }
+                    proxy.scrollTo(count - 1, anchor: .bottom)
+                }
+            }
+
+            Divider().overlay(Color.white.opacity(0.08))
+            HStack(spacing: 8) {
+                Circle().fill(bootLog.systemReady ? WearPalette.mint : .orange).frame(width: 7, height: 7)
+                Text(bootLog.systemReady ? "Android boot completed" : "Waiting for guest boot marker")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(WearPalette.muted)
+                Spacer()
+                Text("\(bootLog.lines.count) lines")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(WearPalette.muted)
+            }
+            .padding(14)
+        }
+        .background(WearPalette.background.ignoresSafeArea())
     }
 
     private func watchBody(size: CGFloat) -> some View {
@@ -76,27 +430,29 @@ struct WearEmulatorView: View {
             Circle()
                 .fill(
                     LinearGradient(
-                        colors: [Color(white: 0.34), Color(white: 0.08), Color(white: 0.22)],
+                        colors: [Color(red: 0.55, green: 0.64, blue: 0.72), Color(red: 0.12, green: 0.16, blue: 0.22), Color(red: 0.34, green: 0.42, blue: 0.52)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 2))
-                .shadow(color: .black.opacity(0.7), radius: 18, x: 8, y: 12)
+                .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 1.5))
+                .shadow(color: WearPalette.cyan.opacity(0.16), radius: 28, x: 0, y: 8)
+                .shadow(color: .black.opacity(0.8), radius: 18, x: 0, y: 12)
 
             Circle()
-                .fill(Color.black)
-                .padding(9)
+                .fill(Color(red: 0.015, green: 0.025, blue: 0.04))
+                .padding(8)
+                .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 1).padding(8))
 
             Group {
                 if !isPoweredOn {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 9) {
                         Image(systemName: "power")
                             .font(.system(size: 28, weight: .light))
                         Text("Powered off")
-                            .font(.caption)
+                            .font(.system(size: 11, weight: .medium))
                     }
-                    .foregroundColor(.gray)
+                    .foregroundStyle(WearPalette.muted)
                 } else {
                     screenContent
                 }
@@ -110,62 +466,60 @@ struct WearEmulatorView: View {
     @ViewBuilder
     private var screenContent: some View {
         switch page {
-        case "apps":
-            appDrawer
-        case "quick":
-            quickSettings
-        case "settings":
-            settingsScreen
-        case "app":
-            appDetail
-        default:
-            watchFace
+        case "apps": appDrawer
+        case "quick": quickWatchSettings
+        case "settings": watchSettings
+        case "app": appDetail
+        default: watchFace
         }
     }
 
     private var watchFace: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             VStack(spacing: 5) {
-                HStack(spacing: 4) {
-                    Image(systemName: "wifi")
+                HStack(spacing: 5) {
+                    Image(systemName: wifiEnabled ? "wifi" : "wifi.slash")
                     Image(systemName: "battery.75")
                 }
-                .font(.system(size: 9))
-                .foregroundColor(.green)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(WearPalette.mint)
                 Text(context.date, style: .time)
                     .font(.system(size: 42, weight: .light, design: .rounded))
+                    .monospacedDigit()
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
+                    .foregroundStyle(.white)
                 Text(context.date.formatted(date: .abbreviated, time: .omitted).uppercased())
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(1)
-                    .foregroundColor(.gray)
-                HStack(spacing: 12) {
-                    Image(systemName: "heart.fill").foregroundColor(.pink)
-                    Image(systemName: "figure.walk").foregroundColor(.cyan)
-                    Image(systemName: "cloud.sun.fill").foregroundColor(.yellow)
+                    .font(.system(size: 8, weight: .bold, design: .rounded))
+                    .tracking(1.1)
+                    .foregroundStyle(WearPalette.muted)
+                HStack(spacing: 13) {
+                    Image(systemName: "heart.fill").foregroundStyle(.pink)
+                    Image(systemName: "figure.walk").foregroundStyle(WearPalette.cyan)
+                    Image(systemName: "cloud.sun.fill").foregroundStyle(.yellow)
                 }
                 .font(.system(size: 15))
                 .padding(.top, 8)
-                Text("Tap crown for apps")
-                    .font(.system(size: 8))
-                    .foregroundColor(.gray)
-                    .padding(.top, 4)
+                Text("WEARCORE PREVIEW")
+                    .font(.system(size: 7, weight: .bold, design: .rounded))
+                    .tracking(1)
+                    .foregroundStyle(WearPalette.muted)
+                    .padding(.top, 5)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private var appDrawer: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 7) {
             HStack {
-                Text("APPS").font(.system(size: 9, weight: .bold)).tracking(1)
+                Text("APPS").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.2)
                 Spacer()
                 Button { page = "face" } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 13))
                 }
             }
-            .foregroundColor(.white)
+            .foregroundStyle(.white)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(Array(apps.enumerated()), id: \.offset) { index, app in
                     Button {
@@ -173,89 +527,73 @@ struct WearEmulatorView: View {
                         selectedApp = app.name
                         page = "app"
                     } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: app.icon)
-                                .font(.system(size: 18))
-                                .foregroundColor(app.color)
-                            Text(app.name)
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
+                        VStack(spacing: 4) {
+                            Image(systemName: app.icon).font(.system(size: 17)).foregroundStyle(app.color)
+                            Text(app.name).font(.system(size: 8, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
-                        .background(selectedIndex == index ? Color.white.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .background(selectedIndex == index ? Color.white.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            Text("Rotate crown to browse")
-                .font(.system(size: 7))
-                .foregroundColor(.gray)
+            Text("Choose an app")
+                .font(.system(size: 7, weight: .medium))
+                .foregroundStyle(WearPalette.muted)
         }
-        .padding(12)
+        .padding(11)
     }
 
-    private var quickSettings: some View {
+    private var quickWatchSettings: some View {
         VStack(spacing: 9) {
-            Text("QUICK SETTINGS").font(.system(size: 9, weight: .bold)).tracking(0.8)
-            Toggle(isOn: $wifiEnabled) {
-                Label("Wi-Fi", systemImage: "wifi").font(.system(size: 10))
-            }
-            .toggleStyle(SwitchToggleStyle(tint: .cyan))
-            Toggle(isOn: $bluetoothEnabled) {
-                Label("Bluetooth", systemImage: "bluetooth").font(.system(size: 10))
-            }
-            .toggleStyle(SwitchToggleStyle(tint: .cyan))
-            Toggle(isOn: $batterySaver) {
-                Label("Battery saver", systemImage: "battery.25").font(.system(size: 10))
-            }
-            .toggleStyle(SwitchToggleStyle(tint: .green))
+            Text("QUICK SETTINGS").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(0.7)
+            Toggle(isOn: $wifiEnabled) { Label("Wi-Fi", systemImage: "wifi").font(.system(size: 10)) }
+                .toggleStyle(SwitchToggleStyle(tint: WearPalette.cyan))
+            Toggle(isOn: $bluetoothEnabled) { Label("Bluetooth", systemImage: "bolt.horizontal").font(.system(size: 10)) }
+                .toggleStyle(SwitchToggleStyle(tint: WearPalette.cyan))
+            Toggle(isOn: $batterySaver) { Label("Battery", systemImage: "battery.25").font(.system(size: 10)) }
+                .toggleStyle(SwitchToggleStyle(tint: WearPalette.mint))
             Button("Back to watch") { page = "face" }
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.cyan)
+                .foregroundStyle(WearPalette.cyan)
         }
-        .padding(12)
+        .padding(11)
     }
 
-    private var settingsScreen: some View {
+    private var watchSettings: some View {
         VStack(spacing: 8) {
-            Text("SETTINGS").font(.system(size: 10, weight: .bold)).tracking(1)
-            Image(systemName: "gearshape.fill").font(.system(size: 24)).foregroundColor(.gray)
-            Text("Virtual watch settings")
-                .font(.system(size: 9))
-                .multilineTextAlignment(.center)
+            Text("SETTINGS").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1)
+            Image(systemName: "gearshape.fill").font(.system(size: 24)).foregroundStyle(WearPalette.muted)
+            Text("Virtual watch settings").font(.system(size: 9)).multilineTextAlignment(.center)
             HStack {
                 Text("Brightness")
                 Spacer()
                 Text("\(brightness)%")
             }.font(.system(size: 8))
-            Slider(value: Binding(
-                get: { Double(brightness) },
-                set: { brightness = Int($0) }
-            ), in: 10...100)
+            Slider(value: Binding(get: { Double(brightness) }, set: { brightness = Int($0) }), in: 10...100)
+                .tint(WearPalette.cyan)
             Button("Back") { page = "face" }
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.cyan)
+                .foregroundStyle(WearPalette.cyan)
         }
-        .padding(12)
+        .padding(11)
     }
 
     private var appDetail: some View {
         let app = apps.first(where: { $0.name == selectedApp }) ?? apps[0]
         return VStack(spacing: 9) {
-            Image(systemName: app.icon)
-                .font(.system(size: 30))
-                .foregroundColor(app.color)
+            Image(systemName: app.icon).font(.system(size: 29)).foregroundStyle(app.color)
             Text(app.name).font(.system(size: 12, weight: .bold))
             Text(appDescription)
                 .font(.system(size: 8))
-                .foregroundColor(.gray)
+                .foregroundStyle(WearPalette.muted)
                 .multilineTextAlignment(.center)
             Button("Back to apps") { page = "apps" }
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.cyan)
+                .foregroundStyle(WearPalette.cyan)
         }
-        .padding(12)
+        .padding(11)
     }
 
     private var appDescription: String {
@@ -266,87 +604,6 @@ struct WearEmulatorView: View {
         case "Music": return "Music controls preview"
         case "Timer": return "Timer app preview"
         default: return "System settings preview"
-        }
-    }
-
-    private var sideControls: some View {
-        VStack(spacing: 13) {
-            Button {
-                isPoweredOn.toggle()
-                _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: true)
-                _ = wearCore?.button(WearCoreRuntime.powerButton, pressed: false)
-                if isPoweredOn { page = "face" }
-            } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(isPoweredOn ? .white : .green)
-                    .frame(width: 39, height: 39)
-                    .background(Color(white: 0.2), in: Circle())
-                    .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
-            }
-            .accessibilityLabel("Power")
-
-            Button {
-                volume = min(100, volume + 5)
-                _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: true)
-                _ = wearCore?.button(WearCoreRuntime.volumeUpButton, pressed: false)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 34, height: 34)
-                    .background(Color(white: 0.17), in: Circle())
-            }
-            .accessibilityLabel("Volume up")
-
-            Button {
-                volume = max(0, volume - 5)
-                _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: true)
-                _ = wearCore?.button(WearCoreRuntime.volumeDownButton, pressed: false)
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 34, height: 34)
-                    .background(Color(white: 0.17), in: Circle())
-            }
-            .accessibilityLabel("Volume down")
-
-            Button {
-                guard isPoweredOn else { return }
-                _ = wearCore?.crown(detents: 1)
-                if page == "face" { page = "apps" }
-                else if page == "apps" { page = "quick" }
-                else { page = "face" }
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: "circle.grid.3x3.fill")
-                        .font(.system(size: 12))
-                    Text("CROWN")
-                        .font(.system(size: 6, weight: .bold))
-                }
-                .frame(width: 42, height: 48)
-                .background(Color(white: 0.25), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.2), lineWidth: 1))
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8).onEnded { value in
-                    guard isPoweredOn, page == "apps" else { return }
-                    let detents = value.translation.height < 0 ? 1 : -1
-                    _ = wearCore?.crown(detents: Int32(detents))
-                    if detents > 0 {
-                        selectedIndex = min(apps.count - 1, selectedIndex + 1)
-                    } else {
-                        selectedIndex = max(0, selectedIndex - 1)
-                    }
-                }
-            )
-            .accessibilityLabel("Digital crown")
-        }
-        .foregroundColor(.white)
-        .overlay(alignment: .bottom) {
-            Text("\(volume)%")
-                .font(.system(size: 8, weight: .medium))
-                .foregroundColor(.secondary)
-                .offset(y: 15)
         }
     }
 }
