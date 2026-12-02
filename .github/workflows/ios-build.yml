@@ -3,6 +3,11 @@ name: iOS Build
 on:
   push:
     branches: [main, master, wearcore-port, fix/api20-storage]
+    paths:
+      - "Sources/**"
+      - "project.yml"
+      - "engine/src/**"
+      - ".github/workflows/ios-build.yml"
   pull_request:
     branches: [wearcore-port]
     paths:
