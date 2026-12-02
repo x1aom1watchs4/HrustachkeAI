@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -97,6 +98,18 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
             dependency = resolve_dependency(load_name, original, sysroot)
             verify_arm64(dependency)
             name = dependency.name
+            # Some UTM sysroots contain a byte-for-byte copy of the primary
+            # QEMU dylib. Reuse the already packaged root instead of treating
+            # that duplicate as a second dependency with the same filename.
+            if name == root_name and dependency != source.resolve():
+                digest = lambda path: hashlib.sha256(path.read_bytes()).digest()
+                if digest(dependency) != digest(source):
+                    raise RuntimeError(
+                        f"dependency collides with QEMU runtime name: {dependency}"
+                    )
+                manifest.append(f"deduplicated identical QEMU runtime dependency: {load_name}")
+                run("install_name_tool", "-change", load_name, f"@rpath/{root_name}", str(bundled))
+                continue
             existing = packaged.get(name)
             if existing is not None and existing != dependency:
                 raise RuntimeError(
@@ -104,8 +117,6 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
                 )
             packaged[name] = dependency
             target = root_copy if name == root_name else lib_dir / name
-            if target == root_copy and dependency != source.resolve():
-                raise RuntimeError(f"dependency collides with QEMU runtime name: {name}")
             if not target.exists():
                 shutil.copy2(dependency, target)
                 run("install_name_tool", "-id", f"@rpath/{name}", str(target))
