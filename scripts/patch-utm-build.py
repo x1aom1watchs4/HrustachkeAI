@@ -10,6 +10,10 @@ TARGET_PATTERN = re.compile(
     r'(?m)^(?P<prefix>[ \t]*TCI_BUILD_FLAGS="[^"\n]*--target-list=)'
     r'(?P<targets>[^"\s]+)(?P<suffix>[^"\n]*")\s*$'
 )
+VERSION_CHECK_BLOCK = "version_check() {\n    [ \"$1\" = \"$(echo \"$1\\n$2\" | sort -V | head -n1)\" ]\n}"
+VERSION_CHECK_MARKER = "# WearCore portable version comparison."
+PORTABLE_VERSION_CHECK = "# WearCore portable version comparison.\nversion_check() {\n    # macOS ships BSD sort, which does not support GNU sort's -V option.\n    # Compare numeric dotted versions with POSIX awk instead.\n    awk -v required=\"$1\" -v actual=\"$2\" '\n        BEGIN {\n            if (required !~ /^[0-9]+([.][0-9]+)*$/ ||\n                actual !~ /^[0-9]+([.][0-9]+)*$/) {\n                exit 1\n            }\n            required_count = split(required, required_parts, \".\")\n            actual_count = split(actual, actual_parts, \".\")\n            count = required_count > actual_count ? required_count : actual_count\n            for (i = 1; i <= count; i++) {\n                required_part = i <= required_count ? required_parts[i] + 0 : 0\n                actual_part = i <= actual_count ? actual_parts[i] + 0 : 0\n                if (actual_part > required_part) exit 0\n                if (actual_part < required_part) exit 1\n            }\n            exit 0\n        }\n    '\n}"
+
 DOWNLOAD_ANCHOR = (
     'if [ -z "$REBUILD" ]; then\n'
     '    download_all\n'
@@ -46,6 +50,16 @@ def patch_build_script(path: Path) -> bool:
         targets.insert(0, "arm-softmmu")
         replacement = match.group("prefix") + ",".join(targets) + match.group("suffix")
         updated = updated[:match.start()] + replacement + updated[match.end():]
+
+    if VERSION_CHECK_MARKER not in updated:
+        if updated.count(VERSION_CHECK_BLOCK) != 1:
+            raise ValueError(
+                "could not find the unique upstream bison version check in the pinned "
+                "UTM build script; refusing an unsafe compatibility patch"
+            )
+        updated = updated.replace(VERSION_CHECK_BLOCK, PORTABLE_VERSION_CHECK, 1)
+    elif "sort -V" in updated:
+        raise ValueError("portable version check marker exists but GNU sort dependency remains")
 
     if MARKER not in updated:
         if updated.count(DOWNLOAD_ANCHOR) != 1:

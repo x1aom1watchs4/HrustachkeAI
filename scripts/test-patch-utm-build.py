@@ -12,7 +12,10 @@ if SPEC is None or SPEC.loader is None:
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
-FIXTURE = '''TCI_BUILD_FLAGS="--enable-tcg-threaded-interpreter --target-list=aarch64-softmmu,i386-softmmu,x86_64-softmmu --extra-cflags=-Wno-unused-command-line-argument"
+FIXTURE = '''version_check() {
+    [ "$1" = "$(echo "$1\\n$2" | sort -V | head -n1)" ]
+}
+TCI_BUILD_FLAGS="--enable-tcg-threaded-interpreter --target-list=aarch64-softmmu,i386-softmmu,x86_64-softmmu --extra-cflags=-Wno-unused-command-line-argument"
 if [ -z "$REBUILD" ]; then
     download_all
 fi
@@ -30,6 +33,9 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert "--target-list=arm-softmmu,aarch64-softmmu,i386-softmmu,x86_64-softmmu" in patched
         assert MODULE.MARKER in patched
         assert 'integrate-qemu-goldfish.py' in patched
+        assert MODULE.VERSION_CHECK_MARKER in patched
+        assert "sort -V" not in patched
+        assert "required_part" in patched
         assert patched.index("download_all") < patched.index("integrate-qemu-goldfish.py")
         assert MODULE.patch_build_script(path) is False
         assert path.read_text(encoding="utf-8") == patched
