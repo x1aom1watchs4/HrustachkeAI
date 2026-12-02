@@ -596,7 +596,7 @@ final class WearQemuRuntime: ObservableObject {
         }
 
         let byteCount = Int(stride) * Int(height)
-        guard byteCount > 0, byteCount <= pixels.count else { return }
+        guard byteCount > 0, byteCount <= framebufferPixelBuffer.count else { return }
         let pixels = Data(framebufferPixelBuffer.prefix(byteCount))
         guard let image = Self.makeImage(pixels: pixels,
                                          width: Int(width),
