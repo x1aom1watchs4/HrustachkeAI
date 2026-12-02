@@ -40,6 +40,23 @@ def verify_arm64(binary: Path) -> None:
         raise RuntimeError(f"{binary} does not contain arm64 (found {sorted(archs)})")
 
 
+def verify_qemu_entrypoints(binary: Path) -> None:
+    symbols = run("nm", "-gU", str(binary))
+    exported = {
+        line.split()[-1].lstrip("_")
+        for line in symbols.splitlines()
+        if line.split()
+    }
+    if "main" in exported:
+        return
+    required = {"qemu_init", "qemu_main_loop", "qemu_cleanup"}
+    missing = required - exported
+    if missing:
+        raise RuntimeError(
+            f"{binary.name} has no main() and is missing QEMU entrypoints: {sorted(missing)}"
+        )
+
+
 def resolve(load_name: str, current: Path, app: Path, frameworks: Path) -> Path:
     if load_name.startswith("@rpath/"):
         return frameworks / Path(load_name[len("@rpath/"):]).name
@@ -71,6 +88,8 @@ def verify_bundle(app: Path) -> int:
             raise FileNotFoundError(f"required app bundle item is missing: {path}")
 
     verify_arm64(executable)
+    verify_arm64(qemu)
+    verify_qemu_entrypoints(qemu)
     if "@executable_path/Frameworks" not in rpaths(executable):
         raise RuntimeError("main app executable is missing @executable_path/Frameworks rpath")
 
