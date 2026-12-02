@@ -184,7 +184,7 @@ final class WearQemuRuntime: ObservableObject {
             var errorBuffer = [CChar](repeating: 0, count: 1024)
             let result = libraryURL.path.withCString { path in
                 framebufferURL.path.withCString { framebufferPath in
-                    argv.withUnsafeBufferPointer { argvBuffer in
+                    argv.withUnsafeMutableBufferPointer { argvBuffer in
                         errorBuffer.withUnsafeMutableBufferPointer { error in
                             wc_qemu_process_start(
                                 process,
