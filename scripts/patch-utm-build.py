@@ -7,20 +7,20 @@ import sys
 
 MARKER = "# WearCore Goldfish integration hook (managed by WearCore)."
 TARGET_PATTERN = re.compile(
-    r'(?m)^(?P<prefix>[ \\t]*TCI_BUILD_FLAGS="[^"\\n]*--target-list=)'
-    r'(?P<targets>[^"\\s]+)(?P<suffix>[^"\\n]*")\\s*$'
+    r'(?m)^(?P<prefix>[ \t]*TCI_BUILD_FLAGS="[^"\n]*--target-list=)'
+    r'(?P<targets>[^"\s]+)(?P<suffix>[^"\n]*")\s*$'
 )
 DOWNLOAD_ANCHOR = (
-    'if [ -z "$REBUILD" ]; then\\n'
-    '    download_all\\n'
-    'fi\\n'
+    'if [ -z "$REBUILD" ]; then\n'
+    '    download_all\n'
+    'fi\n'
 )
 HOOK = (
-    MARKER + "\\n"
-    'if [ -n "${WEARCORE_QEMU_SOURCE_ROOT:-}" ]; then\\n'
-    '    command -v python3 >/dev/null 2>&1 || { echo "python3 is required for WearCore QEMU integration" >&2; exit 1; }\\n'
-    '    python3 "$WEARCORE_QEMU_SOURCE_ROOT/scripts/integrate-qemu-goldfish.py" "$QEMU_DIR" "$WEARCORE_QEMU_SOURCE_ROOT"\\n'
-    'fi\\n'
+    MARKER + "\n"
+    'if [ -n "${WEARCORE_QEMU_SOURCE_ROOT:-}" ]; then\n'
+    '    command -v python3 >/dev/null 2>&1 || { echo "python3 is required for WearCore QEMU integration" >&2; exit 1; }\n'
+    '    python3 "$WEARCORE_QEMU_SOURCE_ROOT/scripts/integrate-qemu-goldfish.py" "$QEMU_DIR" "$WEARCORE_QEMU_SOURCE_ROOT"\n'
+    'fi\n'
 )
 
 
