@@ -13,47 +13,69 @@ final class WearBootLogStore: ObservableObject {
         return value
     }()
 
+    // QEMU's serial callback will run on an emulator worker thread. Keep all
+    // published state and the partial-line buffer confined to the main queue.
     private var pendingSerialText = ""
 
     func record(_ message: String, level: String = "INFO") {
-        appendLine("\(level) \(message)")
+        onMain { [weak self] in
+            self?.appendLine("\(level) \(message)")
+        }
     }
 
     /// Feed raw bytes from the guest serial console. A ready marker is only
     /// accepted from guest output; app startup or UI state cannot fake it.
     func appendGuestSerial(_ data: Data) {
-        guard let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            return
-        }
-        pendingSerialText += text
-        let pieces = pendingSerialText.components(separatedBy: "\n")
-        pendingSerialText = pieces.last ?? ""
-        for piece in pieces.dropLast() {
-            let line = piece.trimmingCharacters(in: .newlines)
-            appendLine("[GUEST] " + line)
-            if Self.isSystemReadyMarker(line) {
-                markSystemReady()
+        onMain { [weak self] in
+            guard let self,
+                  let text = String(data: data, encoding: .utf8),
+                  !text.isEmpty else {
+                return
+            }
+            self.pendingSerialText += text
+            let pieces = self.pendingSerialText.components(separatedBy: "\n")
+            self.pendingSerialText = pieces.last ?? ""
+            for piece in pieces.dropLast() {
+                let line = piece.trimmingCharacters(in: .newlines)
+                self.appendLine("[GUEST] " + line)
+                if Self.isSystemReadyMarker(line) {
+                    self.markSystemReady()
+                }
             }
         }
     }
 
     /// Explicit completion signal for a future guest property-service bridge.
     func markSystemReady() {
-        guard !systemReady else { return }
-        systemReady = true
-        appendLine("[HOST] Android reported system ready")
-        flushGuestSerial()
+        onMain { [weak self] in
+            guard let self, !self.systemReady else { return }
+            self.systemReady = true
+            self.appendLine("[HOST] Android reported system ready")
+            self.flushGuestSerial()
+        }
     }
 
     func flushGuestSerial() {
-        guard !pendingSerialText.isEmpty else { return }
-        appendLine("[GUEST] " + pendingSerialText)
-        pendingSerialText = ""
+        onMain { [weak self] in
+            guard let self, !self.pendingSerialText.isEmpty else { return }
+            self.appendLine("[GUEST] " + self.pendingSerialText)
+            self.pendingSerialText = ""
+        }
     }
 
     func clear() {
-        lines.removeAll(keepingCapacity: true)
-        pendingSerialText = ""
+        onMain { [weak self] in
+            self?.lines.removeAll(keepingCapacity: true)
+            self?.pendingSerialText = ""
+        }
+    }
+
+    private func onMain(_ action: @escaping () -> Void) {
+        if Thread.isMainThread {
+            action()
+        } else {
+            DispatchQueue.main.async(execute: action)
+        }
     }
 
     private func appendLine(_ message: String) {

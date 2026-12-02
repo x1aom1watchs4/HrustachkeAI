@@ -10,6 +10,10 @@ TARGET_PATTERN = re.compile(
     r'(?m)^(?P<prefix>[ \t]*TCI_BUILD_FLAGS="[^"\n]*--target-list=)'
     r'(?P<targets>[^"\s]+)(?P<suffix>[^"\n]*")\s*$'
 )
+VERSION_CHECK_BLOCK = "version_check() {\n    [ \"$1\" = \"$(echo \"$1\\n$2\" | sort -V | head -n1)\" ]\n}"
+VERSION_CHECK_MARKER = "# WearCore portable bison version check."
+PORTABLE_VERSION_CHECK = "# WearCore portable bison version check.\nversion_check() {\n    # Use printf so the two versions are always separate input lines;\n    # echo does not interpret backslash escapes consistently across shells.\n    [ \"$1\" = \"$(printf '%s\\n%s\\n' \"$1\" \"$2\" | sort -V | head -n1)\" ]\n}"
+
 DOWNLOAD_ANCHOR = (
     'if [ -z "$REBUILD" ]; then\n'
     '    download_all\n'
@@ -46,6 +50,15 @@ def patch_build_script(path: Path) -> bool:
         targets.insert(0, "arm-softmmu")
         replacement = match.group("prefix") + ",".join(targets) + match.group("suffix")
         updated = updated[:match.start()] + replacement + updated[match.end():]
+
+    if VERSION_CHECK_MARKER not in updated:
+        if updated.count(VERSION_CHECK_BLOCK) != 1:
+            raise ValueError(
+                "could not find the unique upstream bison version check in the pinned "
+                "UTM build script; refusing an unsafe compatibility patch"
+            )
+        updated = updated.replace(VERSION_CHECK_BLOCK, PORTABLE_VERSION_CHECK, 1)
+
 
     if MARKER not in updated:
         if updated.count(DOWNLOAD_ANCHOR) != 1:

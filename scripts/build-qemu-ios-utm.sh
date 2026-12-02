@@ -32,6 +32,13 @@ command -v git >/dev/null 2>&1 || die "git is required"
 command -v xcodebuild >/dev/null 2>&1 || die "Xcode command line tools are required"
 command -v xcrun >/dev/null 2>&1 || die "xcrun is required"
 command -v brew >/dev/null 2>&1 || die "Homebrew is required"
+# Homebrew marks bison as keg-only on macOS, so its binary may not be
+# visible to UTM's dependency checks even after `brew install bison`.
+bison_prefix="$(brew --prefix bison 2>/dev/null || true)"
+if [ -n "$bison_prefix" ] && [ -x "$bison_prefix/bin/bison" ]; then
+  export PATH="$bison_prefix/bin:$PATH"
+fi
+command -v bison >/dev/null 2>&1 || die "bison >= 2.4 is required; install it with Homebrew"
 
 xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 ||
   die "the iPhoneOS SDK is not installed"
@@ -53,8 +60,10 @@ if [ "$actual" != "$UTM_COMMIT" ]; then
     die "UTM checkout is at $actual; expected pinned commit $UTM_COMMIT (refusing to reset it)"
   fi
   git -C "$checkout" fetch --filter=blob:none origin "$UTM_COMMIT"
-  git -C "$checkout" checkout --detach "$UTM_COMMIT"
 fi
+# A clone created with --no-checkout can already have the pinned commit at
+# HEAD while its working tree is still empty. Always materialize the checkout.
+git -C "$checkout" checkout --detach "$UTM_COMMIT"
 
 [ -f "$checkout/scripts/build_dependencies.sh" ] ||
   die "pinned UTM build script was not found"
@@ -65,9 +74,18 @@ python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_depende
 echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including arm-softmmu."
 echo "The pinned UTM build script will integrate this repository's Goldfish devices before compiling QEMU."
 echo "UTM's build_dependencies.sh installs/builds a substantial third-party dependency set."
+
+# Meson needs a native compiler for build-machine probes and helper tools.
+# The iOS SDK selected by UTM can leak through SDKROOT into the default host
+# clang, causing Meson to try to execute an iOS binary on the macOS runner.
+host_clang="$(xcrun --sdk macosx --find clang)"
+[ -x "$host_clang" ] || die "could not locate the native macOS Clang compiler"
+
 (
   cd "$checkout"
-  WEARCORE_QEMU_SOURCE_ROOT="$repo_root" bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
+  export CC_FOR_BUILD="env -u SDKROOT $host_clang"
+  export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"
+  bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
 )
 
 build_dir="$checkout/build-iOS-TCI-arm64"
