@@ -32,6 +32,13 @@ command -v git >/dev/null 2>&1 || die "git is required"
 command -v xcodebuild >/dev/null 2>&1 || die "Xcode command line tools are required"
 command -v xcrun >/dev/null 2>&1 || die "xcrun is required"
 command -v brew >/dev/null 2>&1 || die "Homebrew is required"
+# Homebrew marks bison as keg-only on macOS, so its binary may not be
+# visible to UTM's dependency checks even after `brew install bison`.
+bison_prefix="$(brew --prefix bison 2>/dev/null || true)"
+if [ -n "$bison_prefix" ] && [ -x "$bison_prefix/bin/bison" ]; then
+  export PATH="$bison_prefix/bin:$PATH"
+fi
+command -v bison >/dev/null 2>&1 || die "bison >= 2.4 is required; install it with Homebrew"
 
 xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 ||
   die "the iPhoneOS SDK is not installed"
