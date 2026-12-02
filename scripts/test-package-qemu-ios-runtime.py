@@ -71,6 +71,24 @@ class RuntimePackagerTests(unittest.TestCase):
         self.assertIn("@rpath/libintl.8.dylib", manifest)
         self.assertTrue(any("install_name_tool" == call[0] and "-change" in call for call in self.calls))
 
+    def test_deduplicates_identical_qemu_runtime_dependency(self):
+        duplicate = self.sysroot / self.source.name
+        duplicate.write_bytes(self.source.read_bytes())
+        self.dep_map[str(self.source.resolve())] = [
+            "@rpath/" + self.source.name,
+            "/usr/lib/libSystem.B.dylib",
+        ]
+        self.dep_map[str(duplicate.resolve())] = []
+        with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
+            MODULE, "run", side_effect=self.fake_run
+        ):
+            MODULE.package(self.source, self.sysroot, self.output)
+
+        self.assertTrue((self.output / self.source.name).is_file())
+        self.assertFalse((self.output / "lib" / self.source.name).exists())
+        manifest = (self.output / "RuntimeManifest.txt").read_text()
+        self.assertIn("deduplicated identical QEMU runtime dependency", manifest)
+
     def test_rejects_unresolved_dependency(self):
         self.dep_map[str(self.source.resolve())] = ["@rpath/libmissing.dylib"]
         with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
