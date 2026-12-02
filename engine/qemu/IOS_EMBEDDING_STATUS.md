@@ -52,6 +52,17 @@ after the build. The result is a candidate iOS QEMU sysroot under
 `sysroot-iOS-TCI-arm64` (with the corresponding build directory
 `build-iOS-TCI-arm64`).
 
+The packaging step is deliberately separate from app integration.
+`scripts/package-qemu-ios-runtime.py` walks the ARM32 dylib's transitive
+Mach-O dependencies with `otool -L`, verifies each bundled dependency is
+arm64, rewrites non-system load names to `@rpath`, and copies only the
+required dependency closure. This avoids shipping every unrelated UTM
+architecture and media/graphics library in the app candidate. Its regression
+test uses a mocked Mach-O toolchain; the real dependency closure is validated
+during the macOS workflow run. The resulting artifact contains the QEMU dylib,
+a minimal `lib/` directory, and `RuntimeManifest.txt`. It is still a build
+artifact, not yet linked or signed into the iOS application.
+
 **Important limitation:** the new integration hook has not yet been proven by
 a completed UTM QEMU 10.0.12 iOS build. QEMU 9.2 and UTM's QEMU 10.0.12 are
 different source revisions; the Meson/Kconfig anchors are verified against the
