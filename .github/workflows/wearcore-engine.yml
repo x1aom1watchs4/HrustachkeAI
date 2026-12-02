@@ -1,3 +1,4 @@
+# Trigger a fresh validation run for the QEMU runtime packaging fixes
 name: WearCore Engine
 
 on:
