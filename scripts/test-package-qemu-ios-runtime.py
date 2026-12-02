@@ -70,6 +70,11 @@ class RuntimePackagerTests(unittest.TestCase):
         manifest = (self.output / "RuntimeManifest.txt").read_text()
         self.assertIn("@rpath/libintl.8.dylib", manifest)
         self.assertTrue(any("install_name_tool" == call[0] and "-change" in call for call in self.calls))
+        self.assertGreaterEqual(
+            sum(1 for call in self.calls if call[0] == "install_name_tool"
+                and "-add_rpath" in call and "@loader_path" in call),
+            3,
+        )
 
     def test_deduplicates_identical_qemu_runtime_dependency(self):
         duplicate = self.sysroot / self.source.name
