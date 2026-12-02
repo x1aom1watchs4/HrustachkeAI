@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integrate the WearCore legacy Goldfish devices into a QEMU source checkout."""
 from pathlib import Path
+import re
 import sys
 
 if len(sys.argv) != 3:
@@ -34,6 +35,30 @@ for source, target in copies.items():
     destination = qemu / target
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text((repo / source).read_text())
+
+# QEMU 10 replaced the legacy NULL-terminated Property array API with
+# device_class_set_props(), which takes an explicit array length and rejects
+# the old DEFINE_PROP_END_OF_LIST() sentinel. Keep the repository sources
+# compatible with QEMU 9.2, and adapt only the copied files for the newer API.
+qdev_core = (qemu / "include/hw/qdev-core.h").read_text()
+if "device_class_set_props_n" in qdev_core:
+    for relative in (
+        "hw/display/goldfish_legacy_fb.c",
+        "hw/misc/goldfish_legacy_mmc.c",
+        "hw/misc/goldfish_legacy_nand.c",
+    ):
+        destination = qemu / relative
+        source = destination.read_text()
+        updated, count = re.subn(
+            r"(?m)^\\s*DEFINE_PROP_END_OF_LIST\\(\\),[ \\t]*\\n",
+            "",
+            source,
+        )
+        if count != 1:
+            raise SystemExit(
+                f"expected one legacy property-list sentinel in {relative}, found {count}"
+            )
+        destination.write_text(updated)
 
 def insert_once(path: Path, needle: str, addition: str) -> None:
     data = path.read_text()
