@@ -25,15 +25,60 @@ final class WearGuestPackageStore: ObservableObject {
     func importFiles(_ urls: [URL]) {
         do {
             let directory = try guestDirectory()
-            var accepted = 0
-            for source in urls {
-                let didAccess = source.startAccessingSecurityScopedResource()
+            var candidates: [URL] = []
+
+            for selectedURL in urls {
+                let didAccess = selectedURL.startAccessingSecurityScopedResource()
                 defer {
-                    if didAccess { source.stopAccessingSecurityScopedResource() }
+                    if didAccess { selectedURL.stopAccessingSecurityScopedResource() }
                 }
 
-                let name = source.lastPathComponent
-                guard Self.requiredFiles.contains(name) || name == Self.cacheFile else { continue }
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(
+                    atPath: selectedURL.path,
+                    isDirectory: &isDirectory
+                ) else {
+                    continue
+                }
+
+                if isDirectory.boolValue {
+                    guard let enumerator = FileManager.default.enumerator(
+                        at: selectedURL,
+                        includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                        options: [.skipsHiddenFiles]
+                    ) else {
+                        continue
+                    }
+                    for case let fileURL as URL in enumerator {
+                        let values = try fileURL.resourceValues(
+                            forKeys: [.isRegularFileKey, .isSymbolicLinkKey]
+                        )
+                        guard values.isRegularFile == true,
+                              values.isSymbolicLink != true else {
+                            continue
+                        }
+                        candidates.append(fileURL)
+                    }
+                } else {
+                    candidates.append(selectedURL)
+                }
+            }
+
+            let acceptedNames = Set(Self.requiredFiles + [Self.cacheFile])
+            let grouped = Dictionary(grouping: candidates.filter {
+                acceptedNames.contains($0.lastPathComponent)
+            }, by: \.lastPathComponent)
+
+            var accepted = 0
+            for name in acceptedNames.sorted() {
+                guard let matches = grouped[name], !matches.isEmpty else { continue }
+                // Prefer the ARM Wear ABI subtree when an SDK archive contains
+                // duplicate filenames for multiple emulator architectures.
+                let source = matches.sorted {
+                    let lhsPreferred = $0.pathComponents.contains("armeabi-v7a")
+                    let rhsPreferred = $1.pathComponents.contains("armeabi-v7a")
+                    return lhsPreferred && !rhsPreferred
+                }.first!
                 try Self.validate(source, named: name)
 
                 let destination = directory.appendingPathComponent(name)
@@ -50,7 +95,7 @@ final class WearGuestPackageStore: ObservableObject {
             }
 
             if accepted == 0 {
-                status = "No recognized guest files selected"
+                status = "No recognized guest files or Android Wear image folder selected"
             } else if isReadyToBoot {
                 status = "Guest kernel, ramdisk and all three ext4 NAND banks are ready"
             } else {
