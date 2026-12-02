@@ -14,6 +14,7 @@ on:
       - "Sources/**"
       - "project.yml"
       - "engine/src/**"
+      - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +22,7 @@ permissions:
 
 concurrency:
   group: ios-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -33,8 +34,15 @@ jobs:
           XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$XCODE_PATH" ]; then sudo xcode-select -s "$XCODE_PATH/Contents/Developer"; fi
           xcodebuild -version
+      - name: Test QEMU process launcher lifecycle and UART pipes
+        run: bash scripts/test-wear-qemu-process.sh
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Verify guest image import integration sources
+        run: |
+          test -s Sources/WearGuestPackageStore.swift
+          grep -q 'guestImportSection' Sources/WearEmulatorView.swift
+          grep -q 'WearGuestPackageStore' Sources/WearEmulatorView.swift
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned iOS app

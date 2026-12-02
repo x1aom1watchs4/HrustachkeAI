@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "WearQemuProcess.h"
 
 #ifdef __cplusplus
 extern "C" {

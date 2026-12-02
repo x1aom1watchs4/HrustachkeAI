@@ -27,11 +27,9 @@ final class WearBootLogStore: ObservableObject {
     /// accepted from guest output; app startup or UI state cannot fake it.
     func appendGuestSerial(_ data: Data) {
         onMain { [weak self] in
-            guard let self,
-                  let text = String(data: data, encoding: .utf8),
-                  !text.isEmpty else {
-                return
-            }
+            guard let self else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            guard !text.isEmpty else { return }
             self.pendingSerialText += text
             let pieces = self.pendingSerialText.components(separatedBy: "\n")
             self.pendingSerialText = pieces.last ?? ""

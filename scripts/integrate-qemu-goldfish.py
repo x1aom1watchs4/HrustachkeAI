@@ -28,6 +28,7 @@ copies = {
     "engine/qemu/goldfish_legacy_pipe.h": "include/hw/misc/goldfish_legacy_pipe.h",
     "engine/qemu/goldfish_legacy_fb.c": "hw/display/goldfish_legacy_fb.c",
     "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
+    "engine/qemu/wearcore_framebuffer.h": "hw/display/wearcore_framebuffer.h",
     "engine/qemu/goldfish_legacy_events.c": "hw/input/goldfish_legacy_events.c",
     "engine/qemu/goldfish_legacy_events.h": "include/hw/input/goldfish_legacy_events.h",
     "engine/qemu/goldfish_wear.c": "hw/arm/goldfish_wear.c",

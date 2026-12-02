@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise legacy Goldfish bus enumeration through QEMU's qtest interface."""
 from pathlib import Path
+import os
+import struct
 import socket
 import json
 import subprocess
@@ -20,6 +22,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="wearcore-qtest-") as temp_dir:
         socket_path = str(Path(temp_dir) / "qtest.sock")
         qmp_path = str(Path(temp_dir) / "qmp.sock")
+        framebuffer_path = Path(temp_dir) / "framebuffer.bin"
+        with framebuffer_path.open("wb") as framebuffer_file:
+            framebuffer_file.truncate(32 + 8 * 1024 * 1024)
+        qemu_env = os.environ.copy()
+        qemu_env["WEARCORE_FB_PATH"] = str(framebuffer_path)
         process = subprocess.Popen(
             [
                 qemu,
@@ -36,6 +43,7 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
+            env=qemu_env,
         )
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         qmp = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -207,12 +215,38 @@ def main() -> int:
             if read(fb + 0x18) != 1:
                 raise AssertionError("framebuffer blank register did not retain value")
             write(fb + 0x18, 0)
+            # Keep the first framebuffer pixel deterministic for the
+            # shared-memory BGRA export assertion below.
+            write(fb + 0x14, 0)
             write(0x00200000, 0xF800, 2)  # One red RGB565 pixel in guest RAM.
             # QEMU_CLOCK_VIRTUAL is disabled while the VM is paused (-S).
             # Start the qtest VM before advancing time so the framebuffer's
             # virtual refresh timer can actually expire.
             qmp_execute("cont")
             command("clock_step 40000000")
+
+            # The iOS app maps this same fixed-layout file and consumes only
+            # even, stable sequence numbers from the QEMU framebuffer writer.
+            shared_frame = framebuffer_path.read_bytes()
+            if len(shared_frame) != 32 + 8 * 1024 * 1024:
+                raise AssertionError("shared framebuffer file size changed")
+            magic, width, height, stride, pixel_format, reserved, sequence = struct.unpack_from(
+                "<6IQ", shared_frame, 0
+            )
+            if (magic, width, height, stride, pixel_format, reserved) != (
+                0x57434642, 320, 320, 1280, 1, 0
+            ):
+                raise AssertionError(
+                    "unexpected shared framebuffer header: "
+                    f"{(hex(magic), width, height, stride, pixel_format, reserved)!r}"
+                )
+            if sequence == 0 or sequence & 1:
+                raise AssertionError(f"shared framebuffer sequence is not stable: {sequence}")
+            if shared_frame[32:36] != bytes((0, 0, 255, 255)):
+                raise AssertionError(
+                    f"shared framebuffer first pixel is not opaque BGRA red: {shared_frame[32:36]!r}"
+                )
+
             fb_status = read(fb + 0x08)
             if (fb_status & 3) != 3:
                 raise AssertionError(
@@ -328,7 +362,7 @@ def main() -> int:
             if read(pic + 0x00) != 0:
                 raise AssertionError("Goldfish input IRQ did not deassert when its FIFO became empty")
 
-            print("PASS: Goldfish bus enumerates bus, TTY, timer, framebuffer, events, RTC and qemu_pipe; RTC reports whole-second host time; framebuffer MMIO/refresh works; timer alarm and PIC IRQ enable/disable work; input device exposes EV_SYN event-type, key/touch and rotary capabilities; QMP-injected touch/ABS/REL events and SYN_REPORT are delivered in order with PIC IRQ signaling; guest-memory name copies and end-of-list reads are safe.")
+            print("PASS: Goldfish bus, RTC, timers, qemu_pipe, QMP touch/crown input, framebuffer MMIO and shared BGRA frame publication are verified.")
             return 0
         finally:
             client.close()
