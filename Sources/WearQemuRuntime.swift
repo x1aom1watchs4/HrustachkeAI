@@ -90,8 +90,10 @@ final class WearQemuRuntime: ObservableObject {
             .appendingPathComponent("qemu-debug.log").path
         let framebufferURL = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("framebuffer.bin")
+        // Darwin AF_UNIX sun_path is limited to 104 bytes. Keep the basename
+        // short because the app-container temporary-directory prefix is long.
         let qmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("wearcore-qmp-\\(UUID().uuidString).sock")
+            .appendingPathComponent("q.sock")
 
         let arguments = [
             "qemu-system-arm",
