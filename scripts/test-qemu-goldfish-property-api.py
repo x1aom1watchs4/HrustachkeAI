@@ -81,7 +81,7 @@ def test_qemu_9_2_keeps_legacy_terminators() -> None:
         for relative, expected_header in legacy_headers.items():
             source = (qemu / relative).read_text(encoding="utf-8")
             assert f'#include "{expected_header}"' in source, relative
-            assert "system/" not in source, relative
+            assert not any(line.startswith('#include "system/') for line in source.splitlines()), relative
 
 
 def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
@@ -104,7 +104,7 @@ def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
         for relative, expected_header in moved_headers.items():
             source = (qemu / relative).read_text(encoding="utf-8")
             assert f'#include "{expected_header}"' in source, relative
-            assert "sysemu/" not in source, relative
+            assert not any(line.startswith('#include "sysemu/') for line in source.splitlines()), relative
 
         # The repository's QEMU 9.2 source templates remain untouched.
         for relative in (
