@@ -11,8 +11,8 @@ TARGET_PATTERN = re.compile(
     r'(?P<targets>[^"\s]+)(?P<suffix>[^"\n]*")\s*$'
 )
 VERSION_CHECK_BLOCK = "version_check() {\n    [ \"$1\" = \"$(echo \"$1\\n$2\" | sort -V | head -n1)\" ]\n}"
-VERSION_CHECK_MARKER = "# WearCore portable version comparison."
-PORTABLE_VERSION_CHECK = "# WearCore portable version comparison.\nversion_check() {\n    # macOS ships BSD sort, which does not support GNU sort's -V option.\n    # Compare numeric dotted versions with POSIX awk instead.\n    awk -v required=\"$1\" -v actual=\"$2\" '\n        BEGIN {\n            if (required !~ /^[0-9]+([.][0-9]+)*$/ ||\n                actual !~ /^[0-9]+([.][0-9]+)*$/) {\n                exit 1\n            }\n            required_count = split(required, required_parts, \".\")\n            actual_count = split(actual, actual_parts, \".\")\n            count = required_count > actual_count ? required_count : actual_count\n            for (i = 1; i <= count; i++) {\n                required_part = i <= required_count ? required_parts[i] + 0 : 0\n                actual_part = i <= actual_count ? actual_parts[i] + 0 : 0\n                if (actual_part > required_part) exit 0\n                if (actual_part < required_part) exit 1\n            }\n            exit 0\n        }\n    '\n}"
+VERSION_CHECK_MARKER = "# WearCore portable bison version check."
+PORTABLE_VERSION_CHECK = "# WearCore portable bison version check.\nversion_check() {\n    # Use printf so the two versions are always separate input lines;\n    # echo does not interpret backslash escapes consistently across shells.\n    [ \"$1\" = \"$(printf '%s\\\\n%s\\\\n' \"$1\" \"$2\" | sort -V | head -n1)\" ]\n}"
 
 DOWNLOAD_ANCHOR = (
     'if [ -z "$REBUILD" ]; then\n'
@@ -58,8 +58,7 @@ def patch_build_script(path: Path) -> bool:
                 "UTM build script; refusing an unsafe compatibility patch"
             )
         updated = updated.replace(VERSION_CHECK_BLOCK, PORTABLE_VERSION_CHECK, 1)
-    elif "sort -V" in updated:
-        raise ValueError("portable version check marker exists but GNU sort dependency remains")
+
 
     if MARKER not in updated:
         if updated.count(DOWNLOAD_ANCHOR) != 1:

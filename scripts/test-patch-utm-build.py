@@ -2,6 +2,7 @@
 """Regression tests for the pinned UTM build-script patch."""
 
 import importlib.util
+import subprocess
 from pathlib import Path
 import tempfile
 
@@ -34,8 +35,9 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert MODULE.MARKER in patched
         assert 'integrate-qemu-goldfish.py' in patched
         assert MODULE.VERSION_CHECK_MARKER in patched
-        assert "sort -V" not in patched
-        assert "required_part" in patched
+        assert "printf" in patched
+        assert "sort -V" in patched
+        assert "echo" not in patched
         assert patched.index("download_all") < patched.index("integrate-qemu-goldfish.py")
         assert MODULE.patch_build_script(path) is False
         assert path.read_text(encoding="utf-8") == patched
@@ -53,9 +55,28 @@ def test_rejects_unknown_utm_layout() -> None:
             raise AssertionError("unknown UTM layout must fail closed")
 
 
+def test_portable_bison_version_check() -> None:
+    script = MODULE.PORTABLE_VERSION_CHECK
+    supported = subprocess.run(
+        ["bash", "-c", script + "\\nversion_check 2.4 3.8.2"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    unsupported = subprocess.run(
+        ["bash", "-c", script + "\\nversion_check 4.0 3.8.2"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert supported.returncode == 0, supported.stderr
+    assert unsupported.returncode != 0, unsupported.stderr
+
+
 def main() -> None:
     test_adds_arm_target_and_integration_hook()
     test_rejects_unknown_utm_layout()
+    test_portable_bison_version_check()
     print("UTM build patch tests passed")
 
 
