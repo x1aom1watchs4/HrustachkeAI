@@ -344,7 +344,12 @@ int wc_qemu_process_poll(WCQemuProcess *process, int *exit_status)
     }
     if (result < 0) {
         if (errno == ECHILD) {
+            /* The child was reaped elsewhere; its real exit status is unknown. */
             process->running = false;
+            process->last_exit_status = -1;
+            if (exit_status) {
+                *exit_status = -1;
+            }
             return 0;
         }
         return -1;
@@ -388,7 +393,7 @@ int wc_qemu_process_stop(WCQemuProcess *process)
         if (result < 0 && errno == ECHILD) {
             /* The polling path already reaped the child; status is undefined. */
             process->running = false;
-            process->last_exit_status = 128 + SIGTERM;
+            process->last_exit_status = -1;
             return 0;
         }
         if (result < 0 && errno != EINTR) {
@@ -400,15 +405,23 @@ int wc_qemu_process_stop(WCQemuProcess *process)
     if (kill(process->pid, SIGKILL) != 0 && errno != ESRCH) {
         return -1;
     }
-    do {
-        if (waitpid(process->pid, &status, 0) >= 0 || errno == ECHILD) {
-            break;
-        }
-    } while (errno == EINTR);
 
-    process->running = false;
-    process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
-                                                  : 128 + SIGKILL;
+    {
+        pid_t waited;
+        do {
+            waited = waitpid(process->pid, &status, 0);
+        } while (waited < 0 && errno == EINTR);
+
+        process->running = false;
+        if (waited == process->pid) {
+            process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
+                                                          : 128 + SIGKILL;
+        } else if (waited < 0 && errno == ECHILD) {
+            process->last_exit_status = -1;
+        } else {
+            return -1;
+        }
+    }
     return 0;
 }
 
