@@ -84,14 +84,14 @@ static bool goldfish_fb_open_shared(void)
     wearcore_fb_shared_fd = open(path, O_RDWR);
     if (wearcore_fb_shared_fd < 0) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "goldfish-fb: cannot open shared framebuffer file %s: %s\\n",
+                      "goldfish-fb: cannot open shared framebuffer file %s: %s\n",
                       path, strerror(errno));
         return false;
     }
     if (fstat(wearcore_fb_shared_fd, &file_info) != 0 ||
         file_info.st_size < (off_t)(WEARCORE_FB_HEADER_SIZE + WEARCORE_FB_CAPACITY)) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "goldfish-fb: shared framebuffer file has an invalid size\\n");
+                      "goldfish-fb: shared framebuffer file has an invalid size\n");
         close(wearcore_fb_shared_fd);
         wearcore_fb_shared_fd = -1;
         return false;
@@ -102,7 +102,7 @@ static bool goldfish_fb_open_shared(void)
                    MAP_SHARED, wearcore_fb_shared_fd, 0);
     if (mapping == MAP_FAILED) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "goldfish-fb: cannot map shared framebuffer: %s\\n",
+                      "goldfish-fb: cannot map shared framebuffer: %s\n",
                       strerror(errno));
         close(wearcore_fb_shared_fd);
         wearcore_fb_shared_fd = -1;
@@ -130,7 +130,7 @@ static void goldfish_fb_publish_shared(DisplaySurface *surface,
     if (stride < width * 4U || byte_count > WEARCORE_FB_CAPACITY ||
         byte_count > wearcore_fb_shared_size - WEARCORE_FB_HEADER_SIZE) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "goldfish-fb: shared framebuffer dimensions exceed capacity\\n");
+                      "goldfish-fb: shared framebuffer dimensions exceed capacity\n");
         return;
     }
 
