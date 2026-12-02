@@ -50,7 +50,7 @@ if "device_class_set_props_n" in qdev_core:
         destination = qemu / relative
         source = destination.read_text()
         updated, count = re.subn(
-            r"(?m)^\s*DEFINE_PROP_END_OF_LIST\(\),[ \t]*\n",
+            r"(?m)^[ \t]*DEFINE_PROP_END_OF_LIST\(\),[ \t]*\n",
             "",
             source,
         )
