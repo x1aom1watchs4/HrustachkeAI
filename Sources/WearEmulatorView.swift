@@ -66,6 +66,9 @@ struct WearEmulatorView: View {
             qemuRuntime.onDiagnostic = { message in
                 bootLog.record(message, level: "QEMU")
             }
+            qemuRuntime.onStopped = {
+                bootLog.flushGuestSerial()
+            }
             if bootLog.lines.isEmpty {
                 bootLog.record("WearCore app started")
                 bootLog.record("Native input-device model initialized")
