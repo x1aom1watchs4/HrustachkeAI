@@ -46,6 +46,7 @@ if [ ! -d "$checkout/.git" ]; then
 fi
 
 checkout=$(cd "$checkout" && pwd)
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 actual=$(git -C "$checkout" rev-parse HEAD 2>/dev/null || true)
 if [ "$actual" != "$UTM_COMMIT" ]; then
   if [ -n "$actual" ]; then
@@ -57,17 +58,27 @@ fi
 
 [ -x "$checkout/scripts/build_dependencies.sh" ] ||
   die "pinned UTM build script was not found"
-echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI."
+
+python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_dependencies.sh" ||
+  die "could not patch UTM to build ARM32 softmmu and integrate the Goldfish machine"
+
+echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including arm-softmmu."
+echo "The pinned UTM build script will integrate this repository's Goldfish devices before compiling QEMU."
 echo "UTM's build_dependencies.sh installs/builds a substantial third-party dependency set."
 (
   cd "$checkout"
-  bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
+  WEARCORE_QEMU_SOURCE_ROOT="$repo_root" bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
 )
 
 build_dir="$checkout/build-iOS-TCI-arm64"
 sysroot_dir="$checkout/sysroot-iOS-TCI-arm64"
+qemu_source="$build_dir/qemu-10.0.12-utm"
 [ -f "$build_dir/BUILD_SUCCESS" ] ||
   die "UTM did not write BUILD_SUCCESS; inspect its build output"
+[ -f "$qemu_source/hw/arm/goldfish_wear.c" ] ||
+  die "the UTM QEMU source tree is missing the integrated goldfish-wear machine"
+[ -f "$qemu_source/hw/misc/goldfish_legacy_pipe.c" ] ||
+  die "the UTM QEMU source tree is missing the integrated Goldfish qemu_pipe device"
 [ -d "$sysroot_dir/lib" ] ||
   die "expected UTM iOS sysroot library directory is missing: $sysroot_dir/lib"
 
