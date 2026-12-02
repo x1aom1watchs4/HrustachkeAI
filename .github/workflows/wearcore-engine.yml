@@ -142,7 +142,13 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
 
       - name: Install UTM build prerequisites
-        run: brew install cmake meson ninja pkg-config llvm
+        run: |
+          brew install cmake meson ninja pkg-config llvm spirv-llvm-translator libxcb libxrandr glib libgpg-error gettext bison
+          python3 -m venv "$RUNNER_TEMP/utm-python"
+          source "$RUNNER_TEMP/utm-python/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install six pyparsing setuptools pyyaml distlib mako
+          echo "$RUNNER_TEMP/utm-python/bin" >> "$GITHUB_PATH"
 
       - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
         run: |
