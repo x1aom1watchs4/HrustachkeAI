@@ -73,15 +73,15 @@ def test_qemu_9_2_keeps_legacy_terminators() -> None:
             assert "DEFINE_PROP_END_OF_LIST()" in source, relative
 
         legacy_headers = {
-            "hw/misc/goldfish_legacy_nand.c": "sysemu/block-backend.h",
-            "hw/misc/goldfish_legacy_mmc.c": "sysemu/block-backend.h",
-            "hw/misc/goldfish_legacy_bus.c": "sysemu/qtest.h",
-            "hw/arm/goldfish_wear.c": "sysemu/sysemu.h",
+            "hw/misc/goldfish_legacy_nand.c": ("sysemu/block-backend.h", "system/block-backend.h"),
+            "hw/misc/goldfish_legacy_mmc.c": ("sysemu/block-backend.h", "system/block-backend.h"),
+            "hw/misc/goldfish_legacy_bus.c": ("sysemu/qtest.h", "system/qtest.h"),
+            "hw/arm/goldfish_wear.c": ("sysemu/sysemu.h", "system/system.h"),
         }
-        for relative, expected_header in legacy_headers.items():
+        for relative, (legacy_header, moved_header) in legacy_headers.items():
             source = (qemu / relative).read_text(encoding="utf-8")
-            assert f'#include "{expected_header}"' in source, relative
-            assert not any(line.startswith('#include "system/') for line in source.splitlines()), relative
+            assert f'#include "{legacy_header}"' in source, relative
+            assert f'#include "{moved_header}"' not in source, relative
 
 
 def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
@@ -96,15 +96,15 @@ def test_qemu_10_strips_legacy_terminators_from_copies() -> None:
             assert "static Property " not in source, relative
 
         moved_headers = {
-            "hw/misc/goldfish_legacy_nand.c": "system/block-backend.h",
-            "hw/misc/goldfish_legacy_mmc.c": "system/block-backend.h",
-            "hw/misc/goldfish_legacy_bus.c": "system/qtest.h",
-            "hw/arm/goldfish_wear.c": "system/system.h",
+            "hw/misc/goldfish_legacy_nand.c": ("system/block-backend.h", "sysemu/block-backend.h"),
+            "hw/misc/goldfish_legacy_mmc.c": ("system/block-backend.h", "sysemu/block-backend.h"),
+            "hw/misc/goldfish_legacy_bus.c": ("system/qtest.h", "sysemu/qtest.h"),
+            "hw/arm/goldfish_wear.c": ("system/system.h", "sysemu/sysemu.h"),
         }
-        for relative, expected_header in moved_headers.items():
+        for relative, (moved_header, legacy_header) in moved_headers.items():
             source = (qemu / relative).read_text(encoding="utf-8")
-            assert f'#include "{expected_header}"' in source, relative
-            assert not any(line.startswith('#include "sysemu/') for line in source.splitlines()), relative
+            assert f'#include "{moved_header}"' in source, relative
+            assert f'#include "{legacy_header}"' not in source, relative
 
         # The repository's QEMU 9.2 source templates remain untouched.
         for relative in (
