@@ -228,7 +228,7 @@ struct WearEmulatorView: View {
                 Button {
                     showGuestImporter = true
                 } label: {
-                    Label("Import guest images and cache", systemImage: "square.and.arrow.down")
+                    Label("Choose image folder or files", systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
