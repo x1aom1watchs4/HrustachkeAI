@@ -46,7 +46,18 @@ class RuntimePackagerTests(unittest.TestCase):
         def fake_run(*args):
             self.calls.append(args)
             if args[0] == "otool":
-                binary = str(Path(args[-1]).resolve())
+                binary_path = Path(args[-1])
+                binary = str(binary_path.resolve())
+                # The packager invokes otool on copies in its output folder.
+                # Resolve those paths back to the original fixture binaries.
+                if binary not in self.dep_map:
+                    candidate = str((self.sysroot / binary_path.name).resolve())
+                    if candidate in self.dep_map:
+                        binary = candidate
+                    elif binary_path.name == self.source.name:
+                        binary = str(self.source.resolve())
+                if binary not in self.dep_map:
+                    raise AssertionError(f"unexpected otool target in test: {binary_path}")
                 return "binary:\n" + "".join(
                     f"\t{dep} (compatibility version 1.0.0, current version 1.0.0)\n"
                     for dep in self.dep_map[binary]
