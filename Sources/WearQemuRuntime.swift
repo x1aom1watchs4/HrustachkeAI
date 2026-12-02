@@ -269,7 +269,7 @@ final class WearQemuRuntime: ObservableObject {
 
     private func startPolling(process: OpaquePointer) {
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
         timer.setEventHandler { [weak self] in
             guard let self else {
                 timer.cancel()
@@ -301,7 +301,7 @@ final class WearQemuRuntime: ObservableObject {
 
     private func startFramebufferPolling() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.1, repeating: 1.0 / 30.0)
+        timer.schedule(deadline: .now() + .milliseconds(33), repeating: .milliseconds(33))
         timer.setEventHandler { [weak self] in
             self?.consumeFramebuffer()
         }
@@ -340,7 +340,7 @@ final class WearQemuRuntime: ObservableObject {
 
         let byteCount = Int(stride) * Int(height)
         guard byteCount > 0, byteCount <= pixels.count else { return }
-        pixels.count = byteCount
+        pixels = Data(pixels.prefix(byteCount))
         guard let image = Self.makeImage(pixels: pixels,
                                          width: Int(width),
                                          height: Int(height),
