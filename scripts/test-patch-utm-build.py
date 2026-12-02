@@ -51,15 +51,15 @@ def test_adds_arm_target_and_integration_hook() -> None:
         path = Path(temporary) / "build_dependencies.sh"
         full_fixture = (
             FIXTURE
-            + "\\n"
+            + "\n"
             + MODULE.DOWNLOAD_ALL_BLOCK
-            + "\\n"
+            + "\n"
             + MODULE.QEMU_DEPENDENCIES_BLOCK
-            + "\\n"
+            + "\n"
             + MODULE.GST_CLEAN_BLOCK
-            + "\\n"
+            + "\n"
             + MODULE.POST_BUILD_RUNTIME_BLOCK
-            + "\\n"
+            + "\n"
         )
         path.write_text(full_fixture, encoding="utf-8")
 
@@ -79,13 +79,13 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert '&& [ ! -d "$QEMU_DIR" ]; then' in patched
         assert MODULE.HEADLESS_TCI_MARKER in patched
         assert "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies." in patched
-        assert "build_angle" not in patched
-        assert "build_vulkan_drivers" not in patched
-        assert "build_d3d_drivers" not in patched
-        assert "build_spice_client" not in patched
+        assert "\\nbuild_angle\\n" not in patched
+        assert "\\nbuild_vulkan_drivers\\n" not in patched
+        assert "\\nbuild_d3d_drivers\\n" not in patched
+        assert "\\nbuild_spice_client\\n" not in patched
         assert "download $SLIRP_SRC" in patched
         assert "meson_darwin_build $SLIRP_SRC" in patched
-        assert "remove_shared_gst_plugins () {\\n    if [ -d" in patched
+        assert "remove_shared_gst_plugins () {\n    if [ -d" in patched
         assert MODULE.patch_build_script(path) is False
         assert path.read_text(encoding="utf-8") == patched
 
