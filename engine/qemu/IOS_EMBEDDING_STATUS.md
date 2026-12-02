@@ -6,13 +6,13 @@ The iOS application is still **not a verified Android Wear emulator**. The repos
 
 Implemented in the current feature branch:
 
-- `Sources/WearGuestPackageStore.swift` imports `kernel-qemu`, `ramdisk.img`, `system.img`, `userdata.img`, and an optional `cache.img`. It validates the ARM zImage marker, gzip ramdisk signature, ext4 superblock and image alignment, then copies the files into app-owned Application Support storage and restores them on later launches.
+- `Sources/WearGuestPackageStore.swift` imports `kernel-qemu`, `ramdisk.img`, `system.img`, `userdata.img`, `cache.img`, and an optional raw `sdcard.img`. It validates the ARM zImage marker, gzip ramdisk signature, ext4 superblock, image alignment and SD-card sector size, then copies the files into app-owned Application Support storage and restores them on later launches.
 - `Sources/WearQemuProcess.c/.h` loads UTM's QEMU dylib with `dlopen`, starts its supported entry point in a child process, exposes stdout/stderr pipes, polls process exit, and implements stop/cleanup.
-- `Sources/WearQemuRuntime.swift` owns that process, passes the Goldfish board and guest image paths, forwards guest serial output to `WearBootLogStore`, and reads a shared framebuffer buffer.
+- `Sources/WearQemuRuntime.swift` owns that process, passes the Goldfish board and guest image paths, supports the optional `wear-sdcard` MMC backend and an editable provisional kernel command line, forwards guest serial output to `WearBootLogStore`, and reads a shared framebuffer buffer.
 - `engine/qemu/goldfish_legacy_fb.c` contains an experimental shared-memory BGRA framebuffer publisher. The protocol is defined in `engine/qemu/wearcore_framebuffer.h`; the C reader checks frame sequence consistency before Swift turns pixels into a `UIImage`.
 - QEMU's QMP Unix socket is used for touchscreen ABS/BTN events, power/volume key events and crown wheel events. These are sent to the Goldfish legacy input handler in `engine/qemu/goldfish_legacy_events.c`.
 - `Sources/WearEmulatorView.swift` now has guest-image import, start/stop controls, QEMU/serial status, a live-frame display path, and QMP-backed touch/button/crown controls. Its local watch-face preview remains a fallback until a guest frame arrives.
-- `.github/workflows/wearcore-engine.yml` contains a macOS process/framebuffer test, the pinned UTM iOS TCI build, and a dependent job intended to embed the QEMU dylib/dependencies plus a generated ext4 cache image into an unsigned IPA.
+- `.github/workflows/wearcore-engine.yml` contains process/framebuffer tests, Unix QMP handshake/input tests, the pinned UTM iOS TCI build, and a dependent job intended to embed the QEMU dylib/dependencies plus a generated ext4 cache image into an unsigned IPA. A bundle verifier checks arm64 slices, `@loader_path` resolution and cache format before packaging.
 
 These are source-level implementation claims, not test results. The latest feature-branch CI must compile these files and pass the QEMU process/framebuffer tests. The pinned UTM QEMU build must separately succeed before the runtime-enabled IPA job can run.
 
@@ -123,7 +123,9 @@ instead of calling QEMU's main loop on the SwiftUI thread:
    QMP socket path in the app's temporary directory.
 3. `WearQemuProcess.c` loads `libqemu-arm-softmmu.dylib`, forks the child,
    sets `WEARCORE_FB_PATH`, connects stdin/stdout/stderr pipes, and launches
-   QEMU. The process is polled and can be stopped by the parent.
+   QEMU. The process is polled and can be stopped by the parent. The parent
+   preserves QEMU's QMP Unix socket after launch and only removes stale socket
+   files before starting a new process.
 4. QEMU's `-serial stdio` output is delivered to `WearBootLogStore`.
    QMP `input-send-event` commands deliver touchscreen, keyboard and wheel
    events to the Goldfish input device.
@@ -161,6 +163,9 @@ References:
       process polling, stop and cleanup.
 - [x] Add source for a shared framebuffer protocol and Swift display path.
 - [x] Add source for QMP touch, key and crown input routing.
+- [x] Add optional raw SD-card import and an editable guest kernel command line.
+- [x] Add host regression coverage for shared BGRA frame publication and Unix QMP input.
+- [x] Add a runtime bundle dependency/rpath verifier for the unsigned IPA job.
 - [ ] Pass the latest macOS iOS compile and process/framebuffer regression tests.
 - [ ] Complete the pinned UTM QEMU 10.0.12 `ios-tci` build with
       `arm-softmmu` and the Goldfish machine integrated.
