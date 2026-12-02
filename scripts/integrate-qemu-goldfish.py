@@ -61,6 +61,15 @@ if "DEFINE_PROP_END_OF_LIST" not in properties_header:
         destination.write_text(updated)
         print(f"Adapted {relative} for QEMU 10 property-array API.")
 
+def insert_once(path: Path, needle: str, addition: str) -> None:
+    data = path.read_text()
+    if addition.strip() in data:
+        return
+    if needle not in data:
+        raise SystemExit(f"expected integration anchor missing in {path}: {needle!r}")
+    path.write_text(data.replace(needle, needle + addition, 1))
+
+
 # The machine Kconfig symbol is defined once in hw/arm/Kconfig and consumed
 # by the device and machine Meson source sets.
 insert_once(qemu / "hw/intc/meson.build",
