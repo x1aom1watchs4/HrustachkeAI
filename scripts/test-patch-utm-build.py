@@ -13,7 +13,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 FIXTURE = '''version_check() {
-    [ "$1" = "$(echo "$1\\n$2" | sort -V | head -n1)" ]
+    [ "$1" = "$(echo "$1\n$2" | sort -V | head -n1)" ]
 }
 TCI_BUILD_FLAGS="--enable-tcg-threaded-interpreter --target-list=aarch64-softmmu,i386-softmmu,x86_64-softmmu --extra-cflags=-Wno-unused-command-line-argument"
 if [ -z "$REBUILD" ]; then
