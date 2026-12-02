@@ -1,0 +1,109 @@
+import Foundation
+import Combine
+
+/// Imports and validates the four Android Wear API 20 guest images.
+/// This prepares app-owned inputs; it deliberately does not claim to boot them.
+final class WearGuestPackageStore: ObservableObject {
+    static let requiredFiles = ["kernel-qemu", "ramdisk.img", "system.img", "userdata.img"]
+
+    @Published private(set) var importedFiles: [String: URL] = [:]
+    @Published private(set) var status = "No guest files imported"
+
+    var missingFiles: [String] {
+        Self.requiredFiles.filter { importedFiles[$0] == nil }
+    }
+
+    var isComplete: Bool { missingFiles.isEmpty }
+
+    func importFiles(_ urls: [URL]) {
+        do {
+            let directory = try guestDirectory()
+            var accepted = 0
+            for source in urls {
+                let didAccess = source.startAccessingSecurityScopedResource()
+                defer {
+                    if didAccess { source.stopAccessingSecurityScopedResource() }
+                }
+
+                let name = source.lastPathComponent
+                guard Self.requiredFiles.contains(name) else { continue }
+                try Self.validate(source, named: name)
+
+                let destination = directory.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.copyItem(at: source, to: destination)
+                importedFiles[name] = destination
+                accepted += 1
+            }
+
+            if accepted == 0 {
+                status = "No recognized guest files selected"
+            } else if isComplete {
+                status = "All four guest images imported and validated"
+            } else {
+                status = "Imported \(accepted) file(s); missing: \(missingFiles.joined(separator: ", "))"
+            }
+        } catch {
+            status = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func guestDirectory() throws -> URL {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let directory = support.appendingPathComponent("WearGuest", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private static func validate(_ url: URL, named name: String) throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+
+        switch name {
+        case "kernel-qemu":
+            try handle.seek(toOffset: 0x24)
+            guard try handle.read(upToCount: 4) == Data([0x18, 0x28, 0x6f, 0x01]) else {
+                throw ImportError.invalidKernel
+            }
+        case "ramdisk.img":
+            guard try handle.read(upToCount: 2) == Data([0x1f, 0x8b]) else {
+                throw ImportError.invalidRamdisk
+            }
+        case "system.img", "userdata.img":
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+            guard size > 0, size % 32768 == 0 else { throw ImportError.invalidImageSize(name) }
+            try handle.seek(toOffset: 1080)
+            guard try handle.read(upToCount: 2) == Data([0x53, 0xef]) else {
+                throw ImportError.invalidExt4(name)
+            }
+        default:
+            throw ImportError.unknownFile
+        }
+    }
+
+    private enum ImportError: LocalizedError {
+        case invalidKernel
+        case invalidRamdisk
+        case invalidImageSize(String)
+        case invalidExt4(String)
+        case unknownFile
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidKernel: return "kernel-qemu has no expected ARM zImage signature"
+            case .invalidRamdisk: return "ramdisk.img is not gzip-compressed"
+            case .invalidImageSize(let name): return "\(name) must be non-empty and 32 KiB aligned"
+            case .invalidExt4(let name): return "\(name) does not contain an ext4 superblock signature"
+            case .unknownFile: return "Unrecognized guest file"
+            }
+        }
+    }
+}
