@@ -161,9 +161,9 @@ jobs:
           path: |
             ${{ runner.temp }}/UTM/build-iOS-TCI-arm64
             ${{ runner.temp }}/UTM/sysroot-iOS-TCI-arm64
-          key: wearcore-utm-ios-tci-v1-${{ runner.os }}-3d4b8d8-${{ github.run_id }}-${{ github.run_attempt }}
+          key: wearcore-utm-ios-tci-v2-${{ runner.os }}-3d4b8d8-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            wearcore-utm-ios-tci-v1-${{ runner.os }}-3d4b8d8-
+            wearcore-utm-ios-tci-v2-${{ runner.os }}-3d4b8d8-
 
       - name: Install UTM build prerequisites
         run: |
@@ -177,13 +177,14 @@ jobs:
       - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
         id: build-utm-qemu
         env:
+          NCPU: "1"
           WEARCORE_RESUME_BUILD: ${{ steps.utm-cache.outputs.cache-matched-key != '' && '1' || '0' }}
         run: |
           bash -n scripts/build-qemu-ios-utm.sh
           bash scripts/build-qemu-ios-utm.sh "$RUNNER_TEMP/UTM"
 
       - name: Save reusable UTM dependency build cache
-        if: always() && steps.build-utm-qemu.outcome != 'skipped' && steps.utm-cache.outputs.cache-matched-key != steps.utm-cache.outputs.cache-primary-key
+        if: success() && steps.build-utm-qemu.outcome == 'success' && steps.utm-cache.outputs.cache-matched-key != steps.utm-cache.outputs.cache-primary-key
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
