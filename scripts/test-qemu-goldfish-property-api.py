@@ -46,12 +46,18 @@ def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
 
 
 def run_integration(qemu: Path) -> None:
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(INTEGRATOR), str(qemu), str(ROOT)],
-        check=True,
+        check=False,
         text=True,
         capture_output=True,
     )
+    if result.returncode != 0:
+        raise RuntimeError(
+            "Goldfish integration failed\\n"
+            f"stdout:\\n{result.stdout}\\n"
+            f"stderr:\\n{result.stderr}"
+        )
 
 
 def test_qemu_9_2_keeps_legacy_terminators() -> None:
