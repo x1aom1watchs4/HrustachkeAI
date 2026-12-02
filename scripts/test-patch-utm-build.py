@@ -53,6 +53,15 @@ def test_rejects_unknown_utm_layout() -> None:
             raise AssertionError("unknown UTM layout must fail closed")
 
 
+def test_ios_builder_uses_native_meson_build_compiler() -> None:
+    build_script = MODULE_PATH.with_name("build-qemu-ios-utm.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'xcrun --sdk macosx --find clang' in build_script
+    assert 'export CC_FOR_BUILD="env -u SDKROOT $host_clang"' in build_script
+    assert 'export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"' in build_script
+
+
 def test_portable_bison_version_check() -> None:
     script = MODULE.PORTABLE_VERSION_CHECK
     supported = subprocess.run(
@@ -75,6 +84,7 @@ def main() -> None:
     test_adds_arm_target_and_integration_hook()
     test_rejects_unknown_utm_layout()
     test_portable_bison_version_check()
+    test_ios_builder_uses_native_meson_build_compiler()
     print("UTM build patch tests passed")
 
 

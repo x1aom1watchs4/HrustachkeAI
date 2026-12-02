@@ -74,9 +74,18 @@ python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_depende
 echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including arm-softmmu."
 echo "The pinned UTM build script will integrate this repository's Goldfish devices before compiling QEMU."
 echo "UTM's build_dependencies.sh installs/builds a substantial third-party dependency set."
+
+# Meson needs a native compiler for build-machine probes and helper tools.
+# The iOS SDK selected by UTM can leak through SDKROOT into the default host
+# clang, causing Meson to try to execute an iOS binary on the macOS runner.
+host_clang="$(xcrun --sdk macosx --find clang)"
+[ -x "$host_clang" ] || die "could not locate the native macOS Clang compiler"
+
 (
   cd "$checkout"
-  WEARCORE_QEMU_SOURCE_ROOT="$repo_root" bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
+  export CC_FOR_BUILD="env -u SDKROOT $host_clang"
+  export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"
+  bash ./scripts/build_dependencies.sh -p ios-tci -a arm64
 )
 
 build_dir="$checkout/build-iOS-TCI-arm64"
