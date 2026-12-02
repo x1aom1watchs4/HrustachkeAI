@@ -1,3 +1,4 @@
+#define _DARWIN_C_SOURCE 1
 #include "WearQemuProcess.h"
 
 #include <errno.h>
