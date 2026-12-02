@@ -20,7 +20,7 @@ EOF
 
 die() { echo "build-qemu-ios-utm: error: $*" >&2; exit 2; }
 
-case "\${1:-}" in
+case "${1:-}" in
   -h|--help) usage; exit 0 ;;
   "") ;;
   *) ;;
@@ -36,7 +36,7 @@ command -v brew >/dev/null 2>&1 || die "Homebrew is required"
 xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 ||
   die "the iPhoneOS SDK is not installed"
 
-checkout="\${1:-../UTM}"
+checkout="${1:-../UTM}"
 if [ ! -d "$checkout/.git" ]; then
   if [ -e "$checkout" ]; then
     die "checkout path exists but is not a Git repository: $checkout"
@@ -90,4 +90,4 @@ find "$sysroot_dir" -type f -iname '*qemu*' -print | sort || true
 echo
 echo "Sysroot: $sysroot_dir"
 echo "Build dir: $build_dir"
-echo "This is a QEMU dependency/sysroot build only; Goldfish QEMU 9.2 device sources have not been ported to UTM QEMU 10.0.12 and no app/IPA link is performed."
+echo "The Goldfish machine sources were injected into the UTM QEMU 10.0.12 build. The resulting ARM32 runtime is not yet linked into the app/IPA."
