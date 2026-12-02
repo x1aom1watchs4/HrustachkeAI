@@ -28,6 +28,12 @@ final class WearQemuRuntime: ObservableObject {
     private var framebufferFD: Int32 = -1
     private var framebufferMapping: UnsafeMutableRawPointer?
     private var lastFrameSequence: UInt64 = 0
+    private var qmpFD: Int32 = -1
+    private var qmpSource: DispatchSourceRead?
+    private var qmpSocketPath: String?
+    private var qmpBuffer = Data()
+    private var qmpReady = false
+    private var qmpCommandCounter: UInt64 = 0
 
     init() {
         process = wc_qemu_process_create()
@@ -40,7 +46,9 @@ final class WearQemuRuntime: ObservableObject {
     deinit {
         pollTimer?.cancel()
         framebufferTimer?.cancel()
+        qmpSource?.cancel()
         readSources.forEach { $0.cancel() }
+        closeQMP()
         closeFramebufferMapping()
         if let process {
             wc_qemu_process_destroy(process)
@@ -81,6 +89,8 @@ final class WearQemuRuntime: ObservableObject {
             .appendingPathComponent("qemu-debug.log").path
         let framebufferURL = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("framebuffer.bin")
+        let qmpURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wearcore-qmp-\\(UUID().uuidString).sock")
 
         let arguments = [
             "qemu-system-arm",
@@ -95,6 +105,7 @@ final class WearQemuRuntime: ObservableObject {
             "-display", "none",
             "-serial", "stdio",
             "-monitor", "none",
+            "-qmp", "unix:\\(qmpURL.path),server=on,wait=off",
             "-no-reboot",
             "-d", "guest_errors,unimp",
             "-D", debugLog
@@ -172,12 +183,15 @@ final class WearQemuRuntime: ObservableObject {
             self.attachReader(fd: stderrFD, serial: false)
             self.startPolling(process: process)
             self.startFramebufferPolling()
+            let inputReady = self.connectQMP(path: qmpURL.path)
 
             DispatchQueue.main.async {
                 self.isStarting = false
                 self.isRunning = true
                 self.guestFrame = nil
-                self.status = "QEMU is running; waiting for Android framebuffer and boot markers"
+                self.status = inputReady
+                    ? "QEMU is running; guest input channel connected"
+                    : "QEMU is running; guest input channel unavailable"
             }
         }
     }
@@ -194,6 +208,233 @@ final class WearQemuRuntime: ObservableObject {
                 self.isStarting = false
                 self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
             }
+        }
+    }
+
+
+    /// Send an absolute touchscreen position to the Goldfish guest.
+    /// x and y are normalized to the displayed watch face (0...1).
+    func sendTouch(x: CGFloat, y: CGFloat, down: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.qmpReady else { return }
+            let normalizedX = min(1, max(0, x))
+            let normalizedY = min(1, max(0, y))
+            let guestX = Int((normalizedX * 32767).rounded())
+            let guestY = Int((normalizedY * 32767).rounded())
+            let events: [[String: Any]] = [
+                ["type": "abs", "data": ["axis": "x", "value": guestX]],
+                ["type": "abs", "data": ["axis": "y", "value": guestY]],
+                ["type": "btn", "data": ["button": "left", "down": down]]
+            ]
+            self.sendQMPCommand("input-send-event", arguments: ["events": events])
+        }
+    }
+
+    /// Sends one Android/Linux key event (power, volumeup, volumedown, home, back).
+    func sendKey(_ qcode: String) {
+        queue.async { [weak self] in
+            guard let self, self.qmpReady else { return }
+            let keyValue: [String: Any] = ["type": "qcode", "data": qcode]
+            let events: [[String: Any]] = [
+                ["type": "key", "data": ["key": keyValue, "down": true]],
+                ["type": "key", "data": ["key": keyValue, "down": false]]
+            ]
+            self.sendQMPCommand("input-send-event", arguments: ["events": events])
+        }
+    }
+
+    /// The legacy Goldfish event adapter translates QEMU wheel buttons to REL_WHEEL.
+    func sendCrown(detents: Int) {
+        guard detents != 0 else { return }
+        queue.async { [weak self] in
+            guard let self, self.qmpReady else { return }
+            let button = detents > 0 ? "wheel-up" : "wheel-down"
+            for _ in 0..<min(abs(detents), 12) {
+                let events: [[String: Any]] = [
+                    ["type": "btn", "data": ["button": button, "down": true]],
+                    ["type": "btn", "data": ["button": button, "down": false]]
+                ]
+                self.sendQMPCommand("input-send-event", arguments: ["events": events])
+            }
+        }
+    }
+
+    private func connectQMP(path: String) -> Bool {
+        closeQMP()
+        qmpBuffer.removeAll(keepingCapacity: true)
+        qmpReady = false
+        qmpCommandCounter = 0
+        qmpSocketPath = path
+        try? FileManager.default.removeItem(atPath: path)
+
+        let pathBytes = Array(path.utf8CString)
+        var connectedFD: Int32 = -1
+
+        for _ in 0..<60 {
+            var address = sockaddr_un()
+            address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+            address.sun_family = sa_family_t(AF_UNIX)
+            let pathCapacity = MemoryLayout.size(ofValue: address.sun_path)
+
+            if pathBytes.count > pathCapacity {
+                DispatchQueue.main.async {
+                    self.onDiagnostic?("QMP socket path is too long for AF_UNIX")
+                }
+                return false
+            }
+
+            withUnsafeMutablePointer(to: &address.sun_path) { pathPointer in
+                pathPointer.withMemoryRebound(to: CChar.self, capacity: pathCapacity) { destination in
+                    _ = pathBytes.withUnsafeBufferPointer { source in
+                        memcpy(destination, source.baseAddress!, source.count)
+                    }
+                }
+            }
+
+            let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+            if fd >= 0 {
+                var noSigPipe: Int32 = 1
+                _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE,
+                               &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                let result = withUnsafePointer(to: &address) { addressPointer in
+                    addressPointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                    }
+                }
+                if result == 0 {
+                    connectedFD = fd
+                    break
+                }
+                _ = Darwin.close(fd)
+            }
+            usleep(100_000)
+        }
+
+        guard connectedFD >= 0 else {
+            return false
+        }
+
+        qmpFD = connectedFD
+        let source = DispatchSource.makeReadSource(fileDescriptor: connectedFD, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.readQMPMessage()
+        }
+        source.setCancelHandler {}
+        qmpSource = source
+        source.resume()
+        return true
+    }
+
+    private func readQMPMessage() {
+        guard qmpFD >= 0 else { return }
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        let count = bytes.withUnsafeMutableBytes { rawBuffer in
+            Darwin.read(qmpFD, rawBuffer.baseAddress, rawBuffer.count)
+        }
+
+        if count > 0 {
+            qmpBuffer.append(contentsOf: bytes.prefix(count))
+            let newline = Data([0x0a])
+            while let range = qmpBuffer.range(of: newline) {
+                let line = Data(qmpBuffer[..<range.lowerBound])
+                qmpBuffer.removeSubrange(..<range.upperBound)
+                handleQMPLine(line)
+            }
+        } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+            qmpSource?.cancel()
+            qmpSource = nil
+            if qmpFD >= 0 {
+                _ = Darwin.close(qmpFD)
+                qmpFD = -1
+            }
+            qmpReady = false
+        }
+    }
+
+    private func handleQMPLine(_ data: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let message = object as? [String: Any] else {
+            return
+        }
+
+        if message["QMP"] != nil {
+            sendQMPCommand("qmp_capabilities", arguments: nil, allowBeforeReady: true,
+                           commandID: "wearcore-capabilities")
+            return
+        }
+
+        if let identifier = message["id"] as? String,
+           identifier == "wearcore-capabilities",
+           message["error"] == nil {
+            qmpReady = true
+            return
+        }
+
+        if let error = message["error"] as? [String: Any],
+           let description = error["desc"] as? String {
+            DispatchQueue.main.async {
+                self.onDiagnostic?("QMP: " + description)
+            }
+        }
+    }
+
+    private func sendQMPCommand(_ command: String,
+                                arguments: [String: Any]?,
+                                allowBeforeReady: Bool = false,
+                                commandID: String? = nil) {
+        guard qmpFD >= 0, allowBeforeReady || qmpReady else { return }
+        qmpCommandCounter &+= 1
+        var message: [String: Any] = [
+            "execute": command,
+            "id": commandID ?? "wearcore-\\(qmpCommandCounter)"
+        ]
+        if let arguments {
+            message["arguments"] = arguments
+        }
+
+        do {
+            var payload = try JSONSerialization.data(withJSONObject: message, options: [.sortedKeys])
+            payload.append(contentsOf: [0x0d, 0x0a])
+            let writeResult = payload.withUnsafeBytes { rawBuffer -> Bool in
+                guard let base = rawBuffer.baseAddress else { return false }
+                var offset = 0
+                while offset < rawBuffer.count {
+                    let written = Darwin.send(qmpFD,
+                                              base.advanced(by: offset),
+                                              rawBuffer.count - offset,
+                                              0)
+                    if written < 0 {
+                        if errno == EINTR { continue }
+                        return false
+                    }
+                    if written == 0 { return false }
+                    offset += written
+                }
+                return true
+            }
+            if !writeResult {
+                DispatchQueue.main.async {
+                    self.onDiagnostic?("QMP command send failed")
+                }
+            }
+        } catch {
+            DispatchQueue.main.async {
+                self.onDiagnostic?("Could not encode QMP command: \\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func closeQMP() {
+        qmpSource?.cancel()
+        qmpSource = nil
+        if qmpFD >= 0 {
+            _ = Darwin.close(qmpFD)
+            qmpFD = -1
+        }
+        qmpReady = false
+        if let path = qmpSocketPath {
+            try? FileManager.default.removeItem(atPath: path)
+            qmpSocketPath = nil
         }
     }
 
@@ -389,6 +630,7 @@ final class WearQemuRuntime: ObservableObject {
         framebufferTimer?.cancel()
         framebufferTimer = nil
         readSources.forEach { $0.cancel() }
+        closeQMP()
         readSources.removeAll()
         closeFramebufferMapping()
         if let process {
