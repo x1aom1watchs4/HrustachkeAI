@@ -22,9 +22,6 @@ def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
             if legacy_property_api
             else "/* QEMU 10 explicit property-array length API */\n"
         ),
-        "include/system/block-backend.h": "/* QEMU 10 moved header */\n",
-        "include/system/qtest.h": "/* QEMU 10 moved header */\n",
-        "include/system/system.h": "/* QEMU 10 moved header */\n",
         "hw/arm/meson.build": "arm_ss.add(files('boot.c'))\n",
         "hw/arm/Kconfig": "config ARM_VIRT\n    bool\n",
         "hw/intc/meson.build": "system_ss.add(files('intc.c'))\n",
@@ -39,6 +36,12 @@ def make_qemu_fixture(root: Path, legacy_property_api: bool) -> None:
             "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n"
         ),
     }
+    if not legacy_property_api:
+        files.update({
+            "include/system/block-backend.h": "/* QEMU 10 moved header */\\n",
+            "include/system/qtest.h": "/* QEMU 10 moved header */\\n",
+            "include/system/system.h": "/* QEMU 10 moved header */\\n",
+        })
     for relative, content in files.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -68,6 +71,17 @@ def test_qemu_9_2_keeps_legacy_terminators() -> None:
         for relative in PROPERTY_SOURCES:
             source = (qemu / relative).read_text(encoding="utf-8")
             assert "DEFINE_PROP_END_OF_LIST()" in source, relative
+
+        legacy_headers = {
+            "hw/misc/goldfish_legacy_nand.c": "sysemu/block-backend.h",
+            "hw/misc/goldfish_legacy_mmc.c": "sysemu/block-backend.h",
+            "hw/misc/goldfish_legacy_bus.c": "sysemu/qtest.h",
+            "hw/arm/goldfish_wear.c": "sysemu/sysemu.h",
+        }
+        for relative, expected_header in legacy_headers.items():
+            source = (qemu / relative).read_text(encoding="utf-8")
+            assert f'#include "{expected_header}"' in source, relative
+            assert "system/" not in source, relative
 
 
 def test_qemu_10_strips_legacy_terminators_from_copies() -> None:

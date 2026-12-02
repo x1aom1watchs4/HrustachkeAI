@@ -56,7 +56,7 @@ if [ "$actual" != "$UTM_COMMIT" ]; then
   git -C "$checkout" checkout --detach "$UTM_COMMIT"
 fi
 
-[ -x "$checkout/scripts/build_dependencies.sh" ] ||
+[ -f "$checkout/scripts/build_dependencies.sh" ] ||
   die "pinned UTM build script was not found"
 
 python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_dependencies.sh" ||
