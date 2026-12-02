@@ -96,6 +96,9 @@ final class WearQemuRuntime: ObservableObject {
         // short because the app-container temporary-directory prefix is long.
         let qmpURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("q.sock")
+        // Remove a stale socket before QEMU starts. Do not unlink it later:
+        // QEMU creates and owns this path when its QMP server is initialized.
+        try? FileManager.default.removeItem(at: qmpURL)
 
         let arguments = [
             "qemu-system-arm",
@@ -204,7 +207,7 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     func stop() {
-        guard isRunning else { return }
+        guard isRunning || isStarting else { return }
         status = "Stopping QEMU…"
         queue.async { [weak self] in
             guard let self, let process = self.process else { return }
@@ -272,7 +275,6 @@ final class WearQemuRuntime: ObservableObject {
         qmpReady = false
         qmpCommandCounter = 0
         qmpSocketPath = path
-        try? FileManager.default.removeItem(atPath: path)
 
         let pathBytes = Array(path.utf8CString)
         var connectedFD: Int32 = -1
