@@ -76,6 +76,7 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
     root_name = source.name
     root_copy = output / root_name
     shutil.copy2(source, root_copy)
+    run("install_name_tool", "-id", f"@rpath/{root_name}", str(root_copy))
     queue: list[tuple[Path, Path]] = [(source.resolve(), root_copy)]
     visited: set[Path] = set()
     packaged: dict[str, Path] = {root_name: source.resolve()}
