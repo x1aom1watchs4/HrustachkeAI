@@ -35,6 +35,11 @@ jobs:
           xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Verify guest image import integration sources
+        run: |
+          test -s Sources/WearGuestPackageStore.swift
+          grep -q 'guestImportSection' Sources/WearEmulatorView.swift
+          grep -q 'WearGuestPackageStore' Sources/WearEmulatorView.swift
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned iOS app
