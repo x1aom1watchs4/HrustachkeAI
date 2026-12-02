@@ -65,6 +65,7 @@ jobs:
       - name: Validate UTM iOS QEMU build runner and ARM32 integration patch
         run: |
           bash -n scripts/build-qemu-ios-utm.sh
+          bash scripts/build-qemu-ios-utm.sh --help
           python3 scripts/test-patch-utm-build.py
 
       - name: Compile WearCore native C core for iOS 15 arm64
