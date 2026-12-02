@@ -53,8 +53,10 @@ if [ "$actual" != "$UTM_COMMIT" ]; then
     die "UTM checkout is at $actual; expected pinned commit $UTM_COMMIT (refusing to reset it)"
   fi
   git -C "$checkout" fetch --filter=blob:none origin "$UTM_COMMIT"
-  git -C "$checkout" checkout --detach "$UTM_COMMIT"
 fi
+# A clone created with --no-checkout can already have the pinned commit at
+# HEAD while its working tree is still empty. Always materialize the checkout.
+git -C "$checkout" checkout --detach "$UTM_COMMIT"
 
 [ -f "$checkout/scripts/build_dependencies.sh" ] ||
   die "pinned UTM build script was not found"
