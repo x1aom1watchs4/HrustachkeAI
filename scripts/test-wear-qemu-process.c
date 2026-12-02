@@ -147,7 +147,7 @@ done:
 static int check_framebuffer_copy(void)
 {
     size_t mapping_size = WEARCORE_FB_HEADER_SIZE + 64;
-    uint8_t mapping[WEARCORE_FB_HEADER_SIZE + 64] = { 0 };
+    _Alignas(WCFBSharedHeader) uint8_t mapping[WEARCORE_FB_HEADER_SIZE + 64] = { 0 };
     uint8_t output[64] = { 0 };
     WCFBSharedHeader *header = (WCFBSharedHeader *)mapping;
     uint32_t width = 0, height = 0, stride = 0, format = 0;
