@@ -171,22 +171,24 @@ static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
         (void)unsetenv("WEARCORE_FB_PATH");
     }
 
+    /*
+     * Match UTM's QEMULauncher/Bootstrap.c: call qemu_init when exported,
+     * then install the parent watcher and enter main() or qemu_main_loop().
+     */
+    if (entrypoints->init_fn) {
+        (void)entrypoints->init_fn(argc, argv, (const char **)environ);
+    }
+
     if (pthread_create(&watcher, NULL, watch_parent_termination, NULL) == 0) {
         (void)pthread_detach(watcher);
     }
 
     (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 
-    /*
-     * A normal QEMU shared library may export both main() and qemu_init().
-     * They are alternative entry paths: calling qemu_init() and then main()
-     * would initialize the emulator twice.
-     */
     if (entrypoints->main_fn) {
         _exit(entrypoints->main_fn(argc, argv));
     }
 
-    (void)entrypoints->init_fn(argc, argv, (const char **)environ);
     entrypoints->loop_fn();
     entrypoints->cleanup_fn();
     _exit(0);
