@@ -253,7 +253,10 @@ jobs:
           truncate -s 64M build/guest-assets/cache.img
           MKE2FS="$(find "$(brew --prefix e2fsprogs)" -type f -name mke2fs -print -quit)"
           test -x "$MKE2FS"
-          "$MKE2FS" -t ext4 -F -L cache build/guest-assets/cache.img
+          "$MKE2FS" -t ext4 -F -L cache \
+            -O '^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file' \
+            -E lazy_itable_init=0,lazy_journal_init=0 \
+            build/guest-assets/cache.img
           python3 - <<'PY'
           from pathlib import Path
           image = Path("build/guest-assets/cache.img")
@@ -282,6 +285,10 @@ jobs:
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HrustachkeAI.app"
           test -d "$APP_PATH"
           test -s build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib
+          APP_EXECUTABLE="$APP_PATH/HrustachkeAI"
+          if ! otool -l "$APP_EXECUTABLE" | grep -q '@executable_path/Frameworks'; then
+            install_name_tool -add_rpath '@executable_path/Frameworks' "$APP_EXECUTABLE"
+          fi
           mkdir -p "$APP_PATH/Frameworks"
           cp build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib "$APP_PATH/Frameworks/"
           while IFS= read -r dependency; do
