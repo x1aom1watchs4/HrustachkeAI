@@ -134,6 +134,7 @@ HEADLESS_TCI_DOWNLOAD_ALL = """download_all () {
     download $GCRYPT_SRC
     download $PIXMAN_SRC
     download $OPENSSL_SRC
+    download $SLIRP_SRC
     download $ZSTD_SRC
     download $QEMU_SRC
 }"""
@@ -194,6 +195,7 @@ HEADLESS_TCI_QEMU_DEPENDENCIES = """build_qemu_dependencies () {
     build $GCRYPT_SRC
     build $PIXMAN_SRC
     build_openssl $OPENSSL_SRC
+    meson_darwin_build $SLIRP_SRC
     ZSTD_BASENAME="$(basename $ZSTD_SRC)"
     meson_build "$BUILD_DIR/${ZSTD_BASENAME%.tar.*}/build/meson"
     echo "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies."
@@ -292,8 +294,8 @@ def patch_build_script(path: Path) -> bool:
             raise ValueError(f"could not find the pinned UTM {description} block")
     if HEADLESS_TCI_MARKER not in updated:
         marker_anchor = 'download_all () {'
-        updated = updated.replace(marker_anchor, HEADLESS_TCI_MARKER + "\\n" + marker_anchor, 1)
-    if "echo \\"WearCore ios-tci: skipped TPM" not in updated:
+        updated = updated.replace(marker_anchor, HEADLESS_TCI_MARKER + "\n" + marker_anchor, 1)
+    if "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies." not in updated:
         raise ValueError("WearCore headless TCI dependency profile was not applied")
 
     if updated != original:
