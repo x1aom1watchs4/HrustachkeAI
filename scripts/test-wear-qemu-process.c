@@ -85,7 +85,7 @@ static int check_normal_exit(const char *library_path)
         return 1;
     }
     if (setenv("WC_QEMU_TEST_HANG", "0", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, 3, argv,
+        wc_qemu_process_start(process, library_path, NULL, 3, argv,
                               error, sizeof(error)) != 0) {
         fprintf(stderr, "normal launch failed: %s\n", error);
         goto done;
