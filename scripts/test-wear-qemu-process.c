@@ -187,6 +187,51 @@ done:
     return result;
 }
 
+static int check_already_reaped_poll(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
+    char error[512] = { 0 };
+    char output[1024] = { 0 };
+    int status = 0;
+    int exit_status = 0;
+    pid_t pid;
+    int poll_result;
+    int result = 1;
+
+    if (!process) {
+        fprintf(stderr, "cannot allocate already-reaped poll process handle\\n");
+        return 1;
+    }
+    if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, NULL, 3, argv,
+                              error, sizeof(error)) != 0) {
+        fprintf(stderr, "already-reaped poll launch failed: %s\\n", error);
+        goto done;
+    }
+    if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
+        fprintf(stderr, "QEMU stub did not reach running state: %s\\n", output);
+        goto done;
+    }
+
+    pid = wc_qemu_process_pid(process);
+    if (kill(pid, SIGTERM) != 0 || waitpid(pid, &status, 0) != pid) {
+        fprintf(stderr, "could not externally reap QEMU poll-test child\\n");
+        goto done;
+    }
+    poll_result = wc_qemu_process_poll(process, &exit_status);
+    if (poll_result != 0 || exit_status != 128 + SIGCHLD) {
+        fprintf(stderr, "poll did not report unknown reaped-child status (poll=%d, exit=%d)\\n",
+                poll_result, exit_status);
+        goto done;
+    }
+    result = 0;
+
+done:
+    wc_qemu_process_destroy(process);
+    return result;
+}
+
 static int check_framebuffer_copy(void)
 {
     size_t mapping_size = WEARCORE_FB_HEADER_SIZE + 64;
@@ -255,7 +300,7 @@ int main(int argc, char **argv)
     }
     if (check_framebuffer_copy() != 0 ||
         check_normal_exit(argv[1]) != 0 || check_stop(argv[1]) != 0 ||
-        check_already_reaped_stop(argv[1]) != 0) {
+        check_already_reaped_stop(argv[1]) != 0 ||\n        check_already_reaped_poll(argv[1]) != 0) {
         return 1;
     }
     puts("PASS: QEMU process lifecycle, UART pipe, stop/reap edge case, and framebuffer protocol.");
