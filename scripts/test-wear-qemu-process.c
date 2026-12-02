@@ -216,17 +216,17 @@ static int check_main_entrypoint(const char *library_path)
     int result = 1;
 
     if (!process) {
-        fprintf(stderr, "cannot allocate main-entrypoint process handle\\n");
+        fprintf(stderr, "cannot allocate main-entrypoint process handle\n");
         return 1;
     }
     if (setenv("WC_QEMU_TEST_HANG", "0", 1) != 0 ||
         wc_qemu_process_start(process, library_path, NULL, 3, argv,
                               error, sizeof(error)) != 0) {
-        fprintf(stderr, "main-entrypoint launch failed: %s\\n", error);
+        fprintf(stderr, "main-entrypoint launch failed: %s\n", error);
         goto done;
     }
     if (!drain_until_eof(process, output, sizeof(output))) {
-        fprintf(stderr, "main-entrypoint stub did not close its serial pipe\\n");
+        fprintf(stderr, "main-entrypoint stub did not close its serial pipe\n");
         goto done;
     }
     poll_result = wc_qemu_process_poll(process, &exit_status);
@@ -235,7 +235,7 @@ static int check_main_entrypoint(const char *library_path)
         !strstr(output, "qemu-main") ||
         strstr(output, "guest-uart-ready") ||
         strstr(output, "qemu-cleanup")) {
-        fprintf(stderr, "UTM init/main entrypoint order was incorrect (poll=%d, exit=%d): %s\\n",
+        fprintf(stderr, "UTM init/main entrypoint order was incorrect (poll=%d, exit=%d): %s\n",
                 poll_result, exit_status, output);
         goto done;
     }
