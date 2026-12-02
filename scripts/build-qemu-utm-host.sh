@@ -63,6 +63,7 @@ python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU"
+python3 "$ROOT/scripts/test-qemu-qmp-unix.py" "$QEMU"
 
 echo "PASS: Goldfish ARM machine and qtests compile and run against UTM QEMU 10.0.12."
 echo "LIMITATION: this is a Linux host compatibility build, not an iOS dylib build, IPA link, or Android guest boot."
