@@ -79,10 +79,12 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert '&& [ ! -d "$QEMU_DIR" ]; then' in patched
         assert MODULE.HEADLESS_TCI_MARKER in patched
         assert "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies." in patched
-        assert "\\nbuild_angle\\n" not in patched
-        assert "\\nbuild_vulkan_drivers\\n" not in patched
-        assert "\\nbuild_d3d_drivers\\n" not in patched
-        assert "\\nbuild_spice_client\\n" not in patched
+        assert MODULE.HEADLESS_TCI_QEMU_DEPENDENCIES in patched
+        assert MODULE.POST_BUILD_HEADLESS_RUNTIME in patched
+        assert "build_angle" not in MODULE.HEADLESS_TCI_QEMU_DEPENDENCIES
+        assert "build_vulkan_drivers" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
+        assert "build_d3d_drivers" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
+        assert "build_spice_client" not in MODULE.POST_BUILD_HEADLESS_RUNTIME
         assert "download $SLIRP_SRC" in patched
         assert "meson_darwin_build $SLIRP_SRC" in patched
         assert "remove_shared_gst_plugins () {\n    if [ -d" in patched
