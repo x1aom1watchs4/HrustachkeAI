@@ -11,6 +11,7 @@ final class WearGuestPackageStore: ObservableObject {
     @Published private(set) var status = "No guest files imported"
 
     init() {
+        restoreImportedFiles()
         installBundledCacheImage()
     }
 
@@ -59,6 +60,33 @@ final class WearGuestPackageStore: ObservableObject {
             }
         } catch {
             status = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreImportedFiles() {
+        do {
+            let directory = try guestDirectory()
+            for name in Self.requiredFiles {
+                let url = directory.appendingPathComponent(name)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                try Self.validate(url, named: name)
+                importedFiles[name] = url
+            }
+
+            let cache = directory.appendingPathComponent(Self.cacheFile)
+            if FileManager.default.fileExists(atPath: cache.path) {
+                try Self.validate(cache, named: Self.cacheFile)
+                cacheImageURL = cache
+            }
+
+            if isReadyToBoot {
+                status = "Previously imported guest files restored and validated"
+            } else if !importedFiles.isEmpty || cacheImageURL != nil {
+                let missing = missingFiles + (cacheImageURL == nil ? [Self.cacheFile] : [])
+                status = "Restored saved files; missing: \(missing.joined(separator: ", "))"
+            }
+        } catch {
+            status = "Saved guest files could not be restored: \(error.localizedDescription)"
         }
     }
 
