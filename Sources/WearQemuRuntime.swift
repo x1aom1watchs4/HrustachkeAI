@@ -60,7 +60,8 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     static func bundledRuntimeURL() -> URL? {
-        guard let frameworks = Bundle.main.privateFrameworksURL else { return nil }
+        let frameworks = Bundle.main.privateFrameworksURL
+            ?? Bundle.main.bundleURL.appendingPathComponent("Frameworks", isDirectory: true)
         let library = frameworks.appendingPathComponent("libqemu-arm-softmmu.dylib")
         return FileManager.default.fileExists(atPath: library.path) ? library : nil
     }
