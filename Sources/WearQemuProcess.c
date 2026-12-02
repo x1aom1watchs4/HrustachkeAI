@@ -339,7 +339,12 @@ int wc_qemu_process_poll(WCQemuProcess *process, int *exit_status)
     }
     if (result < 0) {
         if (errno == ECHILD) {
+            /* The child was reaped elsewhere; its exact exit code is unavailable. */
             process->running = false;
+            process->last_exit_status = 128 + SIGCHLD;
+            if (exit_status) {
+                *exit_status = process->last_exit_status;
+            }
             return 0;
         }
         return -1;
@@ -395,15 +400,25 @@ int wc_qemu_process_stop(WCQemuProcess *process)
     if (kill(process->pid, SIGKILL) != 0 && errno != ESRCH) {
         return -1;
     }
+    bool child_reaped = false;
     do {
-        if (waitpid(process->pid, &status, 0) >= 0 || errno == ECHILD) {
+        pid_t waited = waitpid(process->pid, &status, 0);
+        if (waited == process->pid) {
+            child_reaped = true;
             break;
         }
-    } while (errno == EINTR);
+        if (waited < 0 && errno == ECHILD) {
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
+            return -1;
+        }
+    } while (true);
 
     process->running = false;
-    process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
-                                                  : 128 + SIGKILL;
+    process->last_exit_status = child_reaped
+        ? (WIFEXITED(status) ? WEXITSTATUS(status) : 128 + SIGKILL)
+        : 128 + SIGCHLD;
     return 0;
 }
 
