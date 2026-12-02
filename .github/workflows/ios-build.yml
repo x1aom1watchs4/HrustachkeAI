@@ -34,6 +34,8 @@ jobs:
           XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$XCODE_PATH" ]; then sudo xcode-select -s "$XCODE_PATH/Contents/Developer"; fi
           xcodebuild -version
+      - name: Test QEMU process launcher lifecycle and UART pipes
+        run: bash scripts/test-wear-qemu-process.sh
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Verify guest image import integration sources
