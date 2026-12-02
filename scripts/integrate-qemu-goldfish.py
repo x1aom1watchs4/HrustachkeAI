@@ -50,7 +50,7 @@ if "DEFINE_PROP_END_OF_LIST" not in properties_header:
         destination = qemu / relative
         source = destination.read_text()
         updated, count = re.subn(
-            r"(?m)^[ \\t]*DEFINE_PROP_END_OF_LIST\\(\\),[ \\t]*\\n",
+            r"(?m)^[ \t]*DEFINE_PROP_END_OF_LIST\(\),[ \t]*\n",
             "",
             source,
         )
