@@ -12,6 +12,7 @@ final class WearQemuRuntime: ObservableObject {
     @Published private(set) var hasBundledRuntime = false
     @Published private(set) var hasInputConnection = false
     @Published private(set) var guestFrame: UIImage?
+    @Published var kernelCommandLine = "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1"
 
     var onSerial: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
@@ -64,7 +65,9 @@ final class WearQemuRuntime: ObservableObject {
         return FileManager.default.fileExists(atPath: library.path) ? library : nil
     }
 
-    func start(guestFiles: [String: URL], cacheURL: URL) {
+    func start(guestFiles: [String: URL],
+               cacheURL: URL,
+               sdCardURL: URL? = nil) {
         guard !isRunning, !isStarting else { return }
         guard let libraryURL = Self.bundledRuntimeURL() else {
             status = "Cannot start: libqemu-arm-softmmu.dylib is missing from this IPA"
@@ -82,12 +85,18 @@ final class WearQemuRuntime: ObservableObject {
             status = "Cannot start: cache.img is missing"
             return
         }
+        if let sdCardURL,
+           !FileManager.default.fileExists(atPath: sdCardURL.path) {
+            status = "Cannot start: sdcard.img is missing"
+            return
+        }
 
         let kernel = guestFiles["kernel-qemu"]!.path
         let ramdisk = guestFiles["ramdisk.img"]!.path
         let system = guestFiles["system.img"]!.path
         let userdata = guestFiles["userdata.img"]!.path
         let cache = cacheURL.path
+        let kernelAppend = kernelCommandLine.trimmingCharacters(in: .whitespacesAndNewlines)
         let debugLog = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("qemu-debug.log").path
         let framebufferURL = cacheURL.deletingLastPathComponent()
@@ -100,13 +109,13 @@ final class WearQemuRuntime: ObservableObject {
         // QEMU creates and owns this path when its QMP server is initialized.
         try? FileManager.default.removeItem(at: qmpURL)
 
-        let arguments = [
+        var arguments = [
             "qemu-system-arm",
             "-machine", "goldfish-wear",
             "-m", "512M",
             "-kernel", kernel,
             "-initrd", ramdisk,
-            "-append", "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1",
+            "-append", kernelAppend.isEmpty ? "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1" : kernelAppend,
             "-drive", "if=none,id=wear-system,file=\(system),format=raw,readonly=on",
             "-drive", "if=none,id=wear-data,file=\(userdata),format=raw",
             "-drive", "if=none,id=wear-cache,file=\(cache),format=raw",
@@ -118,6 +127,12 @@ final class WearQemuRuntime: ObservableObject {
             "-d", "guest_errors,unimp",
             "-D", debugLog
         ]
+        if let sdCardURL {
+            arguments += [
+                "-drive",
+                "if=none,id=wear-sdcard,file=\(sdCardURL.path),format=raw"
+            ]
+        }
 
         hasInputConnection = false
         isStarting = true
