@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 private enum WearPalette {
     static let background = Color(red: 0.035, green: 0.045, blue: 0.075)
@@ -22,7 +23,9 @@ struct WearEmulatorView: View {
     @State private var batterySaver = false
     @State private var wearCore: WearCoreRuntime?
     @State private var showBootLogs = false
+    @State private var showGuestImporter = false
     @StateObject private var bootLog = WearBootLogStore()
+    @StateObject private var guestPackage = WearGuestPackageStore()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
         ("Assistant", "mic.fill", .cyan),
@@ -40,6 +43,7 @@ struct WearEmulatorView: View {
                 VStack(spacing: 22) {
                     header
                     watchSection
+                    guestImportSection
                     deviceControls
                     systemOverview
                     quickActions
@@ -59,6 +63,15 @@ struct WearEmulatorView: View {
                 bootLog.record("WearCore app started")
                 bootLog.record("Native input-device model initialized")
                 bootLog.record("Guest serial: not connected — QEMU is not embedded in this iOS prototype", level: "WARN")
+            }
+        }
+        .fileImporter(isPresented: $showGuestImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                guestPackage.importFiles(urls)
+                bootLog.record(guestPackage.status, level: guestPackage.isComplete ? "INFO" : "WARN")
+            case .failure(let error):
+                bootLog.record("Guest image import failed: \(error.localizedDescription)", level: "ERROR")
             }
         }
         .sheet(isPresented: $showBootLogs) {
@@ -174,6 +187,48 @@ struct WearEmulatorView: View {
             .background(page == value ? WearPalette.cyan : Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private var guestImportSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("ANDROID WEAR API 20", subtitle: "Import and validate guest image files")
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(WearGuestPackageStore.requiredFiles, id: \.self) { name in
+                    HStack(spacing: 9) {
+                        Image(systemName: guestPackage.importedFiles[name] == nil ? "circle.dashed" : "checkmark.circle.fill")
+                            .foregroundStyle(guestPackage.importedFiles[name] == nil ? WearPalette.muted : WearPalette.mint)
+                        Text(name)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text(guestPackage.importedFiles[name] == nil ? "Missing" : "Validated")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(guestPackage.importedFiles[name] == nil ? WearPalette.muted : WearPalette.mint)
+                    }
+                }
+                Button {
+                    showGuestImporter = true
+                } label: {
+                    Label("Import guest images", systemImage: "square.and.arrow.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(WearPalette.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+                Text(guestPackage.status)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(WearPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Images are copied into app storage. Importing does not start Android: the iOS QEMU runtime is not yet linked.")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.orange.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
     }
 
     private var deviceControls: some View {
