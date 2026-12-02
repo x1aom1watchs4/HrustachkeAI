@@ -73,6 +73,150 @@ BUILD_CONFIGURE_PATCH = (
 QEMU_BUILD_CALL = 'build $QEMU_DIR --cross-prefix="" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 QEMU_BUILD_CALL_PATCH = 'build $QEMU_DIR --cross-prefix="" --host-cc="${CC_FOR_BUILD:-cc}" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 
+HEADLESS_TCI_MARKER = "# WearCore headless TCI dependency profile (managed by WearCore)."
+DOWNLOAD_ALL_BLOCK = """download_all () {
+    [ -d "$BUILD_DIR" ] || mkdir -p "$BUILD_DIR"
+    download $PKG_CONFIG_SRC
+    download $FFI_SRC
+    download $ICONV_SRC
+    download $GETTEXT_SRC
+    download $PNG_SRC
+    download $JPEG_TURBO_SRC
+    download $GLIB_SRC
+    download $GPG_ERROR_SRC
+    download $GCRYPT_SRC
+    download $PIXMAN_SRC
+    download $OPENSSL_SRC
+    download $TPMS_SRC
+    download $SWTPM_SRC
+    download $OPUS_SRC
+    download $SPICE_PROTOCOL_SRC
+    download $SPICE_SERVER_SRC
+    download $JSON_GLIB_SRC
+    download $GST_SRC
+    download $GST_BASE_SRC
+    download $GST_GOOD_SRC
+    download $XML2_SRC
+    download $SOUP_SRC
+    download $PHODAV_SRC
+    download $SPICE_CLIENT_SRC
+    download $ZSTD_SRC
+    download $SLIRP_SRC
+    download $QEMU_SRC
+    if [ -z "$SKIP_USB_BUILD" ]; then
+        download $USB_SRC
+        download $USBREDIR_SRC
+    fi
+    clone $WEBKIT_REPO $WEBKIT_COMMIT "$WEBKIT_SUBDIRS"
+    clone $EPOXY_REPO $EPOXY_COMMIT
+    clone $VULKAN_LOADER_REPO $VULKAN_LOADER_COMMIT
+    clone $VIRGLRENDERER_REPO $VIRGLRENDERER_COMMIT
+    clone $HYPERVISOR_REPO $HYPERVISOR_COMMIT
+    clone $LIBUCONTEXT_REPO $LIBUCONTEXT_COMMIT
+    clone $MESA_REPO $MESA_COMMIT
+    clone $MOLTENVK_REPO $MOLTENVK_COMMIT
+    clone_moltenvk_dependences $MOLTENVK_REPO
+    download $LLVM15_SRC
+    clone $DXMT_REPO $DXMT_COMMIT
+    clone $D3DMETAL_REPO $D3DMETAL_COMMIT
+}"""
+HEADLESS_TCI_DOWNLOAD_ALL = """download_all () {
+    [ -d "$BUILD_DIR" ] || mkdir -p "$BUILD_DIR"
+    # Only fetch libraries used by the headless ARM TCI runtime.
+    download $PKG_CONFIG_SRC
+    download $FFI_SRC
+    download $ICONV_SRC
+    download $GETTEXT_SRC
+    download $PNG_SRC
+    download $JPEG_TURBO_SRC
+    download $GLIB_SRC
+    download $GPG_ERROR_SRC
+    download $GCRYPT_SRC
+    download $PIXMAN_SRC
+    download $OPENSSL_SRC
+    download $ZSTD_SRC
+    download $QEMU_SRC
+}"""
+
+QEMU_DEPENDENCIES_BLOCK = """build_qemu_dependencies () {
+    build $FFI_SRC
+    build $ICONV_SRC
+    gl_cv_onwards_func_strchrnul=future build $GETTEXT_SRC --disable-java
+    build $PNG_SRC
+    build $JPEG_TURBO_SRC
+    meson_build $GLIB_SRC -Dtests=false -Ddtrace=disabled
+    build $GPG_ERROR_SRC
+    build $GCRYPT_SRC
+    build $PIXMAN_SRC
+    build_openssl $OPENSSL_SRC
+    build $TPMS_SRC --disable-shared
+    build $SWTPM_SRC --enable-shared-lib
+    build $OPUS_SRC
+    ZSTD_BASENAME="$(basename $ZSTD_SRC)"
+    meson_build "$BUILD_DIR/${ZSTD_BASENAME%.tar.*}/build/meson"
+    meson_build $GST_SRC -Dtests=disabled -Ddefault_library=both -Dregistry=false
+    meson_build $GST_BASE_SRC -Dtests=disabled -Ddefault_library=both -Dgl=disabled
+    meson_build $GST_GOOD_SRC -Dtests=disabled -Ddefault_library=both
+    meson_build $SPICE_PROTOCOL_SRC
+    meson_build $SPICE_SERVER_SRC -Dlz4=false -Dsasl=false
+    meson_darwin_build $SLIRP_SRC
+    # USB support
+    if [ -z "$SKIP_USB_BUILD" ]; then
+        build $USB_SRC
+        meson_build $USBREDIR_SRC
+    fi
+    # GPU support
+    build_angle
+    meson_build $EPOXY_REPO -Dtests=false -Dglx=no -Degl=yes
+    cmake_build $VULKAN_LOADER_REPO -D UPDATE_DEPS=On
+    # strip the minor versions
+    VULKAN_DYLIB="$PREFIX/lib/libvulkan.1.dylib"
+    mv "$(dirname $VULKAN_DYLIB)/$(readlink $VULKAN_DYLIB)" "$VULKAN_DYLIB"
+    if [ "$PLATFORM" == "macos" ]; then
+        VIRGL_RENDER_SERVER_MODE="process"
+    else
+        VIRGL_RENDER_SERVER_MODE="thread"
+    fi
+    meson_darwin_build $VIRGLRENDERER_REPO -Dtests=false -Dcheck-gl-errors=false -Dvenus=true -Dneptune=true -Dvulkan-dload=false -Drender-server-mode="$VIRGL_RENDER_SERVER_MODE"
+    # Hypervisor for iOS
+    if [ "$PLATFORM" == "ios" ] || [ "$PLATFORM" == "ios_simulator" ]; then
+        build_hypervisor
+    fi
+}"""
+HEADLESS_TCI_QEMU_DEPENDENCIES = """build_qemu_dependencies () {
+    build $FFI_SRC
+    build $ICONV_SRC
+    gl_cv_onwards_func_strchrnul=future build $GETTEXT_SRC --disable-java
+    build $PNG_SRC
+    build $JPEG_TURBO_SRC
+    meson_build $GLIB_SRC -Dtests=false -Ddtrace=disabled
+    build $GPG_ERROR_SRC
+    build $GCRYPT_SRC
+    build $PIXMAN_SRC
+    build_openssl $OPENSSL_SRC
+    ZSTD_BASENAME="$(basename $ZSTD_SRC)"
+    meson_build "$BUILD_DIR/${ZSTD_BASENAME%.tar.*}/build/meson"
+    echo "WearCore ios-tci: skipped TPM, audio, network, Spice, USB and GPU dependencies."
+}"""
+
+POST_BUILD_RUNTIME_BLOCK = """build_spice_client
+build_vulkan_drivers
+build_d3d_drivers
+fixup_all
+remove_shared_gst_plugins # another hack..."""
+POST_BUILD_HEADLESS_RUNTIME = """echo "WearCore ios-tci: skipping UTM GUI, Vulkan and D3D client libraries."
+fixup_all
+remove_shared_gst_plugins # another hack..."""
+
+GST_CLEAN_BLOCK = """remove_shared_gst_plugins () {
+    find "$SYSROOT_DIR/lib/gstreamer-1.0" -name '*.dylib' -exec rm \\{\\} \\;
+}"""
+GST_CLEAN_PATCH = """remove_shared_gst_plugins () {
+    if [ -d "$SYSROOT_DIR/lib/gstreamer-1.0" ]; then
+        find "$SYSROOT_DIR/lib/gstreamer-1.0" -name '*.dylib' -exec rm \\{\\} \\;
+    fi
+}"""
+
 
 
 def patch_build_script(path: Path) -> bool:
@@ -131,6 +275,26 @@ def patch_build_script(path: Path) -> bool:
         updated = updated.replace(DOWNLOAD_ANCHOR, DOWNLOAD_ANCHOR + HOOK, 1)
     elif "patch-qemu-ios-configure.py" not in updated:
         raise ValueError("WearCore integration marker exists but QEMU configure patch hook is incomplete")
+
+
+    # The WearCore TCI guest uses its own shared-memory framebuffer and QMP
+    # input bridge. UTM's ANGLE/Vulkan/VirGL/Spice/GStreamer/D3D frontends are
+    # not used by this headless runtime and dramatically inflate the iOS build.
+    for original_block, patched_block, description in (
+        (DOWNLOAD_ALL_BLOCK, HEADLESS_TCI_DOWNLOAD_ALL, "download_all"),
+        (QEMU_DEPENDENCIES_BLOCK, HEADLESS_TCI_QEMU_DEPENDENCIES, "QEMU dependency profile"),
+        (POST_BUILD_RUNTIME_BLOCK, POST_BUILD_HEADLESS_RUNTIME, "post-build GUI dependencies"),
+        (GST_CLEAN_BLOCK, GST_CLEAN_PATCH, "GStreamer cleanup guard"),
+    ):
+        if original_block in updated:
+            updated = updated.replace(original_block, patched_block, 1)
+        elif patched_block not in updated:
+            raise ValueError(f"could not find the pinned UTM {description} block")
+    if HEADLESS_TCI_MARKER not in updated:
+        marker_anchor = 'download_all () {'
+        updated = updated.replace(marker_anchor, HEADLESS_TCI_MARKER + "\\n" + marker_anchor, 1)
+    if "echo \\"WearCore ios-tci: skipped TPM" not in updated:
+        raise ValueError("WearCore headless TCI dependency profile was not applied")
 
     if updated != original:
         path.write_text(updated, encoding="utf-8")
