@@ -2,8 +2,8 @@
 """Regression tests for the pinned UTM build-script patch."""
 
 import importlib.util
-import subprocess
 from pathlib import Path
+import subprocess
 import tempfile
 
 MODULE_PATH = Path(__file__).with_name("patch-utm-build.py")
@@ -33,11 +33,9 @@ def test_adds_arm_target_and_integration_hook() -> None:
         patched = path.read_text(encoding="utf-8")
         assert "--target-list=arm-softmmu,aarch64-softmmu,i386-softmmu,x86_64-softmmu" in patched
         assert MODULE.MARKER in patched
-        assert 'integrate-qemu-goldfish.py' in patched
+        assert "integrate-qemu-goldfish.py" in patched
         assert MODULE.VERSION_CHECK_MARKER in patched
-        assert "printf" in patched
-        assert "sort -V" in patched
-        assert "echo" not in patched
+        assert "printf '%s\\n%s\\n'" in patched
         assert patched.index("download_all") < patched.index("integrate-qemu-goldfish.py")
         assert MODULE.patch_build_script(path) is False
         assert path.read_text(encoding="utf-8") == patched
@@ -46,7 +44,7 @@ def test_adds_arm_target_and_integration_hook() -> None:
 def test_rejects_unknown_utm_layout() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "build_dependencies.sh"
-        path.write_text("echo 'different UTM build layout'\\n", encoding="utf-8")
+        path.write_text("echo 'different UTM build layout'\n", encoding="utf-8")
         try:
             MODULE.patch_build_script(path)
         except ValueError as error:
@@ -58,13 +56,13 @@ def test_rejects_unknown_utm_layout() -> None:
 def test_portable_bison_version_check() -> None:
     script = MODULE.PORTABLE_VERSION_CHECK
     supported = subprocess.run(
-        ["bash", "-c", script + "\\nversion_check 2.4 3.8.2"],
+        ["bash", "-c", script + "\nversion_check 2.4 3.8.2"],
         check=False,
         capture_output=True,
         text=True,
     )
     unsupported = subprocess.run(
-        ["bash", "-c", script + "\\nversion_check 4.0 3.8.2"],
+        ["bash", "-c", script + "\nversion_check 4.0 3.8.2"],
         check=False,
         capture_output=True,
         text=True,

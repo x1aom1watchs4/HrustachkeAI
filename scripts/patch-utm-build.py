@@ -12,7 +12,7 @@ TARGET_PATTERN = re.compile(
 )
 VERSION_CHECK_BLOCK = "version_check() {\n    [ \"$1\" = \"$(echo \"$1\\n$2\" | sort -V | head -n1)\" ]\n}"
 VERSION_CHECK_MARKER = "# WearCore portable bison version check."
-PORTABLE_VERSION_CHECK = "# WearCore portable bison version check.\nversion_check() {\n    # Use printf so the two versions are always separate input lines;\n    # echo does not interpret backslash escapes consistently across shells.\n    [ \"$1\" = \"$(printf '%s\\\\n%s\\\\n' \"$1\" \"$2\" | sort -V | head -n1)\" ]\n}"
+PORTABLE_VERSION_CHECK = "# WearCore portable bison version check.\nversion_check() {\n    # Use printf so the two versions are always separate input lines;\n    # echo does not interpret backslash escapes consistently across shells.\n    [ \"$1\" = \"$(printf '%s\\n%s\\n' \"$1\" \"$2\" | sort -V | head -n1)\" ]\n}"
 
 DOWNLOAD_ANCHOR = (
     'if [ -z "$REBUILD" ]; then\n'
