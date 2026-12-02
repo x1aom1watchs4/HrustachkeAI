@@ -7,9 +7,9 @@ import sys
 import tempfile
 import time
 
-PAGE = 2048
-OOB = 64
-ERASE_RAW = (PAGE + OOB) * 64
+PAGE = 512
+OOB = 0
+ERASE_RAW = PAGE * 64
 IMAGE_SIZE = ERASE_RAW * 2
 BUS = 0xFF001000
 NAND = 0xFF013000
@@ -23,10 +23,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="wearcore-nand-") as temp_dir:
         image = Path(temp_dir) / "system.nand"
         userdata_image = Path(temp_dir) / "userdata.nand"
+        cache_image = Path(temp_dir) / "cache.nand"
         socket_path = str(Path(temp_dir) / "qtest.sock")
         qemu_log = Path(temp_dir) / "qemu.log"
         image.write_bytes(bytes((i % 251 for i in range(IMAGE_SIZE))))
         userdata_image.write_bytes(bytes([0x5a]) * IMAGE_SIZE)
+        cache_image.write_bytes(bytes([0xff]) * IMAGE_SIZE)
 
         process = subprocess.Popen(
             [
@@ -35,6 +37,7 @@ def main() -> int:
                 "-monitor", "none", "-S",
                 "-drive", f"if=none,id=wear-system,file={image},format=raw",
                 "-drive", f"if=none,id=wear-data,file={userdata_image},format=raw,readonly=on",
+                "-drive", f"if=none,id=wear-cache,file={cache_image},format=raw",
                 "-qtest", f"unix:{socket_path},server=on,wait=off",
                 "-d", "guest_errors", "-D", str(qemu_log),
             ],
@@ -87,19 +90,19 @@ def main() -> int:
                 if op != 8:
                     raise AssertionError(f"unexpected Goldfish bus operation {op}")
                 if read(BUS + 0x10) == NAND:
-                    assert read(BUS + 0x0c) == 0xffffffff, "NAND platform ID must be -1"
-                    assert read(BUS + 0x18) == 13, "NAND IRQ base mismatch"
-                    assert read(BUS + 0x1c) == 1, "NAND IRQ count mismatch"
+                    assert read(BUS + 0x0c) == 0, "classic ARM board NAND device ID must be 0"
+                    assert read(BUS + 0x18) == 0, "NAND must not advertise an IRQ on classic ARM board"
+                    assert read(BUS + 0x1c) == 0, "NAND IRQ count must be zero on classic ARM board"
                     found = True
                     break
             if not found:
                 raise AssertionError("Goldfish NAND was not enumerated at 0xff013000")
 
             assert read(NAND + 0x00) == 1, "NAND protocol version mismatch"
-            assert read(NAND + 0x04) == 2, "expected system and userdata NAND banks"
+            assert read(NAND + 0x04) == 3, "expected system, userdata and cache NAND banks"
             assert read(NAND + 0x18) == PAGE
             assert read(NAND + 0x1c) == OOB
-            assert read(NAND + 0x20) == ERASE_RAW
+            assert read(NAND + 0x20) == 0, "EXT4 pseudo-NAND must report zero MTD erase size"
             assert read(NAND + 0x28) == IMAGE_SIZE
             assert read(NAND + 0x10) == 0, "writable system bank incorrectly reports READ_ONLY"
 
@@ -124,6 +127,16 @@ def main() -> int:
             write(NAND + 0x48, 0x1200)
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == 0xffffffff, "read-only NAND accepted a write"
+            # The third bank must be named cache and writable, matching
+            # the supplied ramdisk's mtdblock2 -> /cache entry.
+            write(NAND + 0x08, 2)
+            assert read(NAND + 0x10) == 0, "cache bank should be writable"
+            assert read(NAND + 0x14) == len("cache")
+            write(NAND + 0x48, 0x1180)
+            write(NAND + 0x44, 0)
+            assert read(NAND + 0x40) == len("cache")
+            cache_name = bytes(read(0x1180 + i, 1) for i in range(len("cache")))
+            assert cache_name == b"cache"
             write(NAND + 0x08, 0)
 
             # Invalid oversized transfers must fail before touching the backend.
@@ -134,49 +147,32 @@ def main() -> int:
             assert read(NAND + 0x40) == 0xffffffff, "out-of-range NAND read was accepted"
             write(NAND + 0x4c, 0)
 
-            # Main-area reads spanning a page must skip the intervening OOB.
+            # EXT4-backed API 20 banks use 512-byte pages with no OOB.
+            # Reads crossing a page boundary must therefore be contiguous.
             write(NAND + 0x50, PAGE - 8)
             write(NAND + 0x4c, 24)
             write(NAND + 0x48, 0x2000)
             write(NAND + 0x44, 1)
             assert read(NAND + 0x40) == 24
             observed = bytes(read(0x2000 + i, 1) for i in range(24))
-            expected = bytes((i % 251 for i in range(PAGE - 8, PAGE))) + bytes(
-                (i % 251 for i in range(PAGE + OOB, PAGE + OOB + 16))
-            )
-            assert observed == expected, f"page-crossing NAND read included OOB: {observed!r}"
+            expected = bytes((i % 251 for i in range(PAGE - 8, PAGE - 8 + 24)))
+            assert observed == expected, f"flat EXT4 NAND read mismatch: {observed!r}"
 
-            # OOB reads address the spare area directly and do not page-skip.
-            write(NAND + 0x50, PAGE)
-            write(NAND + 0x4c, 8)
-            write(NAND + 0x48, 0x2100)
-            write(NAND + 0x44, 1)
-            assert read(NAND + 0x40) == 8
-            oob = bytes(read(0x2100 + i, 1) for i in range(8))
-            assert oob == bytes((i % 251 for i in range(PAGE, PAGE + 8)))
-
-            # Mark both erase blocks bad, then verify multi-block erase retains
-            # each block's first-page OOB marker.
+            # This emulation mode has no OOB or bad-block markers. The legacy
+            # commands are accepted as no-op success, as in historical QEMU.
             for block_offset in (0, ERASE_RAW):
                 write(NAND + 0x50, block_offset)
                 write(NAND + 0x4c, 0)
                 write(NAND + 0x44, 5)
-                mark_result = read(NAND + 0x40)
-                assert mark_result == 1, f"BLOCK_BAD_SET at 0x{block_offset:x} returned 0x{mark_result:08x}"
+                assert read(NAND + 0x40) == 0, "BLOCK_BAD_SET should be a no-op without OOB"
                 write(NAND + 0x44, 4)
-                bad_result = read(NAND + 0x40)
-                assert bad_result == 1, f"BLOCK_BAD_GET at 0x{block_offset:x} returned 0x{bad_result:08x}"
+                assert read(NAND + 0x40) == 0, "BLOCK_BAD_GET should be a no-op without OOB"
 
-            # Erase both blocks using NAND 0xff semantics.
+            # Erase both flat data blocks using the EXT4-mode erase geometry.
             write(NAND + 0x50, 0)
             write(NAND + 0x4c, IMAGE_SIZE)
             write(NAND + 0x44, 3)
             assert read(NAND + 0x40) == IMAGE_SIZE
-            for block_offset in (0, ERASE_RAW):
-                write(NAND + 0x50, block_offset)
-                write(NAND + 0x4c, 0)
-                write(NAND + 0x44, 4)
-                assert read(NAND + 0x40) == 1, "erase cleared a bad-block marker"
 
             write(NAND + 0x50, 0)
             write(NAND + 0x4c, 16)
@@ -186,7 +182,7 @@ def main() -> int:
             erased = bytes(read(0x2200 + i, 1) for i in range(16))
             assert erased == b"\xff" * 16, f"NAND erase did not fill main data with 0xff: {erased!r}"
 
-            # Main-area write crossing a page boundary must leave OOB untouched.
+            # A flat ext4 data write crossing a page boundary remains contiguous.
             cross_page = b"PAGEBOUNDARYTEST"
             for index in range(0, len(cross_page), 4):
                 write(0x3000 + index,
@@ -197,25 +193,16 @@ def main() -> int:
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == len(cross_page)
 
-            # OOB write targets spare bytes only.
-            oob_payload = b"OOB!"
-            write(0x3100, int.from_bytes(oob_payload, "little"))
-            write(NAND + 0x50, PAGE + OOB + PAGE + 4)
-            write(NAND + 0x4c, len(oob_payload))
-            write(NAND + 0x48, 0x3100)
-            write(NAND + 0x44, 2)
-            assert read(NAND + 0x40) == len(oob_payload)
-
-            # A normal page write is also persisted to the named backing file.
+            # A normal flat-data write is also persisted to the backing file.
             payload = b"WEAR"
             write(0x3200, int.from_bytes(payload, "little"))
-            write(NAND + 0x50, 2 * (PAGE + OOB))
+            write(NAND + 0x50, 2 * PAGE)
             write(NAND + 0x4c, len(payload))
             write(NAND + 0x48, 0x3200)
             write(NAND + 0x44, 2)
             assert read(NAND + 0x40) == len(payload)
 
-            print("PASS: Goldfish NAND discovery, geometry, page/OOB reads and writes, bad-block and multi-block erase.")
+            print("PASS: Goldfish NAND discovery, API 20 EXT4 512/0 geometry, flat page-crossing reads/writes, no-OOB bad-block commands, read-only bank, and erase.")
         finally:
             client.close()
             process.terminate()
@@ -236,18 +223,14 @@ def main() -> int:
         with image.open("rb") as backing:
             backing.seek(PAGE - 8)
             first_page_tail = backing.read(8)
-            backing.seek(PAGE + OOB)
+            backing.seek(PAGE)
             second_page_head = backing.read(8)
-            backing.seek(PAGE + OOB + PAGE + 4)
-            oob_written = backing.read(4)
-            backing.seek(2 * (PAGE + OOB))
+            backing.seek(2 * PAGE)
             normal_page_write = backing.read(4)
         if first_page_tail != b"PAGEBOUN":
             raise AssertionError(f"first page tail mismatch: {first_page_tail!r}")
         if second_page_head != b"DARYTEST":
             raise AssertionError(f"second page head mismatch: {second_page_head!r}")
-        if oob_written != b"OOB!":
-            raise AssertionError(f"OOB write did not persist: {oob_written!r}")
         if normal_page_write != b"WEAR":
             raise AssertionError(f"NAND write did not persist to backing file: {normal_page_write!r}")
 

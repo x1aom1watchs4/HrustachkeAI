@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integrate the WearCore legacy Goldfish devices into a QEMU source checkout."""
 from pathlib import Path
+import re
 import sys
 
 if len(sys.argv) != 3:
@@ -29,11 +30,71 @@ copies = {
     "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
     "engine/qemu/goldfish_legacy_events.c": "hw/input/goldfish_legacy_events.c",
     "engine/qemu/goldfish_legacy_events.h": "include/hw/input/goldfish_legacy_events.h",
+    "engine/qemu/goldfish_wear.c": "hw/arm/goldfish_wear.c",
 }
 for source, target in copies.items():
     destination = qemu / target
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text((repo / source).read_text())
+
+# QEMU 10 removed DEFINE_PROP_END_OF_LIST() and changed
+# device_class_set_props() to receive an explicit array length. Detect that
+# API from qdev-properties.h (the macro is present in QEMU 9.2 but absent in
+# the pinned UTM QEMU 10.0.12 headers), then adapt only the copied files.
+properties_header = (qemu / "include/hw/qdev-properties.h").read_text()
+if "DEFINE_PROP_END_OF_LIST" not in properties_header:
+    for relative in (
+        "hw/display/goldfish_legacy_fb.c",
+        "hw/misc/goldfish_legacy_mmc.c",
+        "hw/misc/goldfish_legacy_nand.c",
+    ):
+        destination = qemu / relative
+        source = destination.read_text()
+        updated, count = re.subn(
+            r"(?m)^[ \t]*DEFINE_PROP_END_OF_LIST\(\),[ \t]*\n",
+            "",
+            source,
+        )
+        if count != 1:
+            raise SystemExit(
+                f"expected one legacy property-list sentinel in {relative}, found {count}"
+            )
+        updated, const_count = re.subn(
+            r"(?m)^static Property (\w+_properties\[\]) =",
+            r"static const Property \1 =",
+            updated,
+        )
+        if const_count != 1:
+            raise SystemExit(
+                f"expected one mutable property array in {relative}, found {const_count}"
+            )
+        destination.write_text(updated)
+        print(f"Adapted {relative} for QEMU 10 property-array API.")
+
+
+# QEMU 10 moved several system headers from sysemu/ to system/.
+# Apply this independently of the property-array API check: UTM's QEMU 10
+# snapshot can retain compatibility macros while still moving these headers.
+# Only the copied integration sources are modified; repository QEMU 9.2 files
+# remain untouched.
+header_moves = {
+    "sysemu/block-backend.h": "system/block-backend.h",
+    "sysemu/qtest.h": "system/qtest.h",
+    "sysemu/sysemu.h": "system/system.h",
+}
+for target in (*copies.values(), "hw/arm/goldfish_wear.c"):
+    destination = qemu / target
+    source = destination.read_text()
+    updated = source
+    for old_header, new_header in header_moves.items():
+        updated = updated.replace(
+            f'#include "{old_header}"',
+            f'#include "{new_header}"',
+        )
+    if updated != source:
+        destination.write_text(updated)
+        print(f"Updated QEMU 10 system header includes in {target}.")
+
 
 def insert_once(path: Path, needle: str, addition: str) -> None:
     data = path.read_text()
@@ -42,6 +103,7 @@ def insert_once(path: Path, needle: str, addition: str) -> None:
     if needle not in data:
         raise SystemExit(f"expected integration anchor missing in {path}: {needle!r}")
     path.write_text(data.replace(needle, needle + addition, 1))
+
 
 # The machine Kconfig symbol is defined once in hw/arm/Kconfig and consumed
 # by the device and machine Meson source sets.
@@ -66,6 +128,4 @@ insert_once(qemu / "hw/display/meson.build",
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
-(qemu / "hw/arm/goldfish_wear.c").write_text(
-    (repo / "engine/qemu/goldfish_wear.c").read_text())
 print("Integrated WearCore legacy Goldfish PIC/timer/RTC/bus/NAND/MMC/pipe/framebuffer/events and ARM board sources.")

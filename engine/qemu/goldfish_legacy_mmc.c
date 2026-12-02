@@ -67,7 +67,11 @@ static bool goldfish_mmc_transfer(GoldfishLegacyMMCState *s,
                                   bool write_to_card)
 {
     uint8_t buffer[MMC_SECTOR_SIZE];
-    uint64_t sectors = blk_getlength(s->drive) / MMC_SECTOR_SIZE;
+    uint64_t sectors;
+    if (!s->drive) {
+        return false;
+    }
+    sectors = blk_getlength(s->drive) / MMC_SECTOR_SIZE;
     uint32_t i;
 
     if (!count || count > 65536 || sector > sectors ||
@@ -120,7 +124,8 @@ static void goldfish_mmc_command(GoldfishLegacyMMCState *s, uint32_t command)
     uint32_t opcode = command & 0x3f;
     uint32_t status = INT_END_OF_COMMAND;
     uint32_t arg = s->arg;
-    uint64_t sectors = blk_getlength(s->drive) / MMC_SECTOR_SIZE;
+    uint64_t sectors = s->drive ?
+                       blk_getlength(s->drive) / MMC_SECTOR_SIZE : 0;
     uint64_t capacity = sectors * MMC_SECTOR_SIZE;
     uint32_t transfer_count = s->block_count ? s->block_count : 1;
     uint64_t sector = arg;
@@ -292,7 +297,8 @@ static uint64_t goldfish_mmc_read(void *opaque, hwaddr offset, unsigned size)
     case REG_RESPONSE2: return s->response[2];
     case REG_RESPONSE3: return s->response[3];
     case REG_STATE:
-        return STATE_INSERTED | (bdrv_is_read_only(blk_bs(s->drive)) ? STATE_READ_ONLY : 0);
+        return s->drive ? STATE_INSERTED |
+               (bdrv_is_read_only(blk_bs(s->drive)) ? STATE_READ_ONLY : 0) : 0;
     default:
         qemu_log_mask(LOG_UNIMP, "goldfish-mmc: read at 0x%" HWADDR_PRIx "\n",
                       offset);
@@ -363,20 +369,22 @@ static void goldfish_mmc_realize(DeviceState *dev, Error **errp)
     GoldfishLegacyMMCState *s = GOLDFISH_LEGACY_MMC(dev);
     int64_t length;
     uint64_t perm;
-    if (!s->drive) {
-        error_setg(errp, "goldfish-mmc: an SD-card backend is required");
-        return;
-    }
-    length = blk_getlength(s->drive);
-    if (length < 9 * 1024 * 1024 || length % MMC_SECTOR_SIZE) {
-        error_setg(errp, "goldfish-mmc: SD-card image must be at least 9 MiB "
-                   "and aligned to 512-byte sectors");
-        return;
-    }
-    perm = BLK_PERM_CONSISTENT_READ |
-           (bdrv_is_read_only(blk_bs(s->drive)) ? 0 : BLK_PERM_WRITE);
-    if (blk_set_perm(s->drive, perm, BLK_PERM_ALL, errp) < 0) {
-        return;
+    /*
+     * The classic board enumerates both MMC slots even when no card is
+     * inserted. An absent optional backend is represented by STATE=0.
+     */
+    if (s->drive) {
+        length = blk_getlength(s->drive);
+        if (length < 9 * 1024 * 1024 || length % MMC_SECTOR_SIZE) {
+            error_setg(errp, "goldfish-mmc: SD-card image must be at least 9 MiB "
+                       "and aligned to 512-byte sectors");
+            return;
+        }
+        perm = BLK_PERM_CONSISTENT_READ |
+               (bdrv_is_read_only(blk_bs(s->drive)) ? 0 : BLK_PERM_WRITE);
+        if (blk_set_perm(s->drive, perm, BLK_PERM_ALL, errp) < 0) {
+            return;
+        }
     }
     memory_region_init_io(&s->iomem, OBJECT(s), &goldfish_mmc_ops, s,
                           TYPE_GOLDFISH_LEGACY_MMC, 0x1000);

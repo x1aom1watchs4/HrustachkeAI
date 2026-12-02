@@ -1,6 +1,6 @@
 # Goldfish NAND protocol: verified guest-side contract
 
-Status: protocol research only. No QEMU NAND implementation is present yet.
+Status: an experimental QEMU SysBus NAND model and qtests are present. The model's API 20 EXT4 geometry now follows the historical emulator configuration; exact API 20 kernel binding and guest boot are still unverified.
 
 ## Source pairing
 
@@ -57,25 +57,43 @@ The optional command-parameter path is enabled only when NAND_DEV_FLAGS includes
 
 ## Device geometry and backing-store semantics
 
-The guest reads per-bank flags, name length, page size, extra/OOB size, erase size, and 64-bit raw size. It converts the raw physical layout to MTD geometry using page size plus OOB size. The erase-size register is the raw page-plus-OOB byte count for one erase block; the guest divides by raw-page size and multiplies by page data size to obtain MTD erasesize. The size registers likewise describe the raw interleaved page+OOB backing length, not logical MTD data length.
+### API 20 EXT4 pseudo-NAND mode
 
-The command address is a raw offset into the interleaved backing store, while transfer size is a logical byte count. For main-area reads/writes that cross page boundaries, the device must skip each page's OOB slice. OOB operations start within the OOB slice and transfer only within that slice. A flat contiguous read/write of transfer_size bytes would incorrectly copy spare bytes into main-area data when a request spans pages. The QEMU model and host test now explicitly exercise this page-crossing behavior.
+The supplied Wear API 20 archive contains ext4 `system.img` and `userdata.img`. Historical Android Emulator source explicitly configures EXT4 partitions with `pagesize=512,extrasize=0` when registering them with Goldfish NAND. This is a compatibility mode that approximates a block device; it is **not** a physical NAND geometry and must not be packed with synthetic OOB bytes.
+
+The QEMU Wear machine therefore defaults to:
+
+- page size: **512 bytes**
+- extra/OOB size: **0 bytes**
+- flat raw backing: host image offset equals guest logical byte offset
+- internal erase granularity: 64 pages (32 KiB) for host-side erase implementation
+- `NAND_DEV_ERASE_SIZE`: **0** when OOB size is zero; the historical emulator deliberately does this to disable MTD caching after observing writable ext4 partition corruption when caching was enabled
+- bad-block GET/SET: no-op success because this mode has no OOB marker bytes
+
+The raw size registers describe the actual backing-file byte length. Ext4 `system.img` and `userdata.img` can be passed directly as `wear-system` and `wear-data`; do not transform them with the OOB packer. The API 20 ramdisk expects three ordered MTD banks: `system`, `userdata`, and `cache`, corresponding to `/dev/block/mtdblock0`, `mtdblock1`, and `mtdblock2`. Supply a real ext4 cache image for a boot attempt.
+
+Historical source evidence: AOSP `vl-android.c` sets `pagesize=512,extrasize=0` for `ANDROID_PARTITION_TYPE_EXT4` before calling `nand_add_dev`:
+https://android.googlesource.com/platform/external/qemu/+/686f9a56672db5bd07b8dbae5fed2cc6da33145f/vl-android.c (see `android_add_nand_image`) sets `pagesize=512,extrasize=0`. The corresponding historical `hw/android/goldfish/nand.c` uses 512-byte pages, 64 pages per internal erase buffer, reports `NAND_DEV_ERASE_SIZE=0` for EXT4 to disable MTD caching, and implements bad-block GET/SET as no-op success. See https://android.googlesource.com/platform/external/qemu/+/a7c579bdcbe2543472535718d3b637cb864f6f36/hw/android/goldfish/nand.c. This verifies the historical host-emulator behavior, but the exact API 20 guest kernel revision still needs to be identified.
+
+### Generic page+OOB mode
+
+The transfer model retains the page+OOB address translation for future hardware profiles with nonzero OOB size: main-area transfer skips spare bytes at page boundaries and OOB transfer addresses the spare area directly. That path is not the selected API 20 EXT4 mode and currently is not exposed as a machine property.
 
 Read-only banks must set READ_ONLY and reject writes/erase. Bounds, integer overflow, invalid bank IDs, invalid page alignment, and guest-memory access failures must return deterministic errors rather than access host memory outside the configured image.
 
 ## Board registration evidence
 
-The AOSP Goldfish hardware document identifies the platform device as `goldfish_nand`, ID -1, with one IRQ. The current WearCore bring-up maps its optional instance at 0xff013000 and advertises IRQ 13/count 1, following the local board's fixed allocation sequence. This is a board-specific provisional map, not proof that the unknown Wear API 20 kernel expects the same dynamic allocation.
+The generic Goldfish hardware specification describes a `goldfish_nand` device with ID -1 and one IRQ. The classic Android ARM board implementation is more specific: its `nand_device` descriptor sets ID 0, size 0x1000, and leaves `irq_count` at zero; it inserts this device after the events device through `goldfish_add_device_no_io`. With the classic ARM dynamic allocation window and no optional NICs, the board assigns NAND MMIO `0xff013000` and no IRQ. The WearCore QEMU board follows that board-specific registration contract, exposes the controller even when no banks are attached, and does not create an IRQ output. This distinction is source-version-specific and must still be checked against the exact API 20 guest kernel.
 
 ## Implementation checklist
 
 - [ ] Inspect the actual Wear API 20 kernel config/source and confirm the Goldfish NAND driver and register-header revision.
 - [ ] Verify device enumeration ID, base address, IRQ count, and allocation order against that exact kernel.
-- [ ] Add a QEMU SysBus model with explicit named bank backends; do not silently create or truncate images.
-- [ ] Implement version/count/geometry/name discovery and legacy commands first.
-- [x] Implement page data plus OOB storage, erase blocks, bad-block metadata, and read-only flags (pending QEMU CI and guest validation).
-- [ ] Add QTest for every register, command, bank boundary, guest-buffer boundary, read-only behavior, OOB, erase, and bad-block operation.
-- [ ] Only enable optional command-parameter mode after its guest-memory ABI is validated.
-- [ ] Boot a legally usable matching guest and verify MTD partitions appear and system/data/cache images mount.
+- [x] Add a QEMU SysBus model with explicit named bank backends; do not silently create or truncate images.
+- [x] Implement version/count/geometry/name discovery and legacy commands.
+- [x] Implement API 20 EXT4 512/0 geometry, flat transfers, erase blocks, no-OOB bad-block no-ops, and read-only flags.
+- [x] Add qtest for three ordered banks, geometry, flat page-crossing data, erase, read-only and bounds behavior.
+- [ ] Confirm the exact API 20 guest kernel's driver revision and confirm the MMIO base/IRQ it binds.
+- [ ] Boot the matching guest and verify `system`, `userdata` and `cache` appear and mount.
 
-Until these tests and the guest boot pass, NAND is not implemented and the project cannot claim Android Wear userspace boot.
+Host-side NAND model and qtests are implemented, but exact API 20 guest-driver binding and Android Wear userspace boot remain unverified.

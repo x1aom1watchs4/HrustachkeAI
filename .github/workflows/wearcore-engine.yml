@@ -7,11 +7,18 @@ on:
     paths:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
+      - "scripts/build-qemu-utm-host.sh"
+      - "scripts/build-qemu-ios-utm.sh"
+      - "scripts/patch-utm-build.py"
+      - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-property-api.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
+      - "scripts/boot-wear-api20.sh"
+      - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - "scripts/pack-goldfish-nand.py"
@@ -21,11 +28,18 @@ on:
     paths:
       - "engine/**"
       - "scripts/build-qemu-host.sh"
+      - "scripts/build-qemu-utm-host.sh"
+      - "scripts/build-qemu-ios-utm.sh"
+      - "scripts/patch-utm-build.py"
+      - "scripts/test-patch-utm-build.py"
       - "scripts/integrate-qemu-goldfish.py"
+      - "scripts/test-qemu-goldfish-property-api.py"
       - "scripts/test-qemu-goldfish-bus.py"
       - "scripts/test-qemu-goldfish-nand.py"
       - "scripts/test-qemu-goldfish-mmc.py"
       - "scripts/test-qemu-goldfish-pipe.py"
+      - "scripts/boot-wear-api20.sh"
+      - "scripts/test-boot-wear-api20.py"
       - "scripts/inspect-wear-guest.py"
       - "scripts/test-inspect-wear-guest.py"
       - "scripts/pack-goldfish-nand.py"
@@ -34,10 +48,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Keep each commit's verification independent; rapid pushes must not cancel
-  # the only build that can validate the current source revision.
-  group: wearcore-engine-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  # QEMU host builds are expensive; validate the newest revision per branch/PR.
+  group: wearcore-engine-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -49,6 +62,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate UTM iOS QEMU build runner and ARM32 integration patch
+        run: |
+          bash -n scripts/build-qemu-ios-utm.sh
+          bash scripts/build-qemu-ios-utm.sh --help
+          python3 scripts/test-patch-utm-build.py
 
       - name: Compile WearCore native C core for iOS 15 arm64
         run: |
@@ -83,9 +102,66 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  qemu-arm-host:
-    runs-on: ubuntu-latest
+  qemu-utm-arm-host-compat:
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install QEMU build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git ninja-build pkg-config python3 libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev
+
+      - name: Validate UTM QEMU host build script syntax
+        run: bash -n scripts/build-qemu-utm-host.sh
+
+      - name: Test QEMU 9.2 and 10 property-array migration
+        run: python3 scripts/test-qemu-goldfish-property-api.py
+
+      - name: Build UTM QEMU 10.0.12 ARM Goldfish machine and qtests
+        run: |
+          chmod +x scripts/build-qemu-utm-host.sh
+          ./scripts/build-qemu-utm-host.sh
+
+  utm-ios-qemu-arm64:
+    needs: qemu-utm-arm-host-compat
+    if: success()
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and verify iOS SDK
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_PATH" ]; then sudo xcode-select -s "$XCODE_PATH/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Install UTM build prerequisites
+        run: brew install cmake meson ninja pkg-config llvm
+
+      - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
+        run: |
+          bash -n scripts/build-qemu-ios-utm.sh
+          bash scripts/build-qemu-ios-utm.sh "$RUNNER_TEMP/UTM"
+
+      - name: Upload iOS ARM32 QEMU runtime and sysroot libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: wearcore-qemu-ios-arm64-tci
+          path: build/utm-ios-qemu-arm64
+          if-no-files-found: error
+          retention-days: 7
+
+  qemu-arm-host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    # Build on an older glibc baseline so the downloaded host binary runs on
+    # a wider set of Linux distributions (including Debian 13 containers).
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -102,6 +178,11 @@ jobs:
 
       - name: Validate Goldfish NAND image packer
         run: python3 scripts/test-pack-goldfish-nand.py
+
+      - name: Validate Android Wear API 20 boot runner
+        run: |
+          bash -n scripts/boot-wear-api20.sh
+          python3 scripts/test-boot-wear-api20.py
 
       - name: Build and test WearCore device models
         run: |

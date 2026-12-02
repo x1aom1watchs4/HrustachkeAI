@@ -26,28 +26,44 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 include(CTest)
+
+# Release builds define NDEBUG, which would compile the assert-based test
+# checks away. Keep assertions enabled for every test executable regardless
+# of the selected library build type.
+function(wearcore_enable_test_assertions target)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE -UNDEBUG)
+    endif()
+endfunction()
+
 if(BUILD_TESTING)
     add_executable(test_wearcore_devices tests/test_devices.c)
     target_link_libraries(test_wearcore_devices PRIVATE wearcore_devices)
+    wearcore_enable_test_assertions(test_wearcore_devices)
     add_test(NAME wearcore_devices COMMAND test_wearcore_devices)
 
     add_executable(test_goldfish_framebuffer android/goldfish/test_goldfish_fb.c)
     target_link_libraries(test_goldfish_framebuffer PRIVATE wearcore_goldfish)
+    wearcore_enable_test_assertions(test_goldfish_framebuffer)
     add_test(NAME goldfish_framebuffer COMMAND test_goldfish_framebuffer)
 
     add_executable(test_goldfish_interrupt android/goldfish/test_goldfish_interrupt.c)
     target_link_libraries(test_goldfish_interrupt PRIVATE wearcore_goldfish)
+    wearcore_enable_test_assertions(test_goldfish_interrupt)
     add_test(NAME goldfish_interrupt COMMAND test_goldfish_interrupt)
 
     add_executable(test_goldfish_bus android/goldfish/test_goldfish_bus.c)
     target_link_libraries(test_goldfish_bus PRIVATE wearcore_goldfish)
+    wearcore_enable_test_assertions(test_goldfish_bus)
     add_test(NAME goldfish_bus COMMAND test_goldfish_bus)
 
     add_executable(test_goldfish_legacy_board android/goldfish/test_goldfish_legacy_board.c)
     target_link_libraries(test_goldfish_legacy_board PRIVATE wearcore_goldfish)
+    wearcore_enable_test_assertions(test_goldfish_legacy_board)
     add_test(NAME goldfish_legacy_board COMMAND test_goldfish_legacy_board)
 
     add_executable(test_goldfish_timer android/goldfish/test_goldfish_timer.c)
     target_link_libraries(test_goldfish_timer PRIVATE wearcore_goldfish)
+    wearcore_enable_test_assertions(test_goldfish_timer)
     add_test(NAME goldfish_timer COMMAND test_goldfish_timer)
 endif()
