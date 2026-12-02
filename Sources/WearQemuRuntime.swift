@@ -40,7 +40,9 @@ final class WearQemuRuntime: ObservableObject {
     init() {
         process = wc_qemu_process_create()
         hasBundledRuntime = Self.bundledRuntimeURL() != nil
-        if hasBundledRuntime {
+        if process == nil {
+            status = "Cannot allocate the QEMU process handle"
+        } else if hasBundledRuntime {
             status = "QEMU ARM32 runtime bundled; guest images are required"
         }
     }
@@ -66,6 +68,10 @@ final class WearQemuRuntime: ObservableObject {
 
     func start(guestFiles: [String: URL], cacheURL: URL) {
         guard !isRunning, !isStarting else { return }
+        guard process != nil else {
+            status = "Cannot start: QEMU process handle allocation failed"
+            return
+        }
         guard let libraryURL = Self.bundledRuntimeURL() else {
             status = "Cannot start: libqemu-arm-softmmu.dylib is missing from this IPA"
             return
