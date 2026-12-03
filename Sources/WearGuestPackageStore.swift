@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import ZIPFoundation
 
 /// Imports and validates the Android Wear API 20 ARM guest images.
 final class WearGuestPackageStore: ObservableObject {
@@ -64,6 +65,68 @@ final class WearGuestPackageStore: ObservableObject {
             importFiles(candidates)
         } catch {
             status = "Folder import failed: \\(error.localizedDescription)"
+        }
+    }
+
+    /// Imports the four API 20 guest images directly from the original SDK ZIP archive.
+    /// Only known regular-file entries are extracted; archive paths are never used as destinations.
+    func importArchive(_ source: URL) {
+        let didAccess = source.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { source.stopAccessingSecurityScopedResource() }
+        }
+
+        let fileManager = FileManager.default
+        let temporaryDirectory = fileManager.temporaryDirectory
+            .appendingPathComponent("WearGuestArchive-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: temporaryDirectory) }
+
+        do {
+            let archive = try Archive(url: source, accessMode: .read)
+            let recognizedNames = Set(Self.requiredFiles + [Self.cacheFile, Self.optionalSDCardFile])
+            let maximumEntrySize: UInt64 = 1_500 * 1024 * 1024
+            let maximumTotalSize: UInt64 = 3 * 1024 * 1024 * 1024
+            var entriesByName: [String: Entry] = [:]
+            var totalSize: UInt64 = 0
+
+            for entry in archive where entry.type == .file {
+                let name = URL(fileURLWithPath: entry.path).lastPathComponent
+                guard recognizedNames.contains(name) else { continue }
+                guard entriesByName[name] == nil else {
+                    throw ImportError.duplicateArchiveEntry(name)
+                }
+                guard entry.uncompressedSize > 0,
+                      entry.uncompressedSize <= maximumEntrySize,
+                      totalSize <= maximumTotalSize - entry.uncompressedSize else {
+                    throw ImportError.archiveEntryTooLarge(name)
+                }
+                entriesByName[name] = entry
+                totalSize += entry.uncompressedSize
+            }
+
+            let missing = Self.requiredFiles.filter { entriesByName[$0] == nil }
+            guard missing.isEmpty else {
+                status = "ZIP is missing required guest files: \(missing.joined(separator: ", "))"
+                return
+            }
+
+            try fileManager.createDirectory(at: temporaryDirectory,
+                                            withIntermediateDirectories: true)
+            var extractedFiles: [URL] = []
+            let orderedNames = Self.requiredFiles
+                + [Self.cacheFile, Self.optionalSDCardFile]
+                    .filter { entriesByName[$0] != nil }
+
+            for name in orderedNames {
+                guard let entry = entriesByName[name] else { continue }
+                let destination = temporaryDirectory.appendingPathComponent(name)
+                _ = try archive.extract(entry, to: destination)
+                extractedFiles.append(destination)
+            }
+
+            importFiles(extractedFiles)
+        } catch {
+            status = "Guest ZIP import failed: \(error.localizedDescription)"
         }
     }
 
@@ -224,6 +287,8 @@ final class WearGuestPackageStore: ObservableObject {
         case invalidExt4(String)
         case invalidSDCard
         case unknownFile
+        case duplicateArchiveEntry(String)
+        case archiveEntryTooLarge(String)
 
         var errorDescription: String? {
             switch self {
@@ -233,6 +298,8 @@ final class WearGuestPackageStore: ObservableObject {
             case .invalidExt4(let name): return "\(name) does not contain an ext4 superblock signature"
             case .invalidSDCard: return "sdcard.img must be at least 9 MiB and 512-byte sector aligned"
             case .unknownFile: return "Unrecognized guest file"
+            case .duplicateArchiveEntry(let name): return "ZIP contains more than one (name) file"
+            case .archiveEntryTooLarge(let name): return "ZIP entry (name) exceeds the safe extraction limit"
             }
         }
     }
