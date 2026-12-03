@@ -382,6 +382,16 @@ struct WearEmulatorView: View {
                         page = "face"
                     }
                 }
+                controlTile(title: "Crown −", detail: "Rotate backward", icon: "rotate-ccw", tint: .purple) {
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendCrown(detents: -1)
+                    } else {
+                        _ = wearCore?.crown(detents: -1)
+                        if page == "quick" { page = "apps" }
+                        else if page == "apps" { page = "face" }
+                        else { page = "quick" }
+                    }
+                }
             }
             HStack(spacing: 12) {
                 Image(systemName: "speaker.wave.1.fill")
