@@ -31,11 +31,17 @@ directory. A compatible `cache.img` is created and embedded by the CI IPA job;
 the importer can also accept a manually prepared ext4 cache image. An optional
 raw `sdcard.img` is accepted when it is at least 9 MiB and sector-aligned.
 
-The app exposes a provisional kernel command line field. The initial value is
-`console=ttyS0,115200 androidboot.hardware=goldfish qemu=1`; this has not been
-confirmed for every API 20 package. QEMU's UART output appears in the in-app
-boot console. A displayed guest frame and a guest serial readiness marker are
-required before reporting the guest as booted.
+The app exposes a kernel command line field. The default now includes
+`android.qemud=1`, which the Android Emulator's QEMU1 setup code adds for API
+levels 14 and later as a dummy value for the RIL qemud probe. API 20 is in this
+range. This is a source-backed compatibility correction, not proof that the
+candidate kernel accepts every other board setting. Guest UART output appears
+in the in-app boot console. A displayed guest frame and a guest serial
+readiness marker are required before reporting the guest as booted.
+
+Reference: Android Emulator
+`android/emulation/SetupParameters.cpp`, `setupVirtualSerialPorts()`:
+https://android.googlesource.com/platform/external/qemu/+/emu-master-qemu/android/android-emu/android/emulation/SetupParameters.cpp
 
 **Import success does not prove guest boot.** The app's runtime-enabled IPA and
 the real API 20 guest package must both be present. The iOS TCI runtime build,
@@ -64,7 +70,7 @@ bash scripts/boot-wear-api20.sh /path/to/extracted/system-image \
 
 The default kernel command line is deliberately provisional:
 
-`console=ttyS0,115200 androidboot.hardware=goldfish qemu=1`
+`console=ttyS0,115200 androidboot.hardware=goldfish android.qemud=1 qemu=1`
 
 Override it with `--append` after confirming the exact command line expected by this image's kernel and ramdisk. An optional removable FAT image can be connected to MMC slot 0 with `--sdcard /path/to/sdcard.img`.
 
