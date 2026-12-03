@@ -12,7 +12,7 @@ final class WearQemuRuntime: ObservableObject {
     @Published private(set) var hasBundledRuntime = false
     @Published private(set) var hasInputConnection = false
     @Published private(set) var guestFrame: UIImage?
-    @Published var kernelCommandLine = "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1"
+    @Published var kernelCommandLine = "console=ttyS0,115200 androidboot.hardware=goldfish android.qemud=1 qemu=1"
 
     var onSerial: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
@@ -121,7 +121,7 @@ final class WearQemuRuntime: ObservableObject {
             "-m", "512M",
             "-kernel", kernel,
             "-initrd", ramdisk,
-            "-append", kernelAppend.isEmpty ? "console=ttyS0,115200 androidboot.hardware=goldfish qemu=1" : kernelAppend,
+            "-append", kernelAppend.isEmpty ? "console=ttyS0,115200 androidboot.hardware=goldfish android.qemud=1 qemu=1" : kernelAppend,
             "-drive", "if=none,id=wear-system,file=\(system),format=raw,readonly=on",
             "-drive", "if=none,id=wear-data,file=\(userdata),format=raw",
             "-drive", "if=none,id=wear-cache,file=\(cache),format=raw",
