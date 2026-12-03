@@ -255,8 +255,17 @@ jobs:
           set -euo pipefail
           mkdir -p build/guest-assets
           truncate -s 64M build/guest-assets/cache.img
-          MKE2FS="$(find "$(brew --prefix e2fsprogs)" -type f -name mke2fs -print -quit)"
-          test -x "$MKE2FS"
+          E2FSPROGS_PREFIX="$(brew --prefix e2fsprogs)"
+          MKE2FS="$E2FSPROGS_PREFIX/sbin/mke2fs"
+          if [ ! -x "$MKE2FS" ]; then
+            MKE2FS="$E2FSPROGS_PREFIX/bin/mke2fs"
+          fi
+          if [ ! -x "$MKE2FS" ]; then
+            echo "mke2fs not found under Homebrew prefix: $E2FSPROGS_PREFIX" >&2
+            find -L "$E2FSPROGS_PREFIX" -name mke2fs -print >&2
+            exit 1
+          fi
+          "$MKE2FS" -V
           "$MKE2FS" -t ext4 -F -L cache \
             -O '^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file' \
             -E lazy_itable_init=0,lazy_journal_init=0 \
