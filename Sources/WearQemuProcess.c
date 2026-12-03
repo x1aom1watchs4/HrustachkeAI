@@ -1,51 +1,48 @@
 /*
- * QEMU process launcher derived from UTM's QEMULauncher/Bootstrap.c
+ * In-process QEMU runner adapted from UTM's QEMULauncher/Bootstrap.c
  * at https://github.com/utmapp/UTM, commit
  * 3d4b8d8cb1ce93a8b1a9610695c12487685f0c15.
  *
  * Copyright © 2021 osy. Licensed under the Apache License, Version 2.0.
- * Local changes: parent-owned pipes, process polling, stop and cleanup API.
  */
 #include "WearQemuProcess.h"
 
 #include <dlfcn.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <pthread.h>
 #include <pthread/qos.h>
-#include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/event.h>
-#include <sys/wait.h>
 #include <time.h>
-#include <unistd.h>
 
 extern char **environ;
 
-typedef int (*QemuMainFn)(int, const char *[]);
 typedef int (*QemuInitFn)(int, const char *[], const char *[]);
 typedef void (*QemuMainLoopFn)(void);
 typedef void (*QemuCleanupFn)(void);
 
 typedef struct {
-    QemuMainFn main_fn;
     QemuInitFn init_fn;
     QemuMainLoopFn loop_fn;
     QemuCleanupFn cleanup_fn;
 } WCQemuEntrypoints;
 
 struct WCQemuProcess {
-    pid_t pid;
-    int stdin_fd;
-    int stdout_fd;
-    int stderr_fd;
-    void *dylib_handle;
+    pthread_mutex_t mutex;
+    pthread_cond_t condition;
+    pthread_t thread;
+    bool thread_created;
     bool running;
+    bool finished;
     int last_exit_status;
+    void *dylib_handle;
+    WCQemuEntrypoints entrypoints;
+    int argc;
+    char **argv;
+    char *framebuffer_path;
 };
 
 static void set_error(char *buffer, size_t capacity, const char *format, ...)
@@ -60,31 +57,34 @@ static void set_error(char *buffer, size_t capacity, const char *format, ...)
     va_end(args);
 }
 
-static void close_fd(int *fd)
+static void free_arguments(WCQemuProcess *process)
 {
-    if (fd && *fd >= 0) {
-        (void)close(*fd);
-        *fd = -1;
+    int index;
+
+    if (!process || !process->argv) {
+        return;
     }
+    for (index = 0; index < process->argc; index++) {
+        free(process->argv[index]);
+    }
+    free(process->argv);
+    process->argv = NULL;
+    process->argc = 0;
 }
 
-static int make_pipe(int descriptors[2], bool nonblocking_read)
+static int copy_arguments(WCQemuProcess *process, int argc, const char *argv[])
 {
-    int flags;
+    int index;
 
-    if (pipe(descriptors) != 0) {
+    process->argv = calloc((size_t)argc + 1u, sizeof(*process->argv));
+    if (!process->argv) {
         return -1;
     }
-    (void)fcntl(descriptors[0], F_SETFD, FD_CLOEXEC);
-    (void)fcntl(descriptors[1], F_SETFD, FD_CLOEXEC);
-
-    if (nonblocking_read) {
-        flags = fcntl(descriptors[0], F_GETFL, 0);
-        if (flags < 0 || fcntl(descriptors[0], F_SETFL, flags | O_NONBLOCK) < 0) {
-            int saved_errno = errno;
-            (void)close(descriptors[0]);
-            (void)close(descriptors[1]);
-            errno = saved_errno;
+    process->argc = argc;
+    for (index = 0; index < argc; index++) {
+        process->argv[index] = strdup(argv[index] ? argv[index] : "");
+        if (!process->argv[index]) {
+            free_arguments(process);
             return -1;
         }
     }
@@ -95,6 +95,7 @@ static int load_qemu(const char *path, void **handle, WCQemuEntrypoints *entrypo
                      char *error_message, size_t error_capacity)
 {
     const char *loader_error;
+    void *symbol;
 
     (void)dlerror();
     *handle = dlopen(path, RTLD_LOCAL | RTLD_LAZY | RTLD_FIRST);
@@ -106,22 +107,17 @@ static int load_qemu(const char *path, void **handle, WCQemuEntrypoints *entrypo
     }
 
     (void)dlerror();
-    {
-        void *symbol = dlsym(*handle, "main");
-        memcpy(&entrypoints->main_fn, &symbol, sizeof(entrypoints->main_fn));
-        symbol = dlsym(*handle, "qemu_init");
-        memcpy(&entrypoints->init_fn, &symbol, sizeof(entrypoints->init_fn));
-        symbol = dlsym(*handle, "qemu_main_loop");
-        memcpy(&entrypoints->loop_fn, &symbol, sizeof(entrypoints->loop_fn));
-        symbol = dlsym(*handle, "qemu_cleanup");
-        memcpy(&entrypoints->cleanup_fn, &symbol, sizeof(entrypoints->cleanup_fn));
-    }
+    symbol = dlsym(*handle, "qemu_init");
+    memcpy(&entrypoints->init_fn, &symbol, sizeof(entrypoints->init_fn));
+    symbol = dlsym(*handle, "qemu_main_loop");
+    memcpy(&entrypoints->loop_fn, &symbol, sizeof(entrypoints->loop_fn));
+    symbol = dlsym(*handle, "qemu_cleanup");
+    memcpy(&entrypoints->cleanup_fn, &symbol, sizeof(entrypoints->cleanup_fn));
 
-    if (!entrypoints->main_fn &&
-        (!entrypoints->init_fn || !entrypoints->loop_fn || !entrypoints->cleanup_fn)) {
+    if (!entrypoints->init_fn || !entrypoints->loop_fn || !entrypoints->cleanup_fn) {
         loader_error = dlerror();
         set_error(error_message, error_capacity,
-                  "QEMU runtime exports neither main nor the qemu_init/qemu_main_loop/qemu_cleanup API: %s",
+                  "QEMU runtime must export qemu_init, qemu_main_loop and qemu_cleanup: %s",
                   loader_error ? loader_error : "required symbol missing");
         (void)dlclose(*handle);
         *handle = NULL;
@@ -130,82 +126,84 @@ static int load_qemu(const char *path, void **handle, WCQemuEntrypoints *entrypo
     return 0;
 }
 
-/* The child must not outlive the app process that owns its VM files and UI. */
-static void *watch_parent_termination(void *unused)
+static void *run_qemu_thread(void *opaque)
 {
-    pid_t parent_pid = getppid();
-    int queue_fd;
-    struct kevent event;
+    WCQemuProcess *process = (WCQemuProcess *)opaque;
+    int exit_status = 0;
+    const char *previous_framebuffer;
+    char *saved_framebuffer = NULL;
+    bool had_previous_framebuffer = false;
 
-    (void)unused;
-    queue_fd = kqueue();
-    if (queue_fd >= 0) {
-        EV_SET(&event, (uintptr_t)parent_pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
-        if (kevent(queue_fd, &event, 1, &event, 1, NULL) > 0) {
-            _exit(0);
-        }
-        (void)close(queue_fd);
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    previous_framebuffer = getenv("WEARCORE_FB_PATH");
+    if (previous_framebuffer) {
+        saved_framebuffer = strdup(previous_framebuffer);
+        had_previous_framebuffer = saved_framebuffer != NULL;
     }
 
-    for (;;) {
-        struct timespec pause_time = { 0, 250000000 };
-        if (getppid() != parent_pid) {
-            _exit(0);
-        }
-        (void)nanosleep(&pause_time, NULL);
-    }
-}
-
-static void run_qemu_child(const WCQemuEntrypoints *entrypoints,
-                           int argc,
-                           const char *argv[],
-                           const char *framebuffer_path)
-{
-    pthread_t watcher;
-
-    if (framebuffer_path && framebuffer_path[0]) {
-        if (setenv("WEARCORE_FB_PATH", framebuffer_path, 1) != 0) {
-            _exit(125);
+    if (process->framebuffer_path && process->framebuffer_path[0]) {
+        if (setenv("WEARCORE_FB_PATH", process->framebuffer_path, 1) != 0) {
+            exit_status = errno ? errno : 1;
+            goto finished;
         }
     } else {
         (void)unsetenv("WEARCORE_FB_PATH");
     }
 
     /*
-     * Match UTM's QEMULauncher/Bootstrap.c startup order: set QoS, run
-     * qemu_init when exported, install the parent watcher, then enter main()
-     * or qemu_main_loop()/qemu_cleanup().
+     * UTM's in-process path uses this exact order. Unlike its process helper,
+     * this runner never calls main(), exit(), fork(), waitpid(), or kill().
+     * QMP is responsible for requesting a graceful QEMU main-loop shutdown.
      */
-    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-
-    if (entrypoints->init_fn) {
-        (void)entrypoints->init_fn(argc, argv, (const char **)environ);
+    exit_status = process->entrypoints.init_fn(
+        process->argc,
+        (const char **)process->argv,
+        (const char **)environ
+    );
+    if (exit_status == 0) {
+        process->entrypoints.loop_fn();
+        process->entrypoints.cleanup_fn();
     }
 
-    if (pthread_create(&watcher, NULL, watch_parent_termination, NULL) == 0) {
-        (void)pthread_detach(watcher);
+finished:
+    if (had_previous_framebuffer) {
+        (void)setenv("WEARCORE_FB_PATH", saved_framebuffer, 1);
+    } else {
+        (void)unsetenv("WEARCORE_FB_PATH");
     }
+    free(saved_framebuffer);
 
-    if (entrypoints->main_fn) {
-        exit(entrypoints->main_fn(argc, argv));
-    }
-
-    entrypoints->loop_fn();
-    entrypoints->cleanup_fn();
-    exit(0);
+    (void)pthread_mutex_lock(&process->mutex);
+    process->last_exit_status = exit_status;
+    process->running = false;
+    process->finished = true;
+    (void)pthread_cond_broadcast(&process->condition);
+    (void)pthread_mutex_unlock(&process->mutex);
+    return NULL;
 }
 
 WCQemuProcess *wc_qemu_process_create(void)
 {
     WCQemuProcess *process = calloc(1, sizeof(*process));
+    int result;
 
     if (!process) {
         return NULL;
     }
-    process->pid = -1;
-    process->stdin_fd = -1;
-    process->stdout_fd = -1;
-    process->stderr_fd = -1;
+    result = pthread_mutex_init(&process->mutex, NULL);
+    if (result != 0) {
+        free(process);
+        errno = result;
+        return NULL;
+    }
+    result = pthread_cond_init(&process->condition, NULL);
+    if (result != 0) {
+        (void)pthread_mutex_destroy(&process->mutex);
+        free(process);
+        errno = result;
+        return NULL;
+    }
     return process;
 }
 
@@ -217,214 +215,163 @@ int wc_qemu_process_start(WCQemuProcess *process,
                           char *error_message,
                           size_t error_capacity)
 {
-    int input_pipe[2] = { -1, -1 };
-    int output_pipe[2] = { -1, -1 };
-    int error_pipe[2] = { -1, -1 };
-    WCQemuEntrypoints entrypoints = { 0 };
     void *dylib_handle = NULL;
-    pid_t child_pid;
+    WCQemuEntrypoints entrypoints = { 0 };
+    int result;
 
     if (!process || !dylib_path || !dylib_path[0] || argc < 1 || !argv || !argv[0]) {
-        set_error(error_message, error_capacity, "Invalid QEMU process arguments");
+        set_error(error_message, error_capacity, "Invalid QEMU in-process arguments");
+        errno = EINVAL;
         return -1;
     }
-    if (process->running || process->dylib_handle) {
-        set_error(error_message, error_capacity, "QEMU process handle is already in use");
+
+    (void)pthread_mutex_lock(&process->mutex);
+    if (process->running || process->thread_created || process->dylib_handle) {
+        (void)pthread_mutex_unlock(&process->mutex);
+        set_error(error_message, error_capacity, "QEMU runtime handle is already in use");
+        errno = EBUSY;
         return -1;
     }
+    (void)pthread_mutex_unlock(&process->mutex);
 
     if (load_qemu(dylib_path, &dylib_handle, &entrypoints,
                   error_message, error_capacity) != 0) {
         return -1;
     }
-    if (make_pipe(input_pipe, false) != 0 ||
-        make_pipe(output_pipe, true) != 0 ||
-        make_pipe(error_pipe, true) != 0) {
-        int saved_errno = errno;
-        set_error(error_message, error_capacity, "Cannot create QEMU console pipes: %s",
-                  strerror(saved_errno));
-        close_fd(&input_pipe[0]);
-        close_fd(&input_pipe[1]);
-        close_fd(&output_pipe[0]);
-        close_fd(&output_pipe[1]);
-        close_fd(&error_pipe[0]);
-        close_fd(&error_pipe[1]);
+
+    if (copy_arguments(process, argc, argv) != 0) {
+        set_error(error_message, error_capacity, "Cannot copy QEMU argument memory");
         (void)dlclose(dylib_handle);
         return -1;
     }
 
-    child_pid = fork();
-    if (child_pid < 0) {
-        int saved_errno = errno;
-        set_error(error_message, error_capacity, "Cannot fork QEMU process: %s",
-                  strerror(saved_errno));
-        close_fd(&input_pipe[0]);
-        close_fd(&input_pipe[1]);
-        close_fd(&output_pipe[0]);
-        close_fd(&output_pipe[1]);
-        close_fd(&error_pipe[0]);
-        close_fd(&error_pipe[1]);
-        (void)dlclose(dylib_handle);
-        return -1;
-    }
-
-    if (child_pid == 0) {
-        close_fd(&input_pipe[1]);
-        close_fd(&output_pipe[0]);
-        close_fd(&error_pipe[0]);
-
-        if (dup2(input_pipe[0], STDIN_FILENO) < 0 ||
-            dup2(output_pipe[1], STDOUT_FILENO) < 0 ||
-            dup2(error_pipe[1], STDERR_FILENO) < 0) {
-            _exit(126);
+    if (framebuffer_path && framebuffer_path[0]) {
+        process->framebuffer_path = strdup(framebuffer_path);
+        if (!process->framebuffer_path) {
+            set_error(error_message, error_capacity, "Cannot copy QEMU framebuffer path");
+            free_arguments(process);
+            (void)dlclose(dylib_handle);
+            return -1;
         }
-        close_fd(&input_pipe[0]);
-        close_fd(&output_pipe[1]);
-        close_fd(&error_pipe[1]);
-
-        run_qemu_child(&entrypoints, argc, argv, framebuffer_path);
     }
 
-    close_fd(&input_pipe[0]);
-    close_fd(&output_pipe[1]);
-    close_fd(&error_pipe[1]);
-
-    process->pid = child_pid;
-    process->stdin_fd = input_pipe[1];
-    process->stdout_fd = output_pipe[0];
-    process->stderr_fd = error_pipe[0];
+    (void)pthread_mutex_lock(&process->mutex);
     process->dylib_handle = dylib_handle;
-    process->running = true;
+    process->entrypoints = entrypoints;
     process->last_exit_status = 0;
+    process->finished = false;
+    process->running = true;
+    (void)pthread_mutex_unlock(&process->mutex);
+
+    result = pthread_create(&process->thread, NULL, run_qemu_thread, process);
+    if (result != 0) {
+        (void)pthread_mutex_lock(&process->mutex);
+        process->running = false;
+        process->dylib_handle = NULL;
+        memset(&process->entrypoints, 0, sizeof(process->entrypoints));
+        (void)pthread_mutex_unlock(&process->mutex);
+        free_arguments(process);
+        free(process->framebuffer_path);
+        process->framebuffer_path = NULL;
+        (void)dlclose(dylib_handle);
+        set_error(error_message, error_capacity, "Cannot create QEMU runner thread: %s",
+                  strerror(result));
+        errno = result;
+        return -1;
+    }
+
+    (void)pthread_mutex_lock(&process->mutex);
+    process->thread_created = true;
+    (void)pthread_mutex_unlock(&process->mutex);
     return 0;
 }
 
-pid_t wc_qemu_process_pid(const WCQemuProcess *process)
+/* Called only after the QEMU thread reports completion. */
+static int join_finished_thread(WCQemuProcess *process)
 {
-    return process ? process->pid : -1;
-}
+    pthread_t thread;
+    bool should_join = false;
+    int result;
 
-int wc_qemu_process_stdout_fd(const WCQemuProcess *process)
-{
-    return process ? process->stdout_fd : -1;
-}
+    (void)pthread_mutex_lock(&process->mutex);
+    if (process->thread_created && process->finished) {
+        thread = process->thread;
+        process->thread_created = false;
+        should_join = true;
+    }
+    (void)pthread_mutex_unlock(&process->mutex);
 
-int wc_qemu_process_stderr_fd(const WCQemuProcess *process)
-{
-    return process ? process->stderr_fd : -1;
-}
-
-int wc_qemu_process_stdin_fd(const WCQemuProcess *process)
-{
-    return process ? process->stdin_fd : -1;
+    if (should_join) {
+        result = pthread_join(thread, NULL);
+        if (result != 0) {
+            errno = result;
+            return -1;
+        }
+        free_arguments(process);
+        free(process->framebuffer_path);
+        process->framebuffer_path = NULL;
+    }
+    return 0;
 }
 
 int wc_qemu_process_poll(WCQemuProcess *process, int *exit_status)
 {
+    bool running;
     int status;
-    pid_t result;
 
     if (!process) {
         errno = EINVAL;
         return -1;
     }
-    if (!process->running) {
-        if (exit_status) {
-            *exit_status = process->last_exit_status;
-        }
-        return 0;
-    }
 
-    do {
-        result = waitpid(process->pid, &status, WNOHANG);
-    } while (result < 0 && errno == EINTR);
+    (void)pthread_mutex_lock(&process->mutex);
+    running = process->running;
+    status = process->last_exit_status;
+    (void)pthread_mutex_unlock(&process->mutex);
 
-    if (result == 0) {
+    if (running) {
         return 1;
     }
-    if (result < 0) {
-        if (errno == ECHILD) {
-            /* The child was reaped elsewhere; its real exit status is unknown. */
-            process->running = false;
-            process->last_exit_status = -1;
-            if (exit_status) {
-                *exit_status = -1;
-            }
-            return 0;
-        }
+    if (join_finished_thread(process) != 0) {
         return -1;
     }
-
-    process->running = false;
-    process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
-                                                  : 128 + WTERMSIG(status);
     if (exit_status) {
-        *exit_status = process->last_exit_status;
+        *exit_status = status;
     }
     return 0;
 }
 
 int wc_qemu_process_stop(WCQemuProcess *process)
 {
-    struct timespec pause_time = { 0, 20000000 };
-    int status = 0;
-    int attempt;
-
+    struct timespec deadline;
+    int result = 0;
     if (!process) {
         errno = EINVAL;
         return -1;
     }
-    if (!process->running) {
-        return 0;
-    }
 
-    if (kill(process->pid, SIGTERM) != 0 && errno != ESRCH) {
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
         return -1;
     }
+    deadline.tv_sec += 10;
 
-    for (attempt = 0; attempt < 75; attempt++) {
-        pid_t result = waitpid(process->pid, &status, WNOHANG);
-        if (result == process->pid) {
-            process->running = false;
-            process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
-                                                          : 128 + SIGTERM;
-            return 0;
-        }
-        if (result < 0 && errno == ECHILD) {
-            /* The polling path already reaped the child; status is undefined. */
-            process->running = false;
-            process->last_exit_status = -1;
-            return 0;
-        }
-        if (result < 0 && errno != EINTR) {
+    (void)pthread_mutex_lock(&process->mutex);
+    while (process->running) {
+        result = pthread_cond_timedwait(&process->condition, &process->mutex, &deadline);
+        if (result == ETIMEDOUT) {
+            (void)pthread_mutex_unlock(&process->mutex);
+            errno = ETIMEDOUT;
             return -1;
         }
-        (void)nanosleep(&pause_time, NULL);
-    }
-
-    if (kill(process->pid, SIGKILL) != 0 && errno != ESRCH) {
-        return -1;
-    }
-
-    {
-        pid_t waited;
-        do {
-            waited = waitpid(process->pid, &status, 0);
-        } while (waited < 0 && errno == EINTR);
-
-        process->running = false;
-        if (waited == process->pid) {
-            process->last_exit_status = WIFEXITED(status) ? WEXITSTATUS(status)
-                                                          : 128 + SIGKILL;
-        } else if (waited < 0 && errno == ECHILD) {
-            process->last_exit_status = -1;
-        } else {
+        if (result != 0) {
+            (void)pthread_mutex_unlock(&process->mutex);
+            errno = result;
             return -1;
         }
     }
-    return 0;
+    (void)pthread_mutex_unlock(&process->mutex);
+    return join_finished_thread(process);
 }
-
 
 int wc_qemu_framebuffer_copy(const void *mapping,
                              size_t mapping_size,
@@ -489,18 +436,35 @@ int wc_qemu_framebuffer_copy(const void *mapping,
     return 1;
 }
 
+
 void wc_qemu_process_destroy(WCQemuProcess *process)
 {
     if (!process) {
         return;
     }
-    (void)wc_qemu_process_stop(process);
-    close_fd(&process->stdin_fd);
-    close_fd(&process->stdout_fd);
-    close_fd(&process->stderr_fd);
+
+    /*
+     * Never unload a QEMU dylib while its main-loop thread may still be using
+     * it. The caller must send QMP "quit" first; on timeout, retain the handle
+     * rather than freeing live thread state.
+     */
+    (void)pthread_mutex_lock(&process->mutex);
+    if (process->running) {
+        (void)pthread_mutex_unlock(&process->mutex);
+        return;
+    }
+    (void)pthread_mutex_unlock(&process->mutex);
+    if (wc_qemu_process_stop(process) != 0) {
+        return;
+    }
+
     if (process->dylib_handle) {
         (void)dlclose(process->dylib_handle);
         process->dylib_handle = NULL;
     }
+    free_arguments(process);
+    free(process->framebuffer_path);
+    (void)pthread_cond_destroy(&process->condition);
+    (void)pthread_mutex_destroy(&process->mutex);
     free(process);
 }

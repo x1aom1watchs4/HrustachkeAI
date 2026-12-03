@@ -2,7 +2,7 @@
 #define WEAR_QEMU_PROCESS_H
 
 #include <stddef.h>
-#include <sys/types.h>
+#include <stdint.h>
 #include "../engine/qemu/wearcore_framebuffer.h"
 
 #ifdef __cplusplus
@@ -11,13 +11,14 @@ extern "C" {
 
 typedef struct WCQemuProcess WCQemuProcess;
 
-/* Create an empty process handle. The returned object is owned by the caller. */
+/* Create an empty handle for one in-process QEMU instance. */
 WCQemuProcess *wc_qemu_process_create(void);
 
 /*
- * Launch UTM's QEMU shared-library entry point in a child process.
- * argv[0] must be "qemu-system-arm"; argc must include argv[0].
- * stdout carries the guest serial console when QEMU uses "-serial stdio".
+ * Start QEMU's qemu_init/qemu_main_loop/qemu_cleanup lifecycle on a dedicated
+ * thread in this app process. argv[0] must be "qemu-system-arm".
+ * QEMU's main-loop shutdown must be requested through QMP (execute "quit")
+ * before wc_qemu_process_stop() is called.
  */
 int wc_qemu_process_start(WCQemuProcess *process,
                           const char *dylib_path,
@@ -27,18 +28,13 @@ int wc_qemu_process_start(WCQemuProcess *process,
                           char *error_message,
                           size_t error_capacity);
 
-pid_t wc_qemu_process_pid(const WCQemuProcess *process);
-int wc_qemu_process_stdout_fd(const WCQemuProcess *process);
-int wc_qemu_process_stderr_fd(const WCQemuProcess *process);
-int wc_qemu_process_stdin_fd(const WCQemuProcess *process);
-
-/* Returns 1 while running, 0 after exit, and -1 on an error. */
+/* Returns 1 while the QEMU thread is running, 0 after it has finished. */
 int wc_qemu_process_poll(WCQemuProcess *process, int *exit_status);
 
-/* Stops the child and waits for it. Safe to call after the child has exited. */
+/* Wait up to ten seconds for QEMU to exit after a QMP quit request. */
 int wc_qemu_process_stop(WCQemuProcess *process);
 
-/* Stops the child if needed, closes pipes and unloads the parent-side dylib handle. */
+/* Unload QEMU only after its thread has completed; otherwise retain it safely. */
 void wc_qemu_process_destroy(WCQemuProcess *process);
 
 /* Copy one stable frame from the shared mmap buffer. Returns 1 for a new frame,
