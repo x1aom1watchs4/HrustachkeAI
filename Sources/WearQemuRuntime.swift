@@ -776,11 +776,14 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     private enum RuntimeError: LocalizedError {
+        case debugLogCreateFailed
         case framebufferFileCreateFailed
         case framebufferMappingFailed
 
         var errorDescription: String? {
             switch self {
+            case .debugLogCreateFailed:
+                return "could not create qemu-debug.log"
             case .framebufferFileCreateFailed:
                 return "could not create framebuffer.bin"
             case .framebufferMappingFailed:
