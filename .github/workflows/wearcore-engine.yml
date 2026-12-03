@@ -69,9 +69,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # QEMU host builds are expensive; validate the newest revision per branch/PR.
+  # Do not cancel an in-progress ARM/QEMU build: the IPA packaging job depends on it.
+  # New commits may wait for the current build instead of interrupting IPA creation.
   group: wearcore-engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
