@@ -255,17 +255,21 @@ int wc_qemu_process_start(WCQemuProcess *process,
         }
     }
 
+    (void)pthread_mutex_lock(&process->mutex);
     process->dylib_handle = dylib_handle;
     process->entrypoints = entrypoints;
     process->last_exit_status = 0;
     process->finished = false;
     process->running = true;
+    (void)pthread_mutex_unlock(&process->mutex);
 
     result = pthread_create(&process->thread, NULL, run_qemu_thread, process);
     if (result != 0) {
+        (void)pthread_mutex_lock(&process->mutex);
         process->running = false;
         process->dylib_handle = NULL;
         memset(&process->entrypoints, 0, sizeof(process->entrypoints));
+        (void)pthread_mutex_unlock(&process->mutex);
         free_arguments(process);
         free(process->framebuffer_path);
         process->framebuffer_path = NULL;
@@ -276,7 +280,9 @@ int wc_qemu_process_start(WCQemuProcess *process,
         return -1;
     }
 
+    (void)pthread_mutex_lock(&process->mutex);
     process->thread_created = true;
+    (void)pthread_mutex_unlock(&process->mutex);
     return 0;
 }
 
