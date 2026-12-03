@@ -2,12 +2,12 @@
 
 The iOS app needs the real API 20 guest OS package. QEMU is only the virtual hardware; it does not contain Android itself. The guest package consists of:
 
-- \`kernel-qemu\`
-- \`ramdisk.img\`
-- \`system.img\`
-- \`userdata.img\`
+- `kernel-qemu`
+- `ramdisk.img`
+- `system.img`
+- `userdata.img`
 
-The runtime packaging workflow generates and bundles \`cache.img\`, so the user does not need to supply that file.
+The runtime packaging workflow generates and bundles `cache.img`, so the user does not need to supply that file.
 
 ## Import on iPhone
 
@@ -27,6 +27,6 @@ The importer checks the ARM zImage marker, gzip ramdisk header, ext4 superblock 
 
 Expected archive SHA-256 for the previously inspected SDK package:
 
-\`a2508341b88478a2885dae0e1af123a44b5be1c9a70e7d41a3fa6f18f305e994\`
+`a2508341b88478a2885dae0e1af123a44b5be1c9a70e7d41a3fa6f18f305e994`
 
 A successful import is not a successful Android boot. Confirm Android userspace readiness from guest serial output and a real guest framebuffer before calling the emulator operational.
