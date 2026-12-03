@@ -24,6 +24,7 @@ struct WearEmulatorView: View {
     @State private var wearCore: WearCoreRuntime?
     @State private var showBootLogs = false
     @State private var showGuestImporter = false
+    @State private var showGuestFolderImporter = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
     @StateObject private var qemuRuntime = WearQemuRuntime()
@@ -83,6 +84,17 @@ struct WearEmulatorView: View {
                 bootLog.record(guestPackage.status, level: guestPackage.isComplete ? "INFO" : "WARN")
             case .failure(let error):
                 bootLog.record("Guest image import failed: \(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showGuestFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let folder = urls.first {
+                    guestPackage.importDirectory(folder)
+                    bootLog.record(guestPackage.status, level: guestPackage.isComplete ? "INFO" : "WARN")
+                }
+            case .failure(let error):
+                bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
             }
         }
         .sheet(isPresented: $showBootLogs) {
@@ -157,8 +169,43 @@ struct WearEmulatorView: View {
                 .background((isPoweredOn ? WearPalette.mint : Color.gray).opacity(0.10), in: Capsule())
             }
 
-            watchBody(size: 252)
-                .padding(.vertical, 2)
+            Group {
+                if let guestFrame = qemuRuntime.guestFrame {
+                    Image(uiImage: guestFrame)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 252, height: 252)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(WearPalette.cyan.opacity(0.35), lineWidth: 2))
+                        .overlay {
+                            GeometryReader { geometry in
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .gesture(
+                                        DragGesture(minimumDistance: 0)
+                                            .onChanged { value in
+                                                qemuRuntime.sendTouch(
+                                                    x: value.location.x / max(geometry.size.width, 1),
+                                                    y: value.location.y / max(geometry.size.height, 1),
+                                                    down: true
+                                                )
+                                            }
+                                            .onEnded { value in
+                                                qemuRuntime.sendTouch(
+                                                    x: value.location.x / max(geometry.size.width, 1),
+                                                    y: value.location.y / max(geometry.size.height, 1),
+                                                    down: false
+                                                )
+                                            }
+                                    )
+                            }
+                        }
+                        .accessibilityLabel("Live Android Wear guest framebuffer")
+                } else {
+                    watchBody(size: 252)
+                }
+            }
+            .padding(.vertical, 2)
 
             HStack(spacing: 8) {
                 previewTab("Face", icon: "clock", value: "face")
@@ -247,6 +294,17 @@ struct WearEmulatorView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(WearPalette.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    showGuestFolderImporter = true
+                } label: {
+                    Label("Import extracted Android Wear folder", systemImage: "folder.badge.plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
