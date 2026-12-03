@@ -169,8 +169,20 @@ struct WearEmulatorView: View {
                 .background((isPoweredOn ? WearPalette.mint : Color.gray).opacity(0.10), in: Capsule())
             }
 
-            watchBody(size: 252)
-                .padding(.vertical, 2)
+            Group {
+                if let guestFrame = qemuRuntime.guestFrame {
+                    Image(uiImage: guestFrame)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 252, height: 252)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(WearPalette.cyan.opacity(0.35), lineWidth: 2))
+                        .accessibilityLabel("Live Android Wear guest framebuffer")
+                } else {
+                    watchBody(size: 252)
+                }
+            }
+            .padding(.vertical, 2)
 
             HStack(spacing: 8) {
                 previewTab("Face", icon: "clock", value: "face")
