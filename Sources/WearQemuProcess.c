@@ -158,8 +158,8 @@ static void *run_qemu_thread(void *opaque)
      */
     exit_status = process->entrypoints.init_fn(
         process->argc,
-        (const char * const *)process->argv,
-        (const char * const *)environ
+        (const char **)process->argv,
+        (const char **)environ
     );
     if (exit_status == 0) {
         process->entrypoints.loop_fn();
@@ -339,8 +339,6 @@ int wc_qemu_process_stop(WCQemuProcess *process)
 {
     struct timespec deadline;
     int result = 0;
-    bool running;
-
     if (!process) {
         errno = EINVAL;
         return -1;
@@ -365,10 +363,7 @@ int wc_qemu_process_stop(WCQemuProcess *process)
             return -1;
         }
     }
-    running = process->running;
     (void)pthread_mutex_unlock(&process->mutex);
-
-    (void)running;
     return join_finished_thread(process);
 }
 
@@ -447,6 +442,12 @@ void wc_qemu_process_destroy(WCQemuProcess *process)
      * it. The caller must send QMP "quit" first; on timeout, retain the handle
      * rather than freeing live thread state.
      */
+    (void)pthread_mutex_lock(&process->mutex);
+    if (process->running) {
+        (void)pthread_mutex_unlock(&process->mutex);
+        return;
+    }
+    (void)pthread_mutex_unlock(&process->mutex);
     if (wc_qemu_process_stop(process) != 0) {
         return;
     }
