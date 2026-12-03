@@ -164,11 +164,22 @@ final class WearQemuRuntime: ObservableObject {
                 return
             }
             do {
+                self.serialLogHandle = try FileHandle(forReadingFrom: serialLogURL)
+            } catch {
+                DispatchQueue.main.async {
+                    self.isStarting = false
+                    self.status = "Could not open guest UART log: \(error.localizedDescription)"
+                }
+                return
+            }
+            do {
                 try self.prepareFramebufferFile(framebufferURL)
                 guard self.openFramebufferMapping(framebufferURL) else {
                     throw RuntimeError.framebufferMappingFailed
                 }
             } catch {
+                try? self.serialLogHandle?.close()
+                self.serialLogHandle = nil
                 self.closeFramebufferMapping()
                 DispatchQueue.main.async {
                     self.isStarting = false
@@ -181,6 +192,8 @@ final class WearQemuRuntime: ObservableObject {
             for argument in arguments {
                 guard let pointer = argument.withCString({ strdup($0) }) else {
                     allocated.forEach { free($0) }
+                    try? self.serialLogHandle?.close()
+                    self.serialLogHandle = nil
                     self.closeFramebufferMapping()
                     DispatchQueue.main.async {
                         self.isStarting = false
@@ -217,6 +230,8 @@ final class WearQemuRuntime: ObservableObject {
                 let message = errorBuffer.withUnsafeBufferPointer {
                     $0.baseAddress.map { String(cString: $0) } ?? "Unknown QEMU loader error"
                 }
+                try? self.serialLogHandle?.close()
+                self.serialLogHandle = nil
                 self.closeFramebufferMapping()
                 DispatchQueue.main.async {
                     self.isStarting = false
@@ -225,17 +240,6 @@ final class WearQemuRuntime: ObservableObject {
                 return
             }
 
-            do {
-                self.serialLogHandle = try FileHandle(forReadingFrom: serialLogURL)
-            } catch {
-                _ = wc_qemu_process_stop(process)
-                self.closeFramebufferMapping()
-                DispatchQueue.main.async {
-                    self.isStarting = false
-                    self.status = "Could not open guest UART log: \(error.localizedDescription)"
-                }
-                return
-            }
             self.startPolling(process: process)
             self.startSerialPolling()
             self.startFramebufferPolling()
