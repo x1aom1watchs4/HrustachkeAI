@@ -364,6 +364,25 @@ struct WearEmulatorView: View {
                     }
                 }
             }
+            HStack(spacing: 10) {
+                controlTile(title: "Home", detail: "System home", icon: "house.fill", tint: WearPalette.mint) {
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendKey("home")
+                    } else {
+                        page = "face"
+                        selectedApp = "Settings"
+                    }
+                }
+                controlTile(title: "Back", detail: "Navigate back", icon: "arrow.uturn.backward", tint: WearPalette.cyan) {
+                    if qemuRuntime.isRunning {
+                        qemuRuntime.sendKey("back")
+                    } else if page == "app" {
+                        page = "apps"
+                    } else {
+                        page = "face"
+                    }
+                }
+            }
             HStack(spacing: 12) {
                 Image(systemName: "speaker.wave.1.fill")
                     .foregroundStyle(WearPalette.muted)
