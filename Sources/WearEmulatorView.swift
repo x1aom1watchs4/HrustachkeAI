@@ -25,6 +25,7 @@ struct WearEmulatorView: View {
     @State private var showBootLogs = false
     @State private var showGuestImporter = false
     @State private var showGuestFolderImporter = false
+    @State private var showEmulatorMenu = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
     @StateObject private var qemuRuntime = WearQemuRuntime()
@@ -42,18 +43,15 @@ struct WearEmulatorView: View {
         ZStack {
             WearPalette.background.ignoresSafeArea()
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
+                VStack(spacing: 18) {
                     header
                     watchSection
                     guestImportSection
-                    deviceControls
-                    systemOverview
-                    quickActions
                     footer
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 18)
                 .padding(.top, 14)
-                .padding(.bottom, 30)
+                .padding(.bottom, 28)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
@@ -143,106 +141,173 @@ struct WearEmulatorView: View {
     }
 
     private var watchSection: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("LIVE PREVIEW")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ANDROID DISPLAY")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .tracking(1.8)
+                        .tracking(1.7)
                         .foregroundStyle(WearPalette.muted)
-                    Text("Classic round")
+                    Text(qemuRuntime.isRunning ? "Guest system" : "Virtual device")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                 }
                 Spacer()
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(isPoweredOn ? WearPalette.mint : Color.gray)
-                        .frame(width: 7, height: 7)
-                    Text(isPoweredOn ? "POWERED ON" : "POWERED OFF")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundStyle(isPoweredOn ? WearPalette.mint : WearPalette.muted)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background((isPoweredOn ? WearPalette.mint : Color.gray).opacity(0.10), in: Capsule())
+                Circle()
+                    .fill(qemuRuntime.isRunning ? WearPalette.mint : WearPalette.muted)
+                    .frame(width: 7, height: 7)
+                Text(qemuRuntime.isRunning ? "RUNNING" : "STOPPED")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(qemuRuntime.isRunning ? WearPalette.mint : WearPalette.muted)
             }
 
-            Group {
-                if let guestFrame = qemuRuntime.guestFrame {
-                    Image(uiImage: guestFrame)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 252, height: 252)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(WearPalette.cyan.opacity(0.35), lineWidth: 2))
-                        .overlay {
-                            GeometryReader { geometry in
-                                Color.clear
-                                    .contentShape(Rectangle())
-                                    .gesture(
-                                        DragGesture(minimumDistance: 0)
-                                            .onChanged { value in
-                                                qemuRuntime.sendTouch(
-                                                    x: value.location.x / max(geometry.size.width, 1),
-                                                    y: value.location.y / max(geometry.size.height, 1),
-                                                    down: true
-                                                )
-                                            }
-                                            .onEnded { value in
-                                                qemuRuntime.sendTouch(
-                                                    x: value.location.x / max(geometry.size.width, 1),
-                                                    y: value.location.y / max(geometry.size.height, 1),
-                                                    down: false
-                                                )
-                                            }
-                                    )
+            ZStack(alignment: .topTrailing) {
+                Rectangle()
+                    .fill(Color.black)
+                    .overlay {
+                        if let guestFrame = qemuRuntime.guestFrame {
+                            Image(uiImage: guestFrame)
+                                .resizable()
+                                .interpolation(.none)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .overlay {
+                                    GeometryReader { geometry in
+                                        Color.clear
+                                            .contentShape(Rectangle())
+                                            .gesture(
+                                                DragGesture(minimumDistance: 0)
+                                                    .onChanged { value in
+                                                        qemuRuntime.sendTouch(
+                                                            x: value.location.x / max(geometry.size.width, 1),
+                                                            y: value.location.y / max(geometry.size.height, 1),
+                                                            down: true
+                                                        )
+                                                    }
+                                                    .onEnded { value in
+                                                        qemuRuntime.sendTouch(
+                                                            x: value.location.x / max(geometry.size.width, 1),
+                                                            y: value.location.y / max(geometry.size.height, 1),
+                                                            down: false
+                                                        )
+                                                    }
+                                            )
+                                    }
+                                }
+                        } else {
+                            VStack(spacing: 12) {
+                                Image(systemName: "display")
+                                    .font(.system(size: 38, weight: .light))
+                                    .foregroundStyle(WearPalette.muted)
+                                Text(qemuRuntime.isRunning ? "Waiting for guest display…" : "Android screen will appear here")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.8))
+                                Text("No simulated watch face")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(WearPalette.muted)
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .accessibilityLabel("Live Android Wear guest framebuffer")
-                } else {
-                    watchBody(size: 252)
-                }
-            }
-            .padding(.vertical, 2)
+                    }
 
-            HStack(spacing: 8) {
-                previewTab("Face", icon: "clock", value: "face")
-                previewTab("Apps", icon: "square.grid.2x2", value: "apps")
-                previewTab("Quick", icon: "slider.horizontal.3", value: "quick")
-                previewTab("Settings", icon: "gearshape", value: "settings")
-            }
-        }
-        .padding(18)
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.12, green: 0.17, blue: 0.23), WearPalette.panel],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showEmulatorMenu.toggle()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 42, height: 42)
+                        .background(.black.opacity(0.72), in: Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
                 }
+                .padding(12)
+                .accessibilityLabel("Emulator controls")
+
+                if showEmulatorMenu {
+                    VStack(alignment: .leading, spacing: 4) {
+                        menuButton("Home", icon: "house.fill") {
+                            qemuRuntime.sendKey("home")
+                        }
+                        menuButton("Back", icon: "arrow.uturn.backward") {
+                            qemuRuntime.sendKey("back")
+                        }
+                        menuButton("Volume up", icon: "speaker.plus.fill") {
+                            volume = min(100, volume + 5)
+                            qemuRuntime.sendKey("volumeup")
+                        }
+                        menuButton("Volume down", icon: "speaker.minus.fill") {
+                            volume = max(0, volume - 5)
+                            qemuRuntime.sendKey("volumedown")
+                        }
+                        menuButton("Crown forward", icon: "rotate-cw") {
+                            qemuRuntime.sendCrown(detents: 1)
+                        }
+                        menuButton("Crown backward", icon: "rotate-ccw") {
+                            qemuRuntime.sendCrown(detents: -1)
+                        }
+                        menuButton("Boot log", icon: "terminal") {
+                            showBootLogs = true
+                        }
+                        Divider().overlay(Color.white.opacity(0.12))
+                        menuButton("Close menu", icon: "xmark") {
+                            showEmulatorMenu = false
+                        }
+                    }
+                    .padding(8)
+                    .frame(width: 184)
+                    .background(WearPalette.panel.opacity(0.98), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+                    .padding(.top, 60)
+                    .padding(.trailing, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .overlay(alignment: .bottomLeading) {
+                if !qemuRuntime.isRunning {
+                    Text("Import guest images, then tap Start Android")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(10)
+                }
+            }
+
+            Text(qemuRuntime.status)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(qemuRuntime.isRunning ? WearPalette.mint : WearPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(14)
+        .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.07), lineWidth: 1))
     }
 
-    private func previewTab(_ title: String, icon: String, value: String) -> some View {
+    private func menuButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) { page = value }
-        } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                Text(title).font(.system(size: 9, weight: .semibold))
+            action()
+            if title != "Boot log" {
+                showEmulatorMenu = false
             }
-            .foregroundStyle(page == value ? WearPalette.background : WearPalette.muted)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(page == value ? WearPalette.cyan : Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
