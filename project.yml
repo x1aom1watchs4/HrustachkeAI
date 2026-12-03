@@ -1,4 +1,8 @@
 name: HrustachkeAI
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    version: 0.9.20
 options:
   bundleIdPrefix: com.hrustachke
   deploymentTarget:
@@ -13,6 +17,8 @@ targets:
   HrustachkeAI:
     type: application
     platform: iOS
+    dependencies:
+      - package: ZIPFoundation
     sources:
       - path: Sources
       - path: engine/src/wearcore_device.c
