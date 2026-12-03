@@ -4,7 +4,7 @@ import Dispatch
 import Foundation
 import UIKit
 
-/// Owns the UTM QEMU child process and forwards serial and framebuffer output.
+/// Owns the in-process UTM QEMU runner and forwards guest serial and framebuffer output.
 final class WearQemuRuntime: ObservableObject {
     @Published private(set) var status = "QEMU runtime is not bundled"
     @Published private(set) var isRunning = false
@@ -25,7 +25,8 @@ final class WearQemuRuntime: ObservableObject {
 
     private let queue = DispatchQueue(label: "com.hrustachke.wearcore.qemu", qos: .userInitiated)
     private var process: OpaquePointer?
-    private var readSources: [DispatchSourceRead] = []
+    private var serialTimer: DispatchSourceTimer?
+    private var serialLogHandle: FileHandle?
     private var pollTimer: DispatchSourceTimer?
     private var framebufferTimer: DispatchSourceTimer?
     private var framebufferFD: Int32 = -1
@@ -51,7 +52,8 @@ final class WearQemuRuntime: ObservableObject {
         pollTimer?.cancel()
         framebufferTimer?.cancel()
         qmpSource?.cancel()
-        readSources.forEach { $0.cancel() }
+        serialTimer?.cancel()
+        try? serialLogHandle?.close()
         closeQMP()
         closeFramebufferMapping()
         framebufferPixelBuffer.removeAll(keepingCapacity: false)
@@ -101,6 +103,8 @@ final class WearQemuRuntime: ObservableObject {
         let kernelAppend = kernelCommandLine.trimmingCharacters(in: .whitespacesAndNewlines)
         let debugLog = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("qemu-debug.log").path
+        let serialLogURL = cacheURL.deletingLastPathComponent()
+            .appendingPathComponent("guest-serial.log")
         let framebufferURL = cacheURL.deletingLastPathComponent()
             .appendingPathComponent("framebuffer.bin")
         // Darwin AF_UNIX sun_path is limited to 104 bytes. Keep the basename
@@ -122,7 +126,7 @@ final class WearQemuRuntime: ObservableObject {
             "-drive", "if=none,id=wear-data,file=\(userdata),format=raw",
             "-drive", "if=none,id=wear-cache,file=\(cache),format=raw",
             "-display", "none",
-            "-serial", "stdio",
+            "-serial", "file:\(serialLogURL.path)",
             "-monitor", "none",
             "-qmp", "unix:\(qmpURL.path),server=on,wait=off",
             "-no-reboot",
@@ -151,6 +155,14 @@ final class WearQemuRuntime: ObservableObject {
 
             self.lastFrameSequence = 0
             self.framebufferPixelBuffer = [UInt8](repeating: 0, count: Self.framebufferCapacity)
+            try? FileManager.default.removeItem(at: serialLogURL)
+            guard FileManager.default.createFile(atPath: serialLogURL.path, contents: Data()) else {
+                DispatchQueue.main.async {
+                    self.isStarting = false
+                    self.status = "Could not create guest UART log"
+                }
+                return
+            }
             do {
                 try self.prepareFramebufferFile(framebufferURL)
                 guard self.openFramebufferMapping(framebufferURL) else {
@@ -213,11 +225,19 @@ final class WearQemuRuntime: ObservableObject {
                 return
             }
 
-            let stdoutFD = wc_qemu_process_stdout_fd(process)
-            let stderrFD = wc_qemu_process_stderr_fd(process)
-            self.attachReader(fd: stdoutFD, serial: true)
-            self.attachReader(fd: stderrFD, serial: false)
+            do {
+                self.serialLogHandle = try FileHandle(forReadingFrom: serialLogURL)
+            } catch {
+                _ = wc_qemu_process_stop(process)
+                self.closeFramebufferMapping()
+                DispatchQueue.main.async {
+                    self.isStarting = false
+                    self.status = "Could not open guest UART log: \(error.localizedDescription)"
+                }
+                return
+            }
             self.startPolling(process: process)
+            self.startSerialPolling()
             self.startFramebufferPolling()
             let inputReady = self.connectQMP(path: qmpURL.path)
 
@@ -247,14 +267,29 @@ final class WearQemuRuntime: ObservableObject {
                 }
                 return
             }
+            guard self.qmpReady else {
+                DispatchQueue.main.async {
+                    self.status = "Cannot stop QEMU safely: QMP handshake is not ready"
+                    self.onDiagnostic?("QMP is unavailable; the in-process QEMU thread was left running")
+                }
+                return
+            }
+            self.sendQMPCommand("quit", arguments: nil)
             let result = wc_qemu_process_stop(process)
-            self.releaseProcess()
+            if result == 0 {
+                self.releaseProcess()
+            }
             DispatchQueue.main.async {
-                self.isRunning = false
-                self.isStarting = false
-                self.guestFrame = nil
-                self.status = result == 0 ? "QEMU stopped" : "QEMU stop returned an error"
-                self.onStopped?()
+                if result == 0 {
+                    self.isRunning = false
+                    self.isStarting = false
+                    self.guestFrame = nil
+                    self.status = "QEMU stopped"
+                    self.onStopped?()
+                } else {
+                    self.status = "QEMU did not exit after QMP quit; runtime remains loaded"
+                    self.onDiagnostic?("QEMU stop timed out; kept the QEMU library loaded to avoid unloading code used by its thread")
+                }
             }
         }
     }
@@ -534,31 +569,29 @@ final class WearQemuRuntime: ObservableObject {
         }
     }
 
-    private func attachReader(fd: Int32, serial: Bool) {
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-        source.setEventHandler { [weak self] in
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            let count = buffer.withUnsafeMutableBytes { rawBuffer in
-                Darwin.read(fd, rawBuffer.baseAddress, rawBuffer.count)
-            }
+    private func startSerialPolling() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(120), repeating: .milliseconds(120))
+        timer.setEventHandler { [weak self] in
+            self?.consumeSerialLog()
+        }
+        serialTimer = timer
+        timer.resume()
+    }
 
-            if count > 0 {
-                let data = Data(buffer.prefix(count))
-                DispatchQueue.main.async {
-                    if serial {
-                        self?.onSerial?(data)
-                    } else {
-                        self?.onDiagnostic?(String(decoding: data, as: UTF8.self))
-                    }
-                }
-            } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
-                source.cancel()
+    private func consumeSerialLog() {
+        guard let handle = serialLogHandle else { return }
+        do {
+            let data = try handle.read(upToCount: 4096) ?? Data()
+            guard !data.isEmpty else { return }
+            DispatchQueue.main.async {
+                self.onSerial?(data)
+            }
+        } catch {
+            DispatchQueue.main.async {
+                self.onDiagnostic?("Could not read guest UART log: \(error.localizedDescription)")
             }
         }
-        source.setCancelHandler {}
-        readSources.append(source)
-        source.resume()
     }
 
     private func startPolling(process: OpaquePointer) {
@@ -688,9 +721,11 @@ final class WearQemuRuntime: ObservableObject {
         pollTimer = nil
         framebufferTimer?.cancel()
         framebufferTimer = nil
-        readSources.forEach { $0.cancel() }
+        serialTimer?.cancel()
+        serialTimer = nil
+        try? serialLogHandle?.close()
+        serialLogHandle = nil
         closeQMP()
-        readSources.removeAll()
         closeFramebufferMapping()
         if let process {
             wc_qemu_process_destroy(process)
