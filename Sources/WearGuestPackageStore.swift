@@ -24,6 +24,49 @@ final class WearGuestPackageStore: ObservableObject {
     var isComplete: Bool { missingFiles.isEmpty }
     var isReadyToBoot: Bool { isComplete && cacheImageURL != nil }
 
+    /// Imports a previously extracted SDK image directory (including nested ABI folders).
+    func importDirectory(_ source: URL) {
+        let didAccess = source.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { source.stopAccessingSecurityScopedResource() }
+        }
+
+        do {
+            let values = try source.resourceValues(forKeys: [.isDirectoryKey])
+            guard values.isDirectory == true else {
+                status = "Selected guest package is not a folder"
+                return
+            }
+
+            let recognizedNames = Set(Self.requiredFiles + [Self.cacheFile, Self.optionalSDCardFile])
+            guard let enumerator = FileManager.default.enumerator(
+                at: source,
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            ) else {
+                status = "Could not read the selected guest folder"
+                return
+            }
+
+            var candidates: [URL] = []
+            for case let fileURL as URL in enumerator {
+                let attributes = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard attributes.isRegularFile == true,
+                      attributes.isSymbolicLink != true,
+                      recognizedNames.contains(fileURL.lastPathComponent) else { continue }
+                candidates.append(fileURL)
+            }
+
+            guard !candidates.isEmpty else {
+                status = "No Android Wear guest images found in the selected folder"
+                return
+            }
+            importFiles(candidates)
+        } catch {
+            status = "Folder import failed: \\(error.localizedDescription)"
+        }
+    }
+
     func importFiles(_ urls: [URL]) {
         do {
             let directory = try guestDirectory()
