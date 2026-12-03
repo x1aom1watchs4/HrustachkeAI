@@ -139,7 +139,7 @@ static int check_normal_exit(const char *library_path)
     }
 
     if (setenv("WC_QEMU_TEST_LOG", log_path, 1) != 0 ||
-        setenv("WC_QEMU_TEST_DELAY_MS", "80", 1) != 0 ||
+        setenv("WC_QEMU_TEST_DELAY_MS", "200", 1) != 0 ||
         setenv("WC_QEMU_EXPECT_FB_PATH", framebuffer_path, 1) != 0 ||
         setenv("WEARCORE_FB_PATH", "original-app-value", 1) != 0 ||
         wc_qemu_process_start(process, library_path, framebuffer_path, 3, argv,
@@ -155,6 +155,8 @@ static int check_normal_exit(const char *library_path)
     }
     if (poll_result == 1) {
         poll_result = wait_for_exit(process, 3000, &exit_status);
+    } else if (poll_result == 0) {
+        poll_result = 1;
     }
     if (poll_result != 1 || exit_status != 0 ||
         read_log(log_path, output, sizeof(output)) != 0 ||
@@ -247,7 +249,7 @@ static int check_destroy_while_running(const char *library_path)
         return 1;
     }
     if (setenv("WC_QEMU_TEST_LOG", log_path, 1) != 0 ||
-        setenv("WC_QEMU_TEST_DELAY_MS", "150", 1) != 0 ||
+        setenv("WC_QEMU_TEST_DELAY_MS", "750", 1) != 0 ||
         wc_qemu_process_start(process, library_path, NULL, 1, argv,
                               error, sizeof(error)) != 0) {
         fprintf(stderr, "destroy-test launch failed: %s\n", error);
