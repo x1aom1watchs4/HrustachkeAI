@@ -177,6 +177,29 @@ struct WearEmulatorView: View {
                         .frame(width: 252, height: 252)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(WearPalette.cyan.opacity(0.35), lineWidth: 2))
+                        .overlay {
+                            GeometryReader { geometry in
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .gesture(
+                                        DragGesture(minimumDistance: 0)
+                                            .onChanged { value in
+                                                qemuRuntime.sendTouch(
+                                                    x: value.location.x / max(geometry.size.width, 1),
+                                                    y: value.location.y / max(geometry.size.height, 1),
+                                                    down: true
+                                                )
+                                            }
+                                            .onEnded { value in
+                                                qemuRuntime.sendTouch(
+                                                    x: value.location.x / max(geometry.size.width, 1),
+                                                    y: value.location.y / max(geometry.size.height, 1),
+                                                    down: false
+                                                )
+                                            }
+                                    )
+                            }
+                        }
                         .accessibilityLabel("Live Android Wear guest framebuffer")
                 } else {
                     watchBody(size: 252)
