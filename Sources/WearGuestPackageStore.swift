@@ -298,8 +298,8 @@ final class WearGuestPackageStore: ObservableObject {
             case .invalidExt4(let name): return "\(name) does not contain an ext4 superblock signature"
             case .invalidSDCard: return "sdcard.img must be at least 9 MiB and 512-byte sector aligned"
             case .unknownFile: return "Unrecognized guest file"
-            case .duplicateArchiveEntry(let name): return "ZIP contains more than one (name) file"
-            case .archiveEntryTooLarge(let name): return "ZIP entry (name) exceeds the safe extraction limit"
+            case .duplicateArchiveEntry(let name): return "ZIP contains more than one \(name) file"
+            case .archiveEntryTooLarge(let name): return "ZIP entry \(name) exceeds the safe extraction limit"
             }
         }
     }
