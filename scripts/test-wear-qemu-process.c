@@ -2,191 +2,63 @@
 #include "WearQemuProcess.h"
 
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
-static int read_until(WCQemuProcess *process, const char *needle,
-                      char *output, size_t capacity, int timeout_ms)
+static int make_log_path(char *path, size_t capacity)
 {
-    int fd = wc_qemu_process_stdout_fd(process);
-    size_t used = strlen(output);
-    int elapsed = 0;
+    int fd;
 
-    while (elapsed < timeout_ms && used + 1 < capacity) {
-        char chunk[128];
-        ssize_t count = read(fd, chunk, sizeof(chunk) - 1);
-        if (count > 0) {
-            chunk[count] = '\0';
-            if ((size_t)count > capacity - used - 1) {
-                count = (ssize_t)(capacity - used - 1);
-                chunk[count] = '\0';
-            }
-            memcpy(output + used, chunk, (size_t)count);
-            used += (size_t)count;
-            output[used] = '\0';
-            if (strstr(output, needle)) {
-                return 1;
-            }
-        } else if (count == 0) {
-            return 0;
-        } else if (errno != EAGAIN && errno != EINTR) {
-            return -1;
-        }
-        { const struct timespec delay = { 0, 10000000 }; (void)nanosleep(&delay, NULL); }
-        elapsed += 10;
+    if (!path || capacity < 32) {
+        return -1;
     }
+    (void)snprintf(path, capacity, "/tmp/wearcore-qemu-test-XXXXXX");
+    fd = mkstemp(path);
+    if (fd < 0) {
+        return -1;
+    }
+    (void)close(fd);
     return 0;
 }
 
-static int drain_until_eof(WCQemuProcess *process, char *output, size_t capacity)
+static int read_log(const char *path, char *buffer, size_t capacity)
 {
-    int fd = wc_qemu_process_stdout_fd(process);
-    size_t used = strlen(output);
+    FILE *stream;
+    size_t count;
+
+    stream = fopen(path, "r");
+    if (!stream) {
+        return -1;
+    }
+    count = fread(buffer, 1, capacity - 1, stream);
+    buffer[count] = '\0';
+    (void)fclose(stream);
+    return 0;
+}
+
+static int wait_for_exit(WCQemuProcess *process, int timeout_ms, int *exit_status)
+{
     int elapsed = 0;
 
-    while (elapsed < 5000 && used + 1 < capacity) {
-        char chunk[128];
-        ssize_t count = read(fd, chunk, sizeof(chunk) - 1);
-        if (count > 0) {
-            chunk[count] = '\0';
-            if ((size_t)count > capacity - used - 1) {
-                count = (ssize_t)(capacity - used - 1);
-                chunk[count] = '\0';
-            }
-            memcpy(output + used, chunk, (size_t)count);
-            used += (size_t)count;
-            output[used] = '\0';
-        } else if (count == 0) {
+    while (elapsed <= timeout_ms) {
+        int result = wc_qemu_process_poll(process, exit_status);
+        if (result == 0) {
             return 1;
-        } else if (errno != EAGAIN && errno != EINTR) {
+        }
+        if (result < 0) {
             return -1;
         }
-        { const struct timespec delay = { 0, 10000000 }; (void)nanosleep(&delay, NULL); }
+        {
+            const struct timespec delay = { 0, 10000000 };
+            (void)nanosleep(&delay, NULL);
+        }
         elapsed += 10;
     }
     return 0;
 }
-
-static int check_normal_exit(const char *library_path)
-{
-    WCQemuProcess *process = wc_qemu_process_create();
-    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
-    char error[512] = { 0 };
-    char output[1024] = { 0 };
-    int exit_status = -1;
-    int poll_result;
-    int result = 1;
-
-    if (!process) {
-        fprintf(stderr, "cannot allocate process handle\n");
-        return 1;
-    }
-    if (setenv("WC_QEMU_TEST_HANG", "0", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, NULL, 3, argv,
-                              error, sizeof(error)) != 0) {
-        fprintf(stderr, "normal launch failed: %s\n", error);
-        goto done;
-    }
-    if (!drain_until_eof(process, output, sizeof(output))) {
-        fprintf(stderr, "QEMU stub did not close its serial pipe\n");
-        goto done;
-    }
-    poll_result = wc_qemu_process_poll(process, &exit_status);
-    if (poll_result != 0 || exit_status != 0 ||
-        !strstr(output, "qemu-init") ||
-        !strstr(output, "guest-uart-ready") ||
-        !strstr(output, "qemu-cleanup")) {
-        fprintf(stderr, "normal run did not complete as expected (poll=%d, exit=%d): %s\n",
-                poll_result, exit_status, output);
-        goto done;
-    }
-    result = 0;
-
-done:
-    wc_qemu_process_destroy(process);
-    return result;
-}
-
-static int check_stop(const char *library_path)
-{
-    WCQemuProcess *process = wc_qemu_process_create();
-    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
-    char error[512] = { 0 };
-    char output[1024] = { 0 };
-    int result = 1;
-
-    if (!process) {
-        fprintf(stderr, "cannot allocate stop-test process handle\n");
-        return 1;
-    }
-    if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, NULL, 3, argv,
-                              error, sizeof(error)) != 0) {
-        fprintf(stderr, "stop-test launch failed: %s\n", error);
-        goto done;
-    }
-    if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
-        fprintf(stderr, "QEMU stub did not reach its running state: %s\n", output);
-        goto done;
-    }
-    if (wc_qemu_process_stop(process) != 0) {
-        fprintf(stderr, "QEMU stop request failed\n");
-        goto done;
-    }
-    result = 0;
-
-done:
-    wc_qemu_process_destroy(process);
-    return result;
-}
-
-
-static int check_already_reaped_stop(const char *library_path)
-{
-    WCQemuProcess *process = wc_qemu_process_create();
-    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
-    char error[512] = { 0 };
-    char output[1024] = { 0 };
-    int status = 0;
-    pid_t pid;
-    int result = 1;
-
-    if (!process) {
-        fprintf(stderr, "cannot allocate already-reaped test process handle\n");
-        return 1;
-    }
-    if (setenv("WC_QEMU_TEST_HANG", "1", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, NULL, 3, argv,
-                              error, sizeof(error)) != 0) {
-        fprintf(stderr, "already-reaped launch failed: %s\n", error);
-        goto done;
-    }
-    if (!read_until(process, "guest-uart-ready", output, sizeof(output), 3000)) {
-        fprintf(stderr, "QEMU stub did not reach running state: %s\n", output);
-        goto done;
-    }
-
-    pid = wc_qemu_process_pid(process);
-    if (kill(pid, SIGTERM) != 0 || waitpid(pid, &status, 0) != pid) {
-        fprintf(stderr, "could not externally reap QEMU test child\n");
-        goto done;
-    }
-    if (wc_qemu_process_stop(process) != 0) {
-        fprintf(stderr, "stop failed after child was already reaped\n");
-        goto done;
-    }
-    result = 0;
-
-done:
-    wc_qemu_process_destroy(process);
-    return result;
-}
-
 
 static int check_framebuffer_copy(void)
 {
@@ -248,61 +120,169 @@ static int check_framebuffer_copy(void)
     return 0;
 }
 
-
-static int check_main_entrypoint(const char *library_path)
+static int check_normal_exit(const char *library_path)
 {
     WCQemuProcess *process = wc_qemu_process_create();
     const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
+    const char *framebuffer_path = "/tmp/wearcore-test-framebuffer.bin";
     char error[512] = { 0 };
-    char output[1024] = { 0 };
+    char log_path[64];
+    char output[256] = { 0 };
     int exit_status = -1;
     int poll_result;
     int result = 1;
 
-    if (!process) {
-        fprintf(stderr, "cannot allocate main-entrypoint process handle\n");
+    if (!process || make_log_path(log_path, sizeof(log_path)) != 0) {
+        fprintf(stderr, "cannot allocate process handle or event log\n");
+        if (process) wc_qemu_process_destroy(process);
         return 1;
     }
-    if (setenv("WC_QEMU_TEST_HANG", "0", 1) != 0 ||
-        wc_qemu_process_start(process, library_path, NULL, 3, argv,
+
+    if (setenv("WC_QEMU_TEST_LOG", log_path, 1) != 0 ||
+        setenv("WC_QEMU_TEST_DELAY_MS", "80", 1) != 0 ||
+        setenv("WC_QEMU_EXPECT_FB_PATH", framebuffer_path, 1) != 0 ||
+        setenv("WEARCORE_FB_PATH", "original-app-value", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, framebuffer_path, 3, argv,
                               error, sizeof(error)) != 0) {
-        fprintf(stderr, "main-entrypoint launch failed: %s\n", error);
+        fprintf(stderr, "in-process launch failed: %s\n", error);
         goto done;
     }
-    if (!drain_until_eof(process, output, sizeof(output))) {
-        fprintf(stderr, "main-entrypoint stub did not close its serial pipe\n");
-        goto done;
-    }
+
     poll_result = wc_qemu_process_poll(process, &exit_status);
-    if (poll_result != 0 || exit_status != 0 ||
-        !strstr(output, "qemu-init") ||
-        !strstr(output, "qemu-main") ||
-        strstr(output, "guest-uart-ready") ||
-        strstr(output, "qemu-cleanup")) {
-        fprintf(stderr, "UTM init/main entrypoint order was incorrect (poll=%d, exit=%d): %s\n",
+    if (poll_result != 1 && poll_result != 0) {
+        fprintf(stderr, "QEMU poll returned an error during startup\n");
+        goto done;
+    }
+    if (poll_result == 1) {
+        poll_result = wait_for_exit(process, 3000, &exit_status);
+    }
+    if (poll_result != 1 || exit_status != 0 ||
+        read_log(log_path, output, sizeof(output)) != 0 ||
+        strcmp(output, "init:fb-ok\nloop\ncleanup\n") != 0) {
+        fprintf(stderr, "QEMU thread lifecycle or framebuffer environment failed (poll=%d, exit=%d): %s\n",
                 poll_result, exit_status, output);
+        goto done;
+    }
+    if (!getenv("WEARCORE_FB_PATH") ||
+        strcmp(getenv("WEARCORE_FB_PATH"), "original-app-value") != 0) {
+        fprintf(stderr, "runner did not restore the app framebuffer environment\n");
         goto done;
     }
     result = 0;
 
 done:
     wc_qemu_process_destroy(process);
+    (void)unlink(log_path);
     return result;
+}
+
+static int check_stop_waits_for_thread(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm", "-machine", "goldfish-wear" };
+    char error[512] = { 0 };
+    char log_path[64];
+    int status = -1;
+    int result = 1;
+
+    if (!process || make_log_path(log_path, sizeof(log_path)) != 0) {
+        fprintf(stderr, "cannot allocate stop-test resources\n");
+        if (process) wc_qemu_process_destroy(process);
+        return 1;
+    }
+    if (setenv("WC_QEMU_TEST_LOG", log_path, 1) != 0 ||
+        setenv("WC_QEMU_TEST_DELAY_MS", "250", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, NULL, 3, argv,
+                              error, sizeof(error)) != 0) {
+        fprintf(stderr, "stop-test launch failed: %s\n", error);
+        goto done;
+    }
+    if (wc_qemu_process_stop(process) != 0 ||
+        wc_qemu_process_poll(process, &status) != 0 || status != 0) {
+        fprintf(stderr, "stop did not join the completed QEMU thread (errno=%d)\n", errno);
+        goto done;
+    }
+    result = 0;
+
+done:
+    wc_qemu_process_destroy(process);
+    (void)unlink(log_path);
+    return result;
+}
+
+static int check_main_only_library_rejected(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm" };
+    char error[512] = { 0 };
+    int result;
+
+    if (!process) {
+        fprintf(stderr, "cannot allocate main-only rejection test handle\n");
+        return 1;
+    }
+    result = wc_qemu_process_start(process, library_path, NULL, 1, argv,
+                                   error, sizeof(error));
+    if (result == 0 || strstr(error, "qemu_init") == NULL) {
+        fprintf(stderr, "runner did not reject unsafe main-only entrypoint: %s\n", error);
+        wc_qemu_process_destroy(process);
+        return 1;
+    }
+    wc_qemu_process_destroy(process);
+    return 0;
+}
+
+static int check_destroy_while_running(const char *library_path)
+{
+    WCQemuProcess *process = wc_qemu_process_create();
+    const char *argv[] = { "qemu-system-arm" };
+    char error[512] = { 0 };
+    char log_path[64];
+    int status = -1;
+    int waited;
+
+    if (!process || make_log_path(log_path, sizeof(log_path)) != 0) {
+        fprintf(stderr, "cannot allocate destroy test resources\n");
+        if (process) wc_qemu_process_destroy(process);
+        return 1;
+    }
+    if (setenv("WC_QEMU_TEST_LOG", log_path, 1) != 0 ||
+        setenv("WC_QEMU_TEST_DELAY_MS", "150", 1) != 0 ||
+        wc_qemu_process_start(process, library_path, NULL, 1, argv,
+                              error, sizeof(error)) != 0) {
+        fprintf(stderr, "destroy-test launch failed: %s\n", error);
+        wc_qemu_process_destroy(process);
+        (void)unlink(log_path);
+        return 1;
+    }
+
+    /* Destroy must not free a live thread's state or unload its dylib. */
+    wc_qemu_process_destroy(process);
+    waited = wait_for_exit(process, 3000, &status);
+    if (waited != 1 || status != 0) {
+        fprintf(stderr, "QEMU thread did not finish after deferred destroy\n");
+        (void)unlink(log_path);
+        return 1;
+    }
+    wc_qemu_process_destroy(process);
+    (void)unlink(log_path);
+    return 0;
 }
 
 int main(int argc, char **argv)
 {
     if (argc != 3) {
-        fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_INIT_DYLIB PATH_TO_MAIN_DYLIB\n");
+        fprintf(stderr, "usage: test-wear-qemu-process PATH_TO_INIT_DYLIB PATH_TO_MAIN_ONLY_DYLIB\n");
         return 2;
     }
     if (check_framebuffer_copy() != 0 ||
         check_normal_exit(argv[1]) != 0 ||
-        check_main_entrypoint(argv[2]) != 0 ||
-        check_stop(argv[1]) != 0 ||
-        check_already_reaped_stop(argv[1]) != 0) {
+        check_stop_waits_for_thread(argv[1]) != 0 ||
+        check_destroy_while_running(argv[1]) != 0 ||
+        check_main_only_library_rejected(argv[2]) != 0) {
         return 1;
     }
-    puts("PASS: QEMU qemu_init/main and qemu_init/main_loop paths, process lifecycle, UART pipe, stop/reap edge case, and framebuffer protocol.");
+
+    puts("PASS: QEMU in-process thread lifecycle, safe entrypoint validation, environment restoration, orderly cleanup, and framebuffer protocol.");
     return 0;
 }
