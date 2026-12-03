@@ -24,6 +24,7 @@ struct WearEmulatorView: View {
     @State private var wearCore: WearCoreRuntime?
     @State private var showBootLogs = false
     @State private var showGuestImporter = false
+    @State private var showGuestFolderImporter = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
     @StateObject private var qemuRuntime = WearQemuRuntime()
@@ -83,6 +84,17 @@ struct WearEmulatorView: View {
                 bootLog.record(guestPackage.status, level: guestPackage.isComplete ? "INFO" : "WARN")
             case .failure(let error):
                 bootLog.record("Guest image import failed: \(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showGuestFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let folder = urls.first {
+                    guestPackage.importDirectory(folder)
+                    bootLog.record(guestPackage.status, level: guestPackage.isComplete ? "INFO" : "WARN")
+                }
+            case .failure(let error):
+                bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
             }
         }
         .sheet(isPresented: $showBootLogs) {
@@ -247,6 +259,17 @@ struct WearEmulatorView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(WearPalette.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    showGuestFolderImporter = true
+                } label: {
+                    Label("Import extracted Android Wear folder", systemImage: "folder.badge.plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
