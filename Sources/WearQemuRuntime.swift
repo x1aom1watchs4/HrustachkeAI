@@ -27,6 +27,8 @@ final class WearQemuRuntime: ObservableObject {
     private var process: OpaquePointer?
     private var serialTimer: DispatchSourceTimer?
     private var serialLogHandle: FileHandle?
+    private var debugLogHandle: FileHandle?
+    private var debugLogTimer: DispatchSourceTimer?
     private var pollTimer: DispatchSourceTimer?
     private var framebufferTimer: DispatchSourceTimer?
     private var framebufferFD: Int32 = -1
@@ -53,7 +55,9 @@ final class WearQemuRuntime: ObservableObject {
         framebufferTimer?.cancel()
         qmpSource?.cancel()
         serialTimer?.cancel()
+        debugLogTimer?.cancel()
         try? serialLogHandle?.close()
+        try? debugLogHandle?.close()
         closeQMP()
         closeFramebufferMapping()
         framebufferPixelBuffer.removeAll(keepingCapacity: false)
@@ -156,6 +160,7 @@ final class WearQemuRuntime: ObservableObject {
             self.lastFrameSequence = 0
             self.framebufferPixelBuffer = [UInt8](repeating: 0, count: Self.framebufferCapacity)
             try? FileManager.default.removeItem(at: serialLogURL)
+            try? FileManager.default.removeItem(atPath: debugLog)
             guard FileManager.default.createFile(atPath: serialLogURL.path, contents: Data()) else {
                 DispatchQueue.main.async {
                     self.isStarting = false
@@ -165,10 +170,14 @@ final class WearQemuRuntime: ObservableObject {
             }
             do {
                 self.serialLogHandle = try FileHandle(forReadingFrom: serialLogURL)
+                guard FileManager.default.createFile(atPath: debugLog, contents: Data()) else {
+                    throw RuntimeError.debugLogCreateFailed
+                }
+                self.debugLogHandle = try FileHandle(forReadingFrom: URL(fileURLWithPath: debugLog))
             } catch {
                 DispatchQueue.main.async {
                     self.isStarting = false
-                    self.status = "Could not open guest UART log: \(error.localizedDescription)"
+                    self.status = "Could not open guest diagnostic logs: \(error.localizedDescription)"
                 }
                 return
             }
@@ -242,6 +251,7 @@ final class WearQemuRuntime: ObservableObject {
 
             self.startPolling(process: process)
             self.startSerialPolling()
+            self.startDebugLogPolling()
             self.startFramebufferPolling()
             let inputReady = self.connectQMP(path: qmpURL.path)
 
@@ -573,6 +583,30 @@ final class WearQemuRuntime: ObservableObject {
         }
     }
 
+    /// Streams QEMU's -D guest_errors/unimp log into the diagnostic console.
+    /// This host log is separate from guest UART output.
+    private func startDebugLogPolling() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(200))
+        timer.setEventHandler { [weak self] in
+            guard let self, let handle = self.debugLogHandle else { return }
+            do {
+                let data = try handle.read(upToCount: 8192) ?? Data()
+                guard !data.isEmpty else { return }
+                let message = String(decoding: data, as: UTF8.self)
+                DispatchQueue.main.async {
+                    self.onDiagnostic?("QEMU debug: " + message)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.onDiagnostic?("Could not read QEMU debug log: " + error.localizedDescription)
+                }
+            }
+        }
+        debugLogTimer = timer
+        timer.resume()
+    }
+
     private func startSerialPolling() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .milliseconds(120), repeating: .milliseconds(120))
@@ -727,8 +761,12 @@ final class WearQemuRuntime: ObservableObject {
         framebufferTimer = nil
         serialTimer?.cancel()
         serialTimer = nil
+        debugLogTimer?.cancel()
+        debugLogTimer = nil
         try? serialLogHandle?.close()
         serialLogHandle = nil
+        try? debugLogHandle?.close()
+        debugLogHandle = nil
         closeQMP()
         closeFramebufferMapping()
         if let process {
@@ -738,11 +776,14 @@ final class WearQemuRuntime: ObservableObject {
     }
 
     private enum RuntimeError: LocalizedError {
+        case debugLogCreateFailed
         case framebufferFileCreateFailed
         case framebufferMappingFailed
 
         var errorDescription: String? {
             switch self {
+            case .debugLogCreateFailed:
+                return "could not create qemu-debug.log"
             case .framebufferFileCreateFailed:
                 return "could not create framebuffer.bin"
             case .framebufferMappingFailed:
