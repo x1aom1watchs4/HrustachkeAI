@@ -53,7 +53,7 @@ if [[ ! -d "$AOSP_DIR/.repo" ]]; then
     echo "ERROR: $AOSP_DIR is not empty and is not an initialized repo checkout." >&2
     exit 2
   fi
-  repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" "$AOSP_DIR"
+  (cd "$AOSP_DIR" && repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH")
 fi
 
 repo sync -c -j"$SYNC_JOBS" --force-sync
