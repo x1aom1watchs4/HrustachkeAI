@@ -201,7 +201,7 @@ static int pipe_connect(GoldfishPipeChannel *p)
     } else {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "goldfish-pipe: unsupported service '%s' on channel %u "
-                      "(connector length=%zu)\\n",
+                      "(connector length=%zu)\n",
                       name, p->channel, p->connector_len);
         return PIPE_ERROR_INVAL;
     }
