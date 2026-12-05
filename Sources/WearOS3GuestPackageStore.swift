@@ -367,15 +367,17 @@ final class WearOS3GuestPackageStore: ObservableObject {
                 }
             }
             guard !restored.isEmpty else { return }
-            try Self.validatePackageFiles(restored)
             files = restored
             let dataDirectory = directory.appendingPathComponent("data", isDirectory: true)
             if FileManager.default.fileExists(atPath: dataDirectory.path) {
                 dataDirectoryURL = dataDirectory
             }
-            status = isComplete
-                ? "Previously imported Wear OS 3 package restored and metadata validated"
-                : "Saved Wear OS 3 package is incomplete; missing: \(missingFiles.joined(separator: ", "))"
+            if isComplete {
+                try Self.validatePackageFiles(restored)
+                status = "Previously imported Wear OS 3 package restored and metadata validated"
+            } else {
+                status = "Saved Wear OS 3 files restored. Still missing: \(missingFiles.joined(separator: ", "))"
+            }
         } catch {
             status = "Saved Wear OS 3 package could not be validated: \(error.localizedDescription)"
         }
