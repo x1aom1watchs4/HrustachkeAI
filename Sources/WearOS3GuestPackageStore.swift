@@ -22,6 +22,9 @@ final class WearOS3GuestPackageStore: ObservableObject {
     @Published private(set) var files: [String: URL] = [:]
     @Published private(set) var status = "Wear OS 3 package not imported"
     @Published private(set) var dataDirectoryURL: URL?
+    @Published private(set) var dataFiles: [String] = []
+    @Published private(set) var dataNotImported: [String] = []
+    @Published private(set) var dataFolderStatus = "data/ folder not imported"
 
     private let packageDirectoryName = "WearOS3Guest"
 
@@ -289,6 +292,8 @@ final class WearOS3GuestPackageStore: ObservableObject {
         status = "All 11 Wear OS 3 package files imported and metadata validated. Guest boot is not yet implemented."
     }
 
+    /// Merges the selected data/ tree into the saved tree. Existing relative paths
+    /// remain untouched unless the newly selected folder contains the same path.
     private func installDataDirectory(_ source: URL) throws {
         let didAccess = source.startAccessingSecurityScopedResource()
         defer {
@@ -299,13 +304,19 @@ final class WearOS3GuestPackageStore: ObservableObject {
             throw ImportError.invalidDataDirectory
         }
 
+        let manager = FileManager.default
         let destination = try packageDirectory().appendingPathComponent("data", isDirectory: true)
         let staging = destination.deletingLastPathComponent()
             .appendingPathComponent("data-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: staging) }
-        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: staging) }
 
-        guard let enumerator = FileManager.default.enumerator(
+        if manager.fileExists(atPath: destination.path) {
+            try manager.copyItem(at: destination, to: staging)
+        } else {
+            try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+        }
+
+        guard let enumerator = manager.enumerator(
             at: source,
             includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
@@ -313,46 +324,88 @@ final class WearOS3GuestPackageStore: ObservableObject {
             throw ImportError.cannotReadDataDirectory
         }
 
+        var imported = Set<String>()
+        var failed: [String] = []
         for case let item as URL in enumerator {
-            let itemValues = try item.resourceValues(forKeys: [
-                .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
-            ])
-            guard itemValues.isSymbolicLink != true else {
-                enumerator.skipDescendants()
-                throw ImportError.symbolicLinksNotAllowed
-            }
-            let relative = String(item.path.dropFirst(source.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !relative.isEmpty,
-                  !relative.split(separator: "/").contains("..") else {
-                throw ImportError.invalidArchivePath
-            }
-            let target = staging.appendingPathComponent(relative)
-            if itemValues.isDirectory == true {
-                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-            } else if itemValues.isRegularFile == true {
-                try FileManager.default.createDirectory(
-                    at: target.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try FileManager.default.copyItem(at: item, to: target)
+            let relative = String(item.path.dropFirst(source.path.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            do {
+                guard !relative.isEmpty,
+                      !relative.split(separator: "/").contains("..") else {
+                    throw ImportError.invalidArchivePath
+                }
+                let itemValues = try item.resourceValues(forKeys: [
+                    .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
+                ])
+                guard itemValues.isSymbolicLink != true else {
+                    enumerator.skipDescendants()
+                    throw ImportError.symbolicLinksNotAllowed
+                }
+                let target = staging.appendingPathComponent(relative)
+                if itemValues.isDirectory == true {
+                    try manager.createDirectory(at: target, withIntermediateDirectories: true)
+                } else if itemValues.isRegularFile == true {
+                    try manager.createDirectory(
+                        at: target.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    if manager.fileExists(atPath: target.path) {
+                        try manager.removeItem(at: target)
+                    }
+                    try manager.copyItem(at: item, to: target)
+                    imported.insert(relative)
+                }
+            } catch {
+                failed.append("\(relative.isEmpty ? item.lastPathComponent : relative): \(error.localizedDescription)")
             }
         }
 
         let backup = destination.deletingLastPathComponent()
             .appendingPathComponent("data-previous", isDirectory: true)
-        try? FileManager.default.removeItem(at: backup)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.moveItem(at: destination, to: backup)
+        try? manager.removeItem(at: backup)
+        if manager.fileExists(atPath: destination.path) {
+            try manager.moveItem(at: destination, to: backup)
         }
         do {
-            try FileManager.default.moveItem(at: staging, to: destination)
-            try? FileManager.default.removeItem(at: backup)
+            try manager.moveItem(at: staging, to: destination)
+            try? manager.removeItem(at: backup)
             dataDirectoryURL = destination
         } catch {
-            if FileManager.default.fileExists(atPath: backup.path) {
-                try? FileManager.default.moveItem(at: backup, to: destination)
+            if manager.fileExists(atPath: backup.path) {
+                try? manager.moveItem(at: backup, to: destination)
             }
             throw error
+        }
+
+        let allFiles = Self.enumerateRelativeFiles(in: destination)
+        dataFiles = allFiles
+        dataNotImported = failed.sorted()
+        dataFolderStatus = "В data сохранено файлов: \(allFiles.count). При этой попытке не добавлено: \(failed.count)."
+    }
+
+    private static func enumerateRelativeFiles(in directory: URL) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
+        var result: [String] = []
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            result.append(String(url.path.dropFirst(directory.path.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        }
+        return result.sorted()
+    }
+
+    /// Imports a separately selected data/ folder without replacing other package files.
+    func importDataDirectory(_ source: URL) {
+        do {
+            try installDataDirectory(source)
+        } catch {
+            dataFolderStatus = "Не удалось импортировать data/: \(error.localizedDescription)"
+            dataNotImported = [error.localizedDescription]
         }
     }
 
@@ -371,6 +424,8 @@ final class WearOS3GuestPackageStore: ObservableObject {
             let dataDirectory = directory.appendingPathComponent("data", isDirectory: true)
             if FileManager.default.fileExists(atPath: dataDirectory.path) {
                 dataDirectoryURL = dataDirectory
+                dataFiles = Self.enumerateRelativeFiles(in: dataDirectory)
+                dataFolderStatus = "В data сохранено файлов: \(dataFiles.count)."
             }
             if isComplete {
                 try Self.validatePackageFiles(restored)
