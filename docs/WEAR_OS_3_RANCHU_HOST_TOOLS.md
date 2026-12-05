@@ -46,3 +46,36 @@ The first sync/build is large and may take a long time. Keep sufficient free dis
 The host-tools CI tests shell syntax, validates package metadata against a synthetic package, and simulates the AOSP sync/build command flow. It does not download the full AOSP tree or compile QEMU in GitHub Actions.
 
 A verified engine reporting Ranchu is only a build capability check. A successful Wear OS boot still requires a matching AVD configuration and verification of Android init, zygote, system_server, and a real guest framebuffer. An Android desktop boot would still not prove that the same runtime is practical on an iPhone 7.
+
+
+## 4. Run and capture a desktop Wear OS 3 boot attempt
+
+First create an AVD in Android Studio Device Manager using the installed **Wear OS 3 / API 30 / ARM64** system image. The AVD config must resolve to the image directory containing `source.properties` and the Ranchu image files.
+
+Run the diagnostic probe:
+
+```bash
+python3 scripts/probe-wearos3-avd.py --avd WearOS3_API30_ARM64
+```
+
+On Windows, the same Python command works in PowerShell:
+
+```powershell
+py scripts\probe-wearos3-avd.py --avd WearOS3_API30_ARM64
+```
+
+To use the locally built AOSP emulator frontend instead of the SDK-installed one, pass its path:
+
+```bash
+python3 scripts/probe-wearos3-avd.py \
+  --avd WearOS3_API30_ARM64 \
+  --emulator /path/to/external/qemu/objs/distribution/emulator/emulator
+```
+
+Add `--show-window` to display the emulator, or `--keep-running` to leave it running after capture. The default run is headless and shuts it down after diagnostics. It does not wipe the AVD.
+
+The probe checks that the AVD points to the exact API 30 ARM64 Wear OS image, starts the emulator without loading a snapshot, waits for `sys.boot_completed=1`, checks for zygote and system_server, and captures an ADB framebuffer screenshot. It saves `emulator-console.log`, `guest-logcat.txt`, `guest-processes.txt`, `wearos3-framebuffer.png` (when available), and `report.json` in the output directory.
+
+The Android Emulator command-line options used for the diagnostic launch (`-avd`, `-no-snapshot`, `-no-window`, `-show-kernel`, and `-verbose`) are documented by Android Developers: https://developer.android.com/studio/run/emulator-commandline
+
+A PASS requires the boot-completed property, visible zygote and system_server processes, and a valid PNG framebuffer capture. Any missing milestone is reported separately for diagnosis.
