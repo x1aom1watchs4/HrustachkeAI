@@ -26,9 +26,12 @@ struct WearEmulatorView: View {
     @State private var showGuestImporter = false
     @State private var showGuestFolderImporter = false
     @State private var showGuestArchiveImporter = false
+    @State private var showWearOS3ArchiveImporter = false
+    @State private var showWearOS3FolderImporter = false
     @State private var showEmulatorMenu = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
+    @StateObject private var wearOS3Package = WearOS3GuestPackageStore()
     @StateObject private var qemuRuntime = WearQemuRuntime()
 
     private let apps: [(name: String, icon: String, color: Color)] = [
@@ -48,6 +51,7 @@ struct WearEmulatorView: View {
                     header
                     watchSection
                     guestImportSection
+                    wearOS3ImportSection
                     footer
                 }
                 .padding(.horizontal, 18)
@@ -105,6 +109,28 @@ struct WearEmulatorView: View {
                 }
             case .failure(let error):
                 bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showWearOS3ArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let archive = urls.first {
+                    wearOS3Package.importArchive(archive)
+                    bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
+                }
+            case .failure(let error):
+                bootLog.record("Wear OS 3 ZIP import failed: \\(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showWearOS3FolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let folder = urls.first {
+                    wearOS3Package.importDirectory(folder)
+                    bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
+                }
+            case .failure(let error):
+                bootLog.record("Wear OS 3 folder import failed: \\(error.localizedDescription)", level: "ERROR")
             }
         }
         .sheet(isPresented: $showBootLogs) {
@@ -467,6 +493,71 @@ struct WearEmulatorView: View {
                         .foregroundStyle(.orange.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            .padding(14)
+            .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    private var wearOS3ImportSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading(
+                "WEAR OS 3 • API 30 ARM64",
+                subtitle: "\(WearOS3GuestPackageStore.requiredFiles.count - wearOS3Package.missingFiles.count)/\(WearOS3GuestPackageStore.requiredFiles.count) package files imported"
+            )
+            VStack(alignment: .leading, spacing: 9) {
+                Text(wearOS3Package.packageDescription)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WearPalette.mint)
+
+                ForEach(WearOS3GuestPackageStore.requiredFiles, id: \.self) { name in
+                    HStack(spacing: 9) {
+                        Image(systemName: wearOS3Package.files[name] == nil ? "circle.dashed" : "checkmark.circle.fill")
+                            .foregroundStyle(wearOS3Package.files[name] == nil ? WearPalette.muted : WearPalette.mint)
+                        Text(name)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(wearOS3Package.files[name] == nil ? "Missing" : "Imported")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(wearOS3Package.files[name] == nil ? WearPalette.muted : WearPalette.mint)
+                    }
+                }
+
+                Button {
+                    showWearOS3ArchiveImporter = true
+                } label: {
+                    Label("Import Wear OS 3 ZIP package", systemImage: "archivebox")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(WearPalette.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showWearOS3FolderImporter = true
+                } label: {
+                    Label("Or import extracted arm64-v8a folder", systemImage: "folder.badge.plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+
+                Text(wearOS3Package.status)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(WearPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Import only: this package is not connected to the QEMU boot path yet. The ZIP expands to several gigabytes; make sure the device has enough free storage. API 20 remains unchanged.")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.orange.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
             .background(WearPalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
