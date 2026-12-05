@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "scripts/bootstrap-aosp-ranchu-host.sh"
+      - "scripts/bootstrap-aosp-ranchu-host.ps1"
       - "scripts/inspect-wearos3-package.py"
       - "scripts/probe-wearos3-avd.py"
       - "tests/test_wearos3_avd_probe.py"
