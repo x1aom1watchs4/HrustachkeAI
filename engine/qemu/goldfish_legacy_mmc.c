@@ -281,6 +281,14 @@ static void goldfish_mmc_command(GoldfishLegacyMMCState *s, uint32_t command)
         break;
     }
 
+    if (opcode == 5 || opcode == 52) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-mmc: SDIO probe CMD%u arg=0x%x "
+                      "response=0x%x card=%s status=0x%x\\n",
+                      opcode, arg, s->response[0],
+                      s->drive ? "inserted" : "absent", status);
+    }
+
     if (data_done) {
         status |= INT_END_OF_DATA;
     }
