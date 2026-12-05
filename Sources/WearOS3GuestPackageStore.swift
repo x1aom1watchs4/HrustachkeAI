@@ -47,6 +47,110 @@ final class WearOS3GuestPackageStore: ObservableObject {
         restoreImportedFiles()
     }
 
+    /// Adds selected files from the iOS Files picker without clearing files imported earlier.
+    /// Only a file with the same name is replaced; every other stored package file is preserved.
+    func importFiles(_ selectedURLs: [URL]) {
+        let recognized = Set(Self.requiredFiles)
+        var added: [String] = []
+        var ignored: [String] = []
+        var failed: [String] = []
+        let manager = FileManager.default
+
+        do {
+            let directory = try packageDirectory()
+            for source in selectedURLs {
+                let name = source.lastPathComponent
+                guard recognized.contains(name) else {
+                    ignored.append(name)
+                    continue
+                }
+
+                let didAccess = source.startAccessingSecurityScopedResource()
+                defer {
+                    if didAccess { source.stopAccessingSecurityScopedResource() }
+                }
+
+                do {
+                    let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true,
+                          (values.fileSize ?? 0) > 0 else {
+                        throw ImportError.invalidFile(name)
+                    }
+
+                    // Validate identifying metadata as soon as those files are selected.
+                    if name == "source.properties" {
+                        let text = try String(contentsOf: source, encoding: .utf8)
+                        guard text.contains("AndroidVersion.ApiLevel=30"),
+                              text.contains("SystemImage.Abi=arm64-v8a"),
+                              text.contains("SystemImage.TagId=android-wear"),
+                              text.contains("SystemImage.TagDisplay=Wear OS 3") else {
+                            throw ImportError.wrongPackage
+                        }
+                    } else if name == "build.prop" {
+                        let text = try String(contentsOf: source, encoding: .utf8)
+                        guard text.contains("sdk_gwear_arm64"), text.contains("emulator_arm64") else {
+                            throw ImportError.unexpectedBuildProperties
+                        }
+                    } else if name == "kernel-ranchu" || name == "ramdisk.img" {
+                        guard try Self.readPrefix(source, count: 2) == Data([0x1f, 0x8b]) else {
+                            throw ImportError.invalidGzip(name)
+                        }
+                    }
+
+                    let destination = directory.appendingPathComponent(name)
+                    let staged = directory.appendingPathComponent(".\(name).\(UUID().uuidString).import")
+                    defer { try? manager.removeItem(at: staged) }
+                    try manager.copyItem(at: source, to: staged)
+
+                    let backup = directory.appendingPathComponent(".\(name).previous")
+                    try? manager.removeItem(at: backup)
+                    if manager.fileExists(atPath: destination.path) {
+                        try manager.moveItem(at: destination, to: backup)
+                    }
+                    do {
+                        try manager.moveItem(at: staged, to: destination)
+                        try? manager.removeItem(at: backup)
+                        added.append(name)
+                    } catch {
+                        if manager.fileExists(atPath: backup.path) {
+                            try? manager.moveItem(at: backup, to: destination)
+                        }
+                        throw error
+                    }
+                } catch {
+                    failed.append("\(name): \(error.localizedDescription)")
+                }
+            }
+
+            var restored: [String: URL] = [:]
+            for name in Self.requiredFiles {
+                let url = directory.appendingPathComponent(name)
+                if manager.fileExists(atPath: url.path) { restored[name] = url }
+            }
+            files = restored
+
+            if isComplete {
+                do {
+                    try Self.validatePackageFiles(restored)
+                    status = "Package complete: all 11 files are present and metadata is validated."
+                } catch {
+                    status = "All filenames are present, but package validation failed: \(error.localizedDescription)"
+                }
+            } else {
+                status = "Added: \(added.isEmpty ? "none" : added.joined(separator: ", ")). Still missing: \(missingFiles.joined(separator: ", "))."
+            }
+
+            if !ignored.isEmpty {
+                status += " Not recognized: \(ignored.joined(separator: ", "))."
+            }
+            if !failed.isEmpty {
+                status += " Failed: \(failed.joined(separator: "; "))."
+            }
+        } catch {
+            status = "Wear OS 3 file import failed: \(error.localizedDescription)"
+        }
+    }
+
     /// Imports a package directory, including a nested arm64-v8a folder.
     func importDirectory(_ source: URL) {
         let didAccess = source.startAccessingSecurityScopedResource()
