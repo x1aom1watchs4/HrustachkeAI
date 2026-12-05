@@ -1,0 +1,48 @@
+# Wear OS 3 API 30 ARM64: host bring-up tools
+
+This toolset moves the API 30 work beyond a design note, while keeping the legacy API 20 ARM32 runtime separate.
+
+## 1. Validate the extracted SDK image
+
+Run this on the directory containing `source.properties`, `build.prop`, and the image files:
+
+```bash
+python3 scripts/inspect-wearos3-package.py /path/to/android-wear
+```
+
+To list every regular file below the separate `data/` folder:
+
+```bash
+python3 scripts/inspect-wearos3-package.py /path/to/android-wear --list-data
+```
+
+To calculate SHA-256 for all required assets (including the multi-gigabyte `system.img`):
+
+```bash
+python3 scripts/inspect-wearos3-package.py /path/to/android-wear --hash
+```
+
+The validator checks Android API 30, ARM64 ABI, Wear OS tag, the required image/metadata files, empty files, and symlinks under `data/`. It does not prove that the image is bootable.
+
+## 2. Build the AOSP Android Emulator host engine
+
+On a supported desktop Linux/macOS build host, install the AOSP `repo` launcher and the platform build prerequisites described in the official emulator guide. Then run:
+
+```bash
+bash scripts/bootstrap-aosp-ranchu-host.sh "$HOME/aosp-emu-main-dev" 8
+```
+
+The script initializes the AOSP `emu-main-dev` manifest, synchronizes it from the checkout root, invokes `external/qemu/android/rebuild.sh`, locates the ARM64 QEMU engine, and verifies that `-machine help` advertises Ranchu.
+
+On success it writes:
+
+- `ranchu-qemu-system-aarch64.path` — verified engine path.
+- `ranchu-build-info.txt` — QEMU source revision and machine list.
+
+The first sync/build is large and may take a long time. Keep sufficient free disk space and do not point this script at a valuable non-empty directory that is not already an AOSP checkout.
+
+## 3. What is and is not proven
+
+The host-tools CI tests shell syntax, validates package metadata against a synthetic package, and simulates the AOSP sync/build command flow. It does not download the full AOSP tree or compile QEMU in GitHub Actions.
+
+A verified engine reporting Ranchu is only a build capability check. A successful Wear OS boot still requires a matching AVD configuration and verification of Android init, zygote, system_server, and a real guest framebuffer. An Android desktop boot would still not prove that the same runtime is practical on an iPhone 7.
