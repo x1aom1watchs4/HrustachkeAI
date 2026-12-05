@@ -79,3 +79,24 @@ The probe checks that the AVD points to the exact API 30 ARM64 Wear OS image, st
 The Android Emulator command-line options used for the diagnostic launch (`-avd`, `-no-snapshot`, `-no-window`, `-show-kernel`, and `-verbose`) are documented by Android Developers: https://developer.android.com/studio/run/emulator-commandline
 
 A PASS requires the boot-completed property, visible zygote and system_server processes, and a valid PNG framebuffer capture. Any missing milestone is reported separately for diagnosis.
+
+
+## 5. Native Windows host build
+
+For Windows, use the PowerShell bootstrap instead of the Bash script:
+
+```powershell
+.\scripts\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\aosp-emu-main-dev" -SyncJobs 8
+```
+
+The native Windows build requires the Android Emulator development toolchain, including Visual Studio 2022 with the C++ build tools, ATL, MFC and Windows SDK, as well as Git, Python and the `repo.cmd` launcher on PATH. The script runs `repo sync` from the AOSP checkout root and calls `external\qemu\android\rebuild.cmd`.
+
+Official AOSP Windows setup instructions: https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/WINDOWS-DEV.md
+
+After the AVD is created in Android Studio Device Manager, run the probe from PowerShell:
+
+```powershell
+py scripts\probe-wearos3-avd.py --avd WearOS3_API30_ARM64
+```
+
+To test the AOSP-built frontend, add `--emulator "$HOME\aosp-emu-main-dev\external\qemu\objs\distribution\emulator\emulator.exe"`. The AVD still uses the local SDK image, so also supply `--sdk-root "$env:LOCALAPPDATA\Android\Sdk"` when it is not already set in the environment.
