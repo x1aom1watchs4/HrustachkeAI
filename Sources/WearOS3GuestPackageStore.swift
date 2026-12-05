@@ -5,19 +5,7 @@ import ZIPFoundation
 /// Imports the complete Wear OS 3 / Android 11 ARM64 SDK system-image package.
 /// This store is intentionally separate from the legacy API 20 Goldfish package store.
 final class WearOS3GuestPackageStore: ObservableObject {
-    static let requiredFiles = [
-        "kernel-ranchu",
-        "ramdisk.img",
-        "system.img",
-        "vendor.img",
-        "userdata.img",
-        "encryptionkey.img",
-        "advancedFeatures.ini",
-        "build.prop",
-        "source.properties",
-        "VerifiedBootParams.textproto",
-        "NOTICE.txt"
-    ]
+    static let requiredFiles = WearOS3RuntimeProfile.requiredPackageFiles
 
     @Published private(set) var files: [String: URL] = [:]
     @Published private(set) var status = "Wear OS 3 package not imported"
@@ -464,10 +452,7 @@ final class WearOS3GuestPackageStore: ObservableObject {
 
         guard let propertiesURL = package["source.properties"],
               let properties = try? String(contentsOf: propertiesURL, encoding: .utf8),
-              properties.contains("AndroidVersion.ApiLevel=30"),
-              properties.contains("SystemImage.Abi=arm64-v8a"),
-              properties.contains("SystemImage.TagId=android-wear"),
-              properties.contains("SystemImage.TagDisplay=Wear OS 3") else {
+              WearOS3RuntimeProfile.packageIdentityMatches(properties) else {
             throw ImportError.wrongPackage
         }
 
