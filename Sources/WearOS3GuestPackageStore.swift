@@ -21,6 +21,7 @@ final class WearOS3GuestPackageStore: ObservableObject {
 
     @Published private(set) var files: [String: URL] = [:]
     @Published private(set) var status = "Wear OS 3 package not imported"
+    @Published private(set) var dataDirectoryURL: URL?
 
     private let packageDirectoryName = "WearOS3Guest"
 
@@ -79,6 +80,16 @@ final class WearOS3GuestPackageStore: ObservableObject {
                 candidates.append(fileURL)
             }
             try installPackageFiles(candidates)
+
+            // Preserve the optional SDK data/ tree as-is; it may contain nested
+            // emulator data not represented by the flat image-file manifest.
+            let dataCandidates = [source.appendingPathComponent("data", isDirectory: true),
+                                  source.appendingPathComponent("arm64-v8a/data", isDirectory: true)]
+            if let dataSource = dataCandidates.first(where: {
+                FileManager.default.fileExists(atPath: $0.path)
+            }) {
+                try installDataDirectory(dataSource)
+            }
         } catch {
             status = "Wear OS 3 folder import failed: \(error.localizedDescription)"
         }
@@ -174,6 +185,73 @@ final class WearOS3GuestPackageStore: ObservableObject {
         status = "All 11 Wear OS 3 package files imported and metadata validated. Guest boot is not yet implemented."
     }
 
+    private func installDataDirectory(_ source: URL) throws {
+        let didAccess = source.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { source.stopAccessingSecurityScopedResource() }
+        }
+        let values = try source.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else {
+            throw ImportError.invalidDataDirectory
+        }
+
+        let destination = try packageDirectory().appendingPathComponent("data", isDirectory: true)
+        let staging = destination.deletingLastPathComponent()
+            .appendingPathComponent("data-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+
+        guard let enumerator = FileManager.default.enumerator(
+            at: source,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            throw ImportError.cannotReadDataDirectory
+        }
+
+        for case let item as URL in enumerator {
+            let itemValues = try item.resourceValues(forKeys: [
+                .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
+            ])
+            guard itemValues.isSymbolicLink != true else {
+                enumerator.skipDescendants()
+                throw ImportError.symbolicLinksNotAllowed
+            }
+            let relative = String(item.path.dropFirst(source.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !relative.isEmpty,
+                  !relative.split(separator: "/").contains("..") else {
+                throw ImportError.invalidArchivePath
+            }
+            let target = staging.appendingPathComponent(relative)
+            if itemValues.isDirectory == true {
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            } else if itemValues.isRegularFile == true {
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try FileManager.default.copyItem(at: item, to: target)
+            }
+        }
+
+        let backup = destination.deletingLastPathComponent()
+            .appendingPathComponent("data-previous", isDirectory: true)
+        try? FileManager.default.removeItem(at: backup)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.moveItem(at: destination, to: backup)
+        }
+        do {
+            try FileManager.default.moveItem(at: staging, to: destination)
+            try? FileManager.default.removeItem(at: backup)
+            dataDirectoryURL = destination
+        } catch {
+            if FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.moveItem(at: backup, to: destination)
+            }
+            throw error
+        }
+    }
+
     private func restoreImportedFiles() {
         do {
             let directory = try packageDirectory()
@@ -187,6 +265,10 @@ final class WearOS3GuestPackageStore: ObservableObject {
             guard !restored.isEmpty else { return }
             try Self.validatePackageFiles(restored)
             files = restored
+            let dataDirectory = directory.appendingPathComponent("data", isDirectory: true)
+            if FileManager.default.fileExists(atPath: dataDirectory.path) {
+                dataDirectoryURL = dataDirectory
+            }
             status = isComplete
                 ? "Previously imported Wear OS 3 package restored and metadata validated"
                 : "Saved Wear OS 3 package is incomplete; missing: \(missingFiles.joined(separator: ", "))"
@@ -259,6 +341,10 @@ final class WearOS3GuestPackageStore: ObservableObject {
         case unexpectedBuildProperties
         case duplicateArchiveEntry(String)
         case archiveEntryTooLarge(String)
+        case invalidDataDirectory
+        case cannotReadDataDirectory
+        case symbolicLinksNotAllowed
+        case invalidArchivePath
 
         var errorDescription: String? {
             switch self {
@@ -269,6 +355,10 @@ final class WearOS3GuestPackageStore: ObservableObject {
             case .unexpectedBuildProperties: return "build.prop does not identify the expected ARM64 Wear emulator image"
             case .duplicateArchiveEntry(let name): return "ZIP contains more than one \(name) file"
             case .archiveEntryTooLarge(let name): return "ZIP entry \(name) exceeds the safe import limit"
+            case .invalidDataDirectory: return "data must be a regular directory"
+            case .cannotReadDataDirectory: return "Could not read the data directory"
+            case .symbolicLinksNotAllowed: return "data contains a symbolic link; import stopped for safety"
+            case .invalidArchivePath: return "data contains an invalid relative path"
             }
         }
     }
