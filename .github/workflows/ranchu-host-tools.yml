@@ -6,6 +6,8 @@ on:
     paths:
       - "scripts/bootstrap-aosp-ranchu-host.sh"
       - "scripts/inspect-wearos3-package.py"
+      - "scripts/probe-wearos3-avd.py"
+      - "tests/test_wearos3_avd_probe.py"
       - "tests/test_wearos3_ranchu_host_tools.py"
       - ".github/workflows/ranchu-host-tools.yml"
   pull_request:
@@ -13,6 +15,8 @@ on:
     paths:
       - "scripts/bootstrap-aosp-ranchu-host.sh"
       - "scripts/inspect-wearos3-package.py"
+      - "scripts/probe-wearos3-avd.py"
+      - "tests/test_wearos3_avd_probe.py"
       - "tests/test_wearos3_ranchu_host_tools.py"
       - ".github/workflows/ranchu-host-tools.yml"
   workflow_dispatch:
@@ -34,7 +38,9 @@ jobs:
           python-version: "3.12"
       - name: Validate Bash syntax
         run: bash -n scripts/bootstrap-aosp-ranchu-host.sh
-      - name: Validate help output
+      - name: Validate bootstrap help output
         run: bash scripts/bootstrap-aosp-ranchu-host.sh --help
+      - name: Validate AVD probe help output
+        run: python scripts/probe-wearos3-avd.py --help
       - name: Run package and bootstrap tests
-        run: python -m unittest discover -s tests -p "test_wearos3_ranchu_host_tools.py" -v
+        run: python -m unittest discover -s tests -p "test_wearos3_*.py" -v
