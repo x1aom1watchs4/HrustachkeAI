@@ -227,12 +227,17 @@ def main() -> int:
         if args.timeout < 30 or args.timeout > 7200:
             raise ValueError("--timeout must be between 30 and 7200 seconds")
         sdk_root = discover_sdk_root(args.sdk_root)
+        os.environ["ANDROID_SDK_ROOT"] = str(sdk_root)
+        os.environ["ANDROID_HOME"] = str(sdk_root)
         emulator = resolve_tool(args.emulator, sdk_root, "emulator", "emulator")
         adb = resolve_tool(args.adb, sdk_root, "platform-tools", "adb")
 
-        avd_dir = args.avd_dir or Path(
-            os.environ.get("ANDROID_AVD_HOME", str(Path.home() / ".android" / "avd"))
-        )
+        avd_dir = (
+            args.avd_dir.expanduser()
+            if args.avd_dir
+            else Path(os.environ.get("ANDROID_AVD_HOME", str(Path.home() / ".android" / "avd"))).expanduser()
+        ).resolve()
+        os.environ["ANDROID_AVD_HOME"] = str(avd_dir)
         avd_config = avd_dir / f"{args.avd}.avd" / "config.ini"
         avd_identity = validate_avd_config(avd_config, sdk_root)
 
