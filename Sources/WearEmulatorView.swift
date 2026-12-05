@@ -26,8 +26,10 @@ struct WearEmulatorView: View {
     @State private var showGuestImporter = false
     @State private var showGuestFolderImporter = false
     @State private var showGuestArchiveImporter = false
+    @State private var showWearOS3FilesImporter = false
     @State private var showWearOS3ArchiveImporter = false
     @State private var showWearOS3FolderImporter = false
+    @State private var showWearOS3DataFolderImporter = false
     @State private var showEmulatorMenu = false
     @StateObject private var bootLog = WearBootLogStore()
     @StateObject private var guestPackage = WearGuestPackageStore()
@@ -111,6 +113,15 @@ struct WearEmulatorView: View {
                 bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
             }
         }
+        .fileImporter(isPresented: $showWearOS3FilesImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                wearOS3Package.importFiles(urls)
+                bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
+            case .failure(let error):
+                bootLog.record("Wear OS 3 file selection failed: \(error.localizedDescription)", level: "ERROR")
+            }
+        }
         .fileImporter(isPresented: $showWearOS3ArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
@@ -120,6 +131,17 @@ struct WearEmulatorView: View {
                 }
             case .failure(let error):
                 bootLog.record("Wear OS 3 ZIP import failed: \\(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showWearOS3DataFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let folder = urls.first {
+                    wearOS3Package.importDataDirectory(folder)
+                    bootLog.record(wearOS3Package.dataFolderStatus, level: wearOS3Package.dataNotImported.isEmpty ? "INFO" : "WARN")
+                }
+            case .failure(let error):
+                bootLog.record("Wear OS 3 data folder selection failed: \(error.localizedDescription)", level: "ERROR")
             }
         }
         .fileImporter(isPresented: $showWearOS3FolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
@@ -526,6 +548,18 @@ struct WearEmulatorView: View {
                 }
 
                 Button {
+                    showWearOS3FilesImporter = true
+                } label: {
+                    Label("Add files from iPhone Files", systemImage: "doc.badge.plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(WearPalette.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.mint)
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     showWearOS3ArchiveImporter = true
                 } label: {
                     Label("Import Wear OS 3 ZIP package", systemImage: "archivebox")
@@ -548,6 +582,69 @@ struct WearEmulatorView: View {
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    showWearOS3DataFolderImporter = true
+                } label: {
+                    Label("Add or update data/ folder", systemImage: "folder.badge.plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(WearPalette.cyan)
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("CONTENTS OF data/")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .tracking(1)
+                            .foregroundStyle(WearPalette.muted)
+                        Spacer()
+                        Text("\(wearOS3Package.dataFiles.count) files")
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WearPalette.mint)
+                    }
+                    Text(wearOS3Package.dataFolderStatus)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(WearPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if wearOS3Package.dataFiles.isEmpty {
+                        Text("Папка data/ ещё не добавлена или в ней нет файлов.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(WearPalette.muted)
+                    } else {
+                        ForEach(wearOS3Package.dataFiles, id: \.self) { path in
+                            HStack(alignment: .top, spacing: 7) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(WearPalette.mint)
+                                Text(path)
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    if !wearOS3Package.dataNotImported.isEmpty {
+                        Text("НЕ ДОБАВЛЕНО")
+                            .font(.system(size: 9, weight: .bold))
+                            .tracking(1)
+                            .foregroundStyle(.orange)
+                        ForEach(wearOS3Package.dataNotImported, id: \.self) { path in
+                            HStack(alignment: .top, spacing: 7) {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(path)
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.orange)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .background(WearPalette.panelLight.opacity(0.65), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
                 Text(wearOS3Package.status)
                     .font(.system(size: 10, weight: .medium))
