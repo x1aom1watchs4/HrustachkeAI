@@ -21,6 +21,8 @@ Building stock upstream QEMU with `aarch64-softmmu` alone would also be insuffic
 
 ## Host-first bring-up sequence
 
+A helper script is provided at `scripts/bootstrap-aosp-ranchu-host.sh`. It initializes/synchronizes the AOSP `emu-main-dev` manifest, invokes the documented emulator build, locates the ARM64 engine, and checks whether its machine list includes Ranchu. It is a host bootstrap/validation helper only; it does not boot the Wear OS image. Run it on a desktop with the AOSP build prerequisites and sufficient disk space.
+
 1. Obtain a reproducible AOSP emulator source checkout from the documented `emu-main-dev` branch, including its required prebuilts and build tools.
 2. Build the AOSP emulator QEMU2 engine for the desktop host using the repository's `android/rebuild.sh` build system.
 3. Verify that the produced ARM64 engine advertises the Ranchu machine and required devices. Record exact source revision and build manifest.
