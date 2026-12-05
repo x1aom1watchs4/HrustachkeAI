@@ -26,6 +26,7 @@ struct WearEmulatorView: View {
     @State private var showGuestImporter = false
     @State private var showGuestFolderImporter = false
     @State private var showGuestArchiveImporter = false
+    @State private var showWearOS3FilesImporter = false
     @State private var showWearOS3ArchiveImporter = false
     @State private var showWearOS3FolderImporter = false
     @State private var showEmulatorMenu = false
@@ -109,6 +110,16 @@ struct WearEmulatorView: View {
                 }
             case .failure(let error):
                 bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
+            }
+        }
+        .fileImporter(isPresented: $showWearOS3FilesImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                wearOS3Package.importFiles(urls)
+                bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
+            case .failure(let error):
+                wearOS3Package.status = "Wear OS 3 file selection failed: \\(error.localizedDescription)"
+                bootLog.record(wearOS3Package.status, level: "ERROR")
             }
         }
         .fileImporter(isPresented: $showWearOS3ArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
@@ -524,6 +535,18 @@ struct WearEmulatorView: View {
                             .foregroundStyle(wearOS3Package.files[name] == nil ? WearPalette.muted : WearPalette.mint)
                     }
                 }
+
+                Button {
+                    showWearOS3FilesImporter = true
+                } label: {
+                    Label("Add files from iPhone Files", systemImage: "doc.badge.plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(WearPalette.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .foregroundStyle(WearPalette.mint)
+                }
+                .buttonStyle(.plain)
 
                 Button {
                     showWearOS3ArchiveImporter = true
