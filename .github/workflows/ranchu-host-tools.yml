@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/bootstrap-aosp-ranchu-host.sh"
+      - "scripts/bootstrap-aosp-ranchu-host.ps1"
       - "scripts/inspect-wearos3-package.py"
       - "scripts/probe-wearos3-avd.py"
       - "tests/test_wearos3_avd_probe.py"
@@ -44,3 +45,20 @@ jobs:
         run: python scripts/probe-wearos3-avd.py --help
       - name: Run package and bootstrap tests
         run: python -m unittest discover -s tests -p "test_wearos3_*.py" -v
+
+  windows-script-validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell and validate help
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $file = Resolve-Path "scripts/bootstrap-aosp-ranchu-host.ps1"
+          [System.Management.Automation.Language.Parser]::ParseFile($file.Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          & $file.Path -Help
