@@ -93,6 +93,21 @@ def main() -> int:
             assert read(MMC + 0x2c) == 1, "SD card should be inserted and writable"
             assert read(MMC1 + 0x2c) == 0, "empty second slot must report no inserted card"
             write(MMC + 0x04, 0x3)  # enable end-of-command and end-of-data IRQs
+
+            # Record the current controller behavior for SDIO probe opcodes
+            # seen in API 20 boot logs. This is diagnostic coverage, not SDIO.
+            for opcode, argument in ((5, 0), (52, 0x00000c00),
+                                     (52, 0x80000c08)):
+                write(MMC + 0x10, argument)
+                write(MMC + 0x0c, opcode)
+                assert read(MMC + 0x00) == 1, (
+                    f"CMD{opcode} completion interrupt missing"
+                )
+                assert read(MMC + 0x14) == 0, (
+                    f"CMD{opcode} unexpected response for unsupported SDIO probe"
+                )
+                write(MMC + 0x00, 1)
+
             write(MMC + 0x10, 0x1aa)
             write(MMC + 0x0c, 8)  # SEND_IF_COND
             assert read(MMC + 0x14) == 0x1aa, "SEND_IF_COND response mismatch"

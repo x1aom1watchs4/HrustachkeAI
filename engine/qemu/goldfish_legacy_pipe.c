@@ -199,8 +199,10 @@ static int pipe_connect(GoldfishPipeChannel *p)
         p->buffer = g_byte_array_new();
         p->input = g_byte_array_new();
     } else {
-        qemu_log_mask(LOG_UNIMP, "goldfish-pipe: unsupported service '%s'\n",
-                      name);
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-pipe: unsupported service '%s' on channel %u "
+                      "(connector length=%zu)\n",
+                      name, p->channel, p->connector_len);
         return PIPE_ERROR_INVAL;
     }
     return 0;
