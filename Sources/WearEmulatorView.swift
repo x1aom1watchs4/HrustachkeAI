@@ -118,7 +118,7 @@ struct WearEmulatorView: View {
                 wearOS3Package.importFiles(urls)
                 bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
             case .failure(let error):
-                bootLog.record("Wear OS 3 file selection failed: \\(error.localizedDescription)", level: "ERROR")
+                bootLog.record("Wear OS 3 file selection failed: \(error.localizedDescription)", level: "ERROR")
             }
         }
         .fileImporter(isPresented: $showWearOS3ArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
