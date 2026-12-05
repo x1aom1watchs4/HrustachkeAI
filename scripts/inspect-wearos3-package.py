@@ -107,6 +107,7 @@ def inspect_package(root: Path, include_hashes: bool = False) -> dict[str, Any]:
 
     if not root.is_dir():
         report["errors"].append("package path is not a directory")
+        report["valid"] = False
         return report
 
     source_properties_path = root / "source.properties"
