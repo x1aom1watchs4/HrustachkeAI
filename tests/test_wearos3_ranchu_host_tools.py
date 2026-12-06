@@ -94,7 +94,7 @@ case "$1" in
       exit 81
     fi
     QEMU="$PWD/external/qemu"
-    mkdir -p "$QEMU/android" "$QEMU/objs/distribution/emulator/qemu/linux-x86_64"
+    mkdir -p "$QEMU/android" "$QEMU/objs/distribution/emulator/lib64" "$QEMU/objs/distribution/emulator/qemu/linux-x86_64"
     cat > "$QEMU/android/rebuild.sh" <<'BUILD'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -102,6 +102,10 @@ ENGINE="objs/distribution/emulator/qemu/linux-x86_64/qemu-system-aarch64"
 cat > "$ENGINE" <<'ENGINE_SCRIPT'
 #!/usr/bin/env bash
 if [[ "$1" == "-machine" && "$2" == "help" ]]; then
+  case "${LD_LIBRARY_PATH:-}" in
+    *"$EXPECTED_LIB_DIR"*) ;;
+    *) echo "Android runtime library path was not configured" >&2; exit 91 ;;
+  esac
   echo "Supported machines: ranchu"
   exit 0
 fi
@@ -122,6 +126,9 @@ esac
             env = os.environ.copy()
             env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
             env["EXPECTED_AOSP_DIR"] = str(aosp)
+            env["EXPECTED_LIB_DIR"] = str(
+                aosp / "external/qemu/objs/distribution/emulator/lib64"
+            )
             result = subprocess.run(
                 ["bash", str(BOOTSTRAP), str(aosp), "2"],
                 check=False, capture_output=True, text=True, env=env,
