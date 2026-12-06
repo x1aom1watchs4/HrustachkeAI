@@ -185,6 +185,10 @@ final class WearQemuRuntime: ObservableObject {
             try WearOS3BootArguments.validateRawDisk(systemURL, named: "system.img")
             try WearOS3BootArguments.validateRawDisk(vendorURL, named: "vendor.img")
             try WearOS3BootArguments.validateRawDisk(userdataURL, named: "userdata.img")
+            try WearOS3BootArguments.validateSystemGPT(
+                systemURL,
+                verifiedBootURL: verifiedBootURL
+            )
             let kernelAppend = try WearOS3BootArguments.kernelCommandLine(
                 verifiedBootURL: verifiedBootURL,
                 systemAsRoot: true
