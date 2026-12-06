@@ -4,6 +4,7 @@ name: WearCore Engine — ARM64 guest-target probe
 on:
   push:
     branches:
+      - main
       - wearcore-port
     paths:
       - "engine/**"
