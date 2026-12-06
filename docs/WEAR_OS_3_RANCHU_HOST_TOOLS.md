@@ -163,10 +163,11 @@ WEARCORE_EXPERIMENTAL_ARM64_X86_64=1 bash scripts/bootstrap-aosp-ranchu-host.sh 
 The opt-in patch is experimental and may uncover additional AOSP build or runtime blockers. The first goal is only to build a desktop x86_64 Android Emulator distribution containing a working `qemu-system-aarch64` Ranchu engine and matching launcher. Then use the already-existing AVD with the custom frontend:
 ```bash
 python3 scripts/probe-wearos3-avd.py --avd WearOS3_API30_ARM64 \
-  --emulator /path/to/custom/emulator
+  --emulator /path/to/custom/emulator \
+  --experimental-arm64-on-x86_64
 ```
 
-Passing `--emulator` explicitly tells the probe that this is a custom build and bypasses its stock-launcher compatibility preflight. A PASS still requires `sys.boot_completed=1`, zygote, system_server, and a valid captured framebuffer. Removing the guard alone is not proof that the engine, graphics, Android services, or guest image will work.
+The experimental opt-in is required separately from `--emulator`: supplying an arbitrary executable path does not prove that the launcher was patched. Only set `--experimental-arm64-on-x86_64` when the selected binary is your separately rebuilt experimental launcher. A PASS still requires `sys.boot_completed=1`, zygote, system_server, and a valid captured framebuffer. Removing the guard alone is not proof that the engine, graphics, Android services, or guest image will work.
 
 The experiment is not yet built against a full AOSP checkout and no Wear OS guest boot has been confirmed. GitHub CI can validate the patcher against synthetic source fixtures, but that is not equivalent to compiling Android Emulator or booting the guest.
 
