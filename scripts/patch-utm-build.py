@@ -233,32 +233,32 @@ def patch_build_script(path: Path) -> bool:
     original = path.read_text(encoding="utf-8")
     updated = original
 
-    # GNU libtool's Darwin relink path can drop CXXFLAGS (including -target)
-    # when it re-links a C++ convenience library. Keep the Apple target triple
-    # in the compiler command itself so every C++ compile and relink remains
-    # an iOS/visionOS/macOS target rather than silently defaulting to macOS.
-    if CXX_TARGET_ASSIGNMENT in updated:
-        updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
-    elif CXX_TARGET_PATCH not in updated:
-        raise ValueError("could not find the unique UTM C++ compiler assignment")
-
-    # The compiler patch above changes the text length, so compute target
-    # assignment offsets only after it has been applied.
+    # Fail closed on an unknown UTM layout before modifying any text. This
+    # keeps the error useful and guarantees that unsupported scripts remain
+    # untouched.
     matches = list(TARGET_PATTERN.finditer(updated))
-
-    # GNU libtool's Darwin relink path can drop CXXFLAGS (including -target)
-    # when it re-links a C++ convenience library. Keep the Apple target triple
-    # in the compiler command itself so every C++ compile and relink remains
-    # an iOS/visionOS/macOS target rather than silently defaulting to macOS.
-    if CXX_TARGET_ASSIGNMENT in updated:
-        updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
-    elif CXX_TARGET_PATCH not in updated:
-        raise ValueError("could not find the unique UTM C++ compiler assignment")
-
     if len(matches) != 1:
         raise ValueError(
             "expected exactly one threaded-TCI --target-list in the pinned "
             f"UTM build script, found {len(matches)}"
+        )
+
+    # GNU libtool's Darwin relink path can drop CXXFLAGS (including -target)
+    # when it re-links a C++ convenience library. Keep the Apple target triple
+    # in the compiler command itself so every C++ compile and relink remains
+    # an iOS/visionOS/macOS target rather than silently defaulting to macOS.
+    if CXX_TARGET_ASSIGNMENT in updated:
+        updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
+    elif CXX_TARGET_PATCH not in updated:
+        raise ValueError("could not find the unique UTM C++ compiler assignment")
+
+    # The compiler patch changes text length. Recompute the match so its
+    # offsets refer to the current string before replacing the target list.
+    matches = list(TARGET_PATTERN.finditer(updated))
+    if len(matches) != 1:
+        raise ValueError(
+            "expected exactly one threaded-TCI --target-list after compiler "
+            f"patch, found {len(matches)}"
         )
 
     match = matches[0]
