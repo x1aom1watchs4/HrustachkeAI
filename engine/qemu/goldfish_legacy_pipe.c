@@ -844,7 +844,7 @@ static void pipe_v2_command(GoldfishLegacyPipeState *s, uint32_t id)
         pipe_v2_write_result(p, 0, 0);
         return;
     case PIPE_CMD_WAKE_ON_DONE_IO:
-        pipe_v2_write_result(p, 0, 0);
+        pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
         return;
     case PIPE_CMD_DMA_MAPHOST:
     case PIPE_CMD_DMA_UNMAPHOST:
