@@ -52,22 +52,24 @@ enum WearOS3RuntimeProfile {
     /// SDK tag display is "Wear OS" (the product release is Wear OS 3); older
     /// metadata may also use "Wear OS 3". The build.prop SDK value is the
     /// authoritative API-level check for the actual guest image.
-    static func packageIdentityMatches(
-        _ sourceProperties: String,
-        buildProperties: String
-    ) -> Bool {
+    static func sourcePropertiesIdentifyWearOS(_ sourceProperties: String) -> Bool {
         let source = parseProperties(sourceProperties)
-        let build = parseProperties(buildProperties)
-
         if let sourceAPI = source["AndroidVersion.ApiLevel"],
            sourceAPI != String(apiLevel) {
             return false
         }
-
         let tagDisplay = source["SystemImage.TagDisplay"]
         return source["SystemImage.Abi"] == abi
             && source["SystemImage.TagId"] == "android-wear"
             && (tagDisplay == "Wear OS" || tagDisplay == "Wear OS 3")
+    }
+
+    static func packageIdentityMatches(
+        _ sourceProperties: String,
+        buildProperties: String
+    ) -> Bool {
+        let build = parseProperties(buildProperties)
+        return sourcePropertiesIdentifyWearOS(sourceProperties)
             && build["ro.build.version.sdk"] == String(apiLevel)
     }
 
