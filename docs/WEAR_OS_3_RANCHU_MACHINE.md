@@ -74,3 +74,14 @@ The Swift runtime now contains a separate `startWearOS3(packageFiles:)` entrypoi
 `WearOS3RuntimeProfile.bundledQemuURL()` detects the separately embedded AArch64 library. The Wear OS 3 UI deliberately does not call `startWearOS3` yet. The method is a diagnostic integration point, not an accepted boot path; it still needs a successful real-image boot, verified Android init/zygote/system_server, the host service bridge, and a working framebuffer before the UI can enable it.
 
 The old API 20 ARM32 start path and its Goldfish image handling remain separate and unchanged.
+
+## SDK GPT image and Verified Boot contract
+
+The SDK filename `system.img` is not necessarily a bare ext4 filesystem. AOSP's SDK file map maps the build artifact `system-qemu.img` to `system-images/<platform>/<abi>/system.img`. The QEMU build creates the GPT-bearing `system-qemu.img` from the source system partition. AOSP's `mk_verified_boot_params.sh` reads partition 1's unique GUID with `sgdisk --info 1` and writes that GUID into both the data-device and hash-device `PARTUUID=` entries in `VerifiedBootParams.textproto`.
+
+The app preflight therefore treats the imported SDK `system.img` as a disk image: it checks the GPT header and partition-array CRCs, finds the partition named `system`, confirms the ext4 superblock inside that partition, and verifies that the two dm-verity PARTUUIDs match the GPT entries. It deliberately refuses a bare ext4 image or a mismatched GPT rather than inventing a GUID or silently bypassing dm-verity.
+
+AOSP source references:
+- [SDK image mapping: system-qemu.img becomes SDK system.img](https://android.googlesource.com/platform/development/+/5ef95b451579bd3deb425b55be7567596a1f2718/build/sdk.atree)
+- [Verified Boot generator reads partition 1 GUID and writes PARTUUIDs](https://android.googlesource.com/device/generic/goldfish/+/1320f28/tools/mk_verified_boot_params.sh)
+- [QEMU image generation in the Android build](https://android.googlesource.com/platform/build/+/d14b895665f9fb122f93edb16655fd3a49510032/core/Makefile#3317)
