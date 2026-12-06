@@ -267,6 +267,18 @@ def main() -> int:
             if status != 2:
                 raise AssertionError(f"v2 pingpong POLL returned {status}, expected OUT=2")
 
+            # Commands that require the not-yet-implemented host DMA/deferred
+            # completion services must fail explicitly instead of succeeding.
+            for unsupported_command in (8, 9, 10):
+                write_header(unsupported_command, pipe_id)
+                write(reg(0x00), pipe_id)
+                status, _ = command_status()
+                if status != -1:
+                    raise AssertionError(
+                        f"unsupported v2 command {unsupported_command} "
+                        f"returned {status}, expected PIPE_ERROR_INVAL=-1"
+                    )
+
             write_header(PIPE_CMD_CLOSE, pipe_id)
             write(reg(0x00), pipe_id)
             status, _ = command_status()
