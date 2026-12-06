@@ -118,7 +118,8 @@ insert_once(qemu / "hw/timer/meson.build",
             "system_ss.add(when: 'CONFIG_A9_GTIMER', if_true: files('a9gtimer.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c', 'goldfish_legacy_rtc.c'))\n")
 insert_once(qemu / "hw/misc/meson.build",
-            "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\nsystem_ss.add(when: 'CONFIG_GOLDFISH_RANCHU_BATTERY', if_true: files('goldfish_ranchu_battery.c'))\n",
+            "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_RANCHU_BATTERY', if_true: files('goldfish_ranchu_battery.c'))\n"
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c', 'goldfish_legacy_nand.c', 'goldfish_legacy_mmc.c', 'goldfish_legacy_pipe.c'))\n")
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
