@@ -48,10 +48,44 @@ enum WearOS3RuntimeProfile {
     /// Keep app launch gated until a real API 30 guest boot has passed.
     static let bootBlocker = "Wear OS 3 import is available, but API 30 launch remains disabled until the AArch64 app runtime, boot arguments, host services and Android userspace are verified."
 
-    static func packageIdentityMatches(_ properties: String) -> Bool {
-        properties.contains("AndroidVersion.ApiLevel=\(apiLevel)")
-            && properties.contains("SystemImage.Abi=\(abi)")
-            && properties.contains("SystemImage.TagId=android-wear")
-            && properties.contains("SystemImage.TagDisplay=Wear OS 3")
+    /// Parse SDK properties rather than substring-matching them. The canonical
+    /// SDK tag display is "Wear OS" (the product release is Wear OS 3); older
+    /// metadata may also use "Wear OS 3". The build.prop SDK value is the
+    /// authoritative API-level check for the actual guest image.
+    static func packageIdentityMatches(
+        _ sourceProperties: String,
+        buildProperties: String
+    ) -> Bool {
+        let source = parseProperties(sourceProperties)
+        let build = parseProperties(buildProperties)
+
+        if let sourceAPI = source["AndroidVersion.ApiLevel"],
+           sourceAPI != String(apiLevel) {
+            return false
+        }
+
+        let tagDisplay = source["SystemImage.TagDisplay"]
+        return source["SystemImage.Abi"] == abi
+            && source["SystemImage.TagId"] == "android-wear"
+            && (tagDisplay == "Wear OS" || tagDisplay == "Wear OS 3")
+            && build["ro.build.version.sdk"] == String(apiLevel)
+    }
+
+    private static func parseProperties(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, !line.hasPrefix("#"), !line.hasPrefix("!") else {
+                continue
+            }
+            guard let separator = line.firstIndex(of: "=") else {
+                continue
+            }
+            let key = line[..<separator].trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = line[line.index(after: separator)...]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            result[String(key)] = String(value)
+        }
+        return result
     }
 }
