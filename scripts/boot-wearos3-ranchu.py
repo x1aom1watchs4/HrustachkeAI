@@ -98,7 +98,7 @@ def build_qemu_command(
     disks = report["disks"]
     verified_boot = report["verified_boot"]
     has_verity = bool(verified_boot.get("dm_params"))
-    for name in ("system.img", "vendor.img", "userdata.img"):
+    for name in ("system.img", "vendor.img", "userdata.img", "encryptionkey.img"):
         _require_supported_disk(name, disks[name], verity=has_verity)
 
     command = [
@@ -127,6 +127,7 @@ def build_qemu_command(
         ("system", "system.img", True, 1),
         ("vendor", "vendor.img", True, 2),
         ("userdata", "userdata.img", False, 3),
+        ("encryptionkey", "encryptionkey.img", True, 4),
     )
     for drive_id, filename, readonly, bootindex in drives:
         image_path = (package / filename).resolve()
@@ -144,6 +145,7 @@ def build_qemu_command(
         "system_format": disks["system.img"]["format"],
         "vendor_format": disks["vendor.img"]["format"],
         "userdata_format": disks["userdata.img"]["format"],
+        "encryptionkey_format": disks["encryptionkey.img"]["format"],
         "system_partition": report.get("system_partition"),
         "verified_boot": verified_boot,
         "verified_boot_scheme": verified_boot.get("scheme", "unknown"),
