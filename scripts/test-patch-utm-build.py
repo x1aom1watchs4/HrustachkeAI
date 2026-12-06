@@ -114,6 +114,10 @@ def test_ios_builder_uses_native_meson_build_compiler() -> None:
     assert 'export WEARCORE_QEMU_SOURCE_ROOT="$repo_root"' in build_script
     assert 'build_args+=(-r)' in build_script
     assert 'WEARCORE_RESUME_BUILD' in build_script
+    assert 'libqemu-aarch64-softmmu.dylib' in build_script
+    assert 'lipo -archs "$aarch64_qemu_library" | grep -qw arm64' in build_script
+    assert 'aarch64-probe/libqemu-aarch64-softmmu.dylib' in build_script
+    assert "AArch64 status: linked; probe only, not integrated into app" in build_script
 
 
 def test_patch_qemu_configure_marks_target_binaries_unrunnable() -> None:
