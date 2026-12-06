@@ -188,7 +188,7 @@ jobs:
       - name: Install QEMU build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git ninja-build pkg-config python3 libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev
+          sudo apt-get install -y build-essential git ninja-build pkg-config python3 libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev e2fsprogs
 
       - name: Validate UTM QEMU host build script syntax
         run: bash -n scripts/build-qemu-utm-host.sh
@@ -206,6 +206,8 @@ jobs:
             scripts/test-qemu-aarch64-ranchu.py \
             scripts/inspect-wearos3-boot-inputs.py \
             tests/test_wearos3_boot_inputs.py \
+            scripts/inspect-wearos3-ramdisk.py \
+            tests/test_wearos3_ramdisk.py \
             scripts/boot-wearos3-ranchu.py \
             tests/test_wearos3_ranchu_boot_runner.py
 
@@ -241,6 +243,9 @@ jobs:
           python3 scripts/inspect-wearos3-boot-inputs.py \
             "$WEAROS3_PACKAGE" --json \
             > build/wearos3-package-inspection.json
+          python3 scripts/inspect-wearos3-ramdisk.py \
+            "$WEAROS3_PACKAGE" \
+            --output-dir build/wearos3-ramdisk
 
       - name: Attempt a real Wear OS 3 kernel boot on QEMU 10 Ranchu
         id: wearos3-boot-attempt
@@ -261,6 +266,7 @@ jobs:
           name: wearos3-api30-ranchu-boot-diagnostics
           path: |
             build/wearos3-package-inspection.json
+            build/wearos3-ramdisk/
             build/wearos3-ranchu-boot/
           if-no-files-found: warn
           retention-days: 14
@@ -489,6 +495,9 @@ jobs:
 
       - name: Validate Wear OS 3 Ranchu boot input inspector
         run: python3 tests/test_wearos3_boot_inputs.py
+
+      - name: Validate Wear OS 3 first-stage ramdisk and vbmeta inspector
+        run: python3 tests/test_wearos3_ramdisk.py
 
       - name: Validate Wear OS 3 Ranchu boot-runner command builder
         run: python3 tests/test_wearos3_ranchu_boot_runner.py
