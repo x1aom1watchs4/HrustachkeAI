@@ -61,10 +61,11 @@ def build_kernel_cmdline(
     # For an initramfs boot, leave root selection to the initramfs.
 
     if verified_boot.get("scheme") == "avb-v2":
-        # AOSP Android Emulator derives this path from its ARM64 virtio image
-        # order. With system/cache/userdata/encryptionkey/vendor and no SD
-        # card, system is the fifth image-table entry: a003600.virtio_mmio.
-        tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
+        # The API 30 fstab stores /metadata on encryptionkey.img. AOSP's
+        # ARM64 image list omits the absent SD card, then adds vendor and
+        # encryption-key; the second attached virtio-mmio transport is
+        # 0xa003c00, which is the fstab's metadata parent.
+        tokens.append("androidboot.boot_devices=a003c00.virtio_mmio")
 
     return " ".join(tokens)
 
@@ -219,23 +220,24 @@ def build_qemu_command(
         ),
     ]
 
-    # Android's AArch64 emulator target lists image types in reverse
-    # guest device order. The resulting ARM64 block map is:
-    # vda=system, vdb=cache, vdc=userdata, vdd=encryption key, vde=vendor.
-    # This ordering matters to Android first-stage init's by-name discovery.
+    # Match AOSP's ARM64 TargetInfo.imagePartitionTypes command-line order
+    # (the optional SD card is absent): vendor, encryption key, userdata,
+    # cache, system. AOSP/QEMU enumerates these in reverse guest block order:
+    # vda=system, vdb=cache, vdc=userdata, vdd=encryptionkey, vde=vendor.
+    # The encryption-key image contains the fstab's metadata partition.
     drives = (
-        ("system", (package / "system.img").resolve(), True, 1),
-        ("cache", cache_image.resolve(), False, 2),
-        ("userdata", (package / "userdata.img").resolve(), False, 3),
-        ("encryptionkey", (package / "encryptionkey.img").resolve(), True, 4),
-        ("vendor", (package / "vendor.img").resolve(), True, 5),
+        ("vendor", (package / "vendor.img").resolve(), True, 0),
+        ("encryptionkey", (package / "encryptionkey.img").resolve(), True, 1),
+        ("userdata", (package / "userdata.img").resolve(), False, 2),
+        ("cache", cache_image.resolve(), False, 3),
+        ("system", (package / "system.img").resolve(), True, 4),
     )
-    for drive_id, image_path, readonly, bootindex in drives:
+    for drive_id, image_path, readonly, drive_index in drives:
         command.extend([
             "-drive",
-            f"if=none,id={drive_id},file={image_path},format=raw,readonly={'on' if readonly else 'off'}",
+            f"index={drive_index},id={drive_id},if=none,file={image_path},format=raw,readonly={'on' if readonly else 'off'}",
             "-device",
-            f"virtio-blk-device,drive={drive_id},serial=WEAR-{drive_id.upper()},bootindex={bootindex}",
+            f"virtio-blk-device,drive={drive_id},serial=WEAR-{drive_id.upper()}",
         ])
 
     return command, {
@@ -248,7 +250,10 @@ def build_qemu_command(
         "encryptionkey_format": disks["encryptionkey.img"]["format"],
         "cache_image": str(cache_image.resolve()),
         "cache_format": cache_info["format"],
-        "drive_order": ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        "drive_order": ["vendor", "encryptionkey", "userdata", "cache", "system"],
+        "guest_block_order": ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        "metadata_partition_device": "vdd",
+        "androidboot_boot_devices": "a003c00.virtio_mmio",
         "expected_guest_block_devices": [
             {"image": name, "device": f"vd{chr(ord('a') + index)}"}
             for index, name in enumerate(
