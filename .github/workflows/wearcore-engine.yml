@@ -19,6 +19,8 @@ on:
       - "scripts/test-qemu-aarch64-ranchu.py"
       - "scripts/inspect-wearos3-boot-inputs.py"
       - "tests/test_wearos3_boot_inputs.py"
+      - "scripts/boot-wearos3-ranchu.py"
+      - "tests/test_wearos3_ranchu_boot_runner.py"
       - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
       - "scripts/test-qemu-aarch64-goldfish-pipe.py"
       - "scripts/test-qemu-goldfish-pipe-v2.py"
@@ -68,6 +70,8 @@ on:
       - "scripts/test-qemu-aarch64-ranchu.py"
       - "scripts/inspect-wearos3-boot-inputs.py"
       - "tests/test_wearos3_boot_inputs.py"
+      - "scripts/boot-wearos3-ranchu.py"
+      - "tests/test_wearos3_ranchu_boot_runner.py"
       - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
       - "scripts/test-qemu-aarch64-goldfish-pipe.py"
       - "scripts/test-qemu-goldfish-pipe-v2.py"
@@ -190,7 +194,9 @@ jobs:
             scripts/test-qemu-goldfish-pipe-v2.py \
             scripts/test-qemu-aarch64-ranchu.py \
             scripts/inspect-wearos3-boot-inputs.py \
-            tests/test_wearos3_boot_inputs.py
+            tests/test_wearos3_boot_inputs.py \
+            scripts/boot-wearos3-ranchu.py \
+            tests/test_wearos3_ranchu_boot_runner.py
 
       - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 Ranchu board
         run: |
@@ -415,6 +421,9 @@ jobs:
 
       - name: Validate Wear OS 3 Ranchu boot input inspector
         run: python3 tests/test_wearos3_boot_inputs.py
+
+      - name: Validate Wear OS 3 Ranchu boot-runner command builder
+        run: python3 tests/test_wearos3_ranchu_boot_runner.py
 
       - name: Validate Goldfish NAND image packer
         run: python3 scripts/test-pack-goldfish-nand.py
