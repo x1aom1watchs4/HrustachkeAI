@@ -140,6 +140,8 @@ jobs:
           mkdir -p build/swift-tests
           swiftc Sources/WearOS3BootArguments.swift tests/test_wearos3_boot_arguments.swift -o build/swift-tests/test-wearos3-bootargs
           build/swift-tests/test-wearos3-bootargs
+          swiftc Sources/WearOS3RuntimeProfile.swift tests/test_wearos3_runtime_profile.swift -o build/swift-tests/test-wearos3-profile
+          build/swift-tests/test-wearos3-profile
           bash scripts/test-wear-qemu-process.sh
 
       - name: Compile WearCore native C core for iOS 15 arm64
