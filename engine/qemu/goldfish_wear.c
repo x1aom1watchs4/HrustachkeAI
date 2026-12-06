@@ -3,7 +3,8 @@
  * Legacy Android ARM Goldfish machine bring-up.
  * The platform bus advertises the bus, serial console, timer, RGB565
  * framebuffer, legacy evdev input, optional experimental NAND and optional
- * SD/MMC, qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
+ * SD/MMC, qemu_pipe, a static battery-register test device, and limited qemud
+ * sensors/boot-properties services; guest boot remains unverified.
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
@@ -27,6 +28,7 @@
 #include "hw/misc/goldfish_legacy_nand.h"
 #include "hw/misc/goldfish_legacy_mmc.h"
 #include "hw/misc/goldfish_legacy_pipe.h"
+#include "hw/misc/goldfish_ranchu_battery.h"
 #include "sysemu/block-backend.h"
 
 typedef struct GoldfishWearMachineState {
@@ -51,6 +53,7 @@ static void goldfish_wear_init(MachineState *machine)
     DeviceState *mmc0;
     DeviceState *mmc1;
     DeviceState *pipe;
+    DeviceState *battery;
     BlockBackend *nand_system;
     BlockBackend *nand_userdata;
     BlockBackend *nand_cache;
@@ -82,7 +85,8 @@ static void goldfish_wear_init(MachineState *machine)
     /*
      * Reproduce the classic Android ARM board's registration order. The
      * historical allocator starts at 0xff010000 / IRQ 10:
-     * RTC, framebuffer, MMC slot 0, MMC slot 1, events, NAND, then qemu_pipe.
+     * RTC, framebuffer, MMC slot 0, MMC slot 1, events, NAND, qemu_pipe,
+     * then the experimental static battery register model for qtest.
      * Fixed-address devices (bus, timer, TTY, MMC) keep their specified bases.
      */
     bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
@@ -195,6 +199,15 @@ static void goldfish_wear_init(MachineState *machine)
                        qdev_get_gpio_in(pic, 15));
     goldfish_legacy_bus_add_device(bus, "qemu_pipe", UINT32_MAX,
                                    0xff014000, 0x2000, 15, 1);
+
+    /* Temporary legacy-board aperture for qtest; Ranchu uses 0x09020000/SPI 3. */
+    battery = qdev_new(TYPE_GOLDFISH_RANCHU_BATTERY);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(battery), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(battery), 0, 0xff015000);
+    sysbus_connect_irq(SYS_BUS_DEVICE(battery), 0,
+                       qdev_get_gpio_in(pic, 16));
+    goldfish_legacy_bus_add_device(bus, "goldfish_battery", 0,
+                                   0xff015000, 0x1000, 16, 1);
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(bus), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(bus), 0, 0xff001000);

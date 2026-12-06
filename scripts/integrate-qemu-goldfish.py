@@ -26,6 +26,8 @@ copies = {
     "engine/qemu/goldfish_legacy_mmc.h": "include/hw/misc/goldfish_legacy_mmc.h",
     "engine/qemu/goldfish_legacy_pipe.c": "hw/misc/goldfish_legacy_pipe.c",
     "engine/qemu/goldfish_legacy_pipe.h": "include/hw/misc/goldfish_legacy_pipe.h",
+    "engine/qemu/goldfish_ranchu_battery.c": "hw/misc/goldfish_ranchu_battery.c",
+    "engine/qemu/goldfish_ranchu_battery.h": "include/hw/misc/goldfish_ranchu_battery.h",
     "engine/qemu/goldfish_legacy_fb.c": "hw/display/goldfish_legacy_fb.c",
     "engine/qemu/goldfish_legacy_fb.h": "include/hw/display/goldfish_legacy_fb.h",
     "engine/qemu/wearcore_framebuffer.h": "hw/display/wearcore_framebuffer.h",
@@ -117,6 +119,7 @@ insert_once(qemu / "hw/timer/meson.build",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_timer.c', 'goldfish_legacy_rtc.c'))\n")
 insert_once(qemu / "hw/misc/meson.build",
             "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
+            "system_ss.add(when: 'CONFIG_GOLDFISH_RANCHU_BATTERY', if_true: files('goldfish_ranchu_battery.c'))\n"
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c', 'goldfish_legacy_nand.c', 'goldfish_legacy_mmc.c', 'goldfish_legacy_pipe.c'))\n")
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
@@ -129,5 +132,6 @@ insert_once(qemu / "hw/display/meson.build",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_fb.c'))\n")
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
+            "config GOLDFISH_RANCHU_BATTERY\n    bool\n    default y\n    depends on TCG && (ARM || AARCH64)\n\n"+
             "config GOLDFISH_WEAR\n    bool\n    default y\n    depends on TCG && ARM\n    select ARM_VIRT\n    select GOLDFISH_TTY\n\n")
 print("Integrated WearCore legacy Goldfish PIC/timer/RTC/bus/NAND/MMC/pipe/framebuffer/events and ARM board sources.")
