@@ -63,19 +63,6 @@ static void ranchu_add_reg(void *fdt, const char *path,
     qemu_fdt_setprop_sized_cells(fdt, path, "reg", 2, base, 2, size);
 }
 
-static void ranchu_add_goldfish_node(void *fdt, const char *path,
-                                     const char *compatible,
-                                     uint64_t base, uint64_t size,
-                                     unsigned int irq)
-{
-    qemu_fdt_add_subnode(fdt, path);
-    qemu_fdt_setprop_string(fdt, path, "compatible", compatible);
-    ranchu_add_reg(fdt, path, base, size);
-    qemu_fdt_setprop_cells(fdt, path, "interrupts",
-                           GIC_FDT_IRQ_TYPE_SPI, irq,
-                           GIC_FDT_IRQ_FLAGS_LEVEL_HI);
-}
-
 static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                               MachineState *machine, ARMCPU *cpu,
                               uint32_t gic_phandle)
