@@ -8,9 +8,10 @@ OUT="$WORK/build"
 QEMU_VERSION="v10.0.12-utm"
 ARCHIVE="$WORK/qemu-10.0.12-utm.tar.xz"
 URL="https://github.com/utmapp/qemu/releases/download/$QEMU_VERSION/qemu-10.0.12-utm.tar.xz"
-QEMU="$OUT/qemu-system-arm"
+QEMU_ARM="$OUT/qemu-system-arm"
+QEMU_AARCH64="$OUT/qemu-system-aarch64"
 
-for tool in curl tar ninja pkg-config python3; do
+for tool in curl tar ninja pkg-config python3 timeout; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "Missing required build tool: $tool" >&2
     exit 2
@@ -33,7 +34,7 @@ python3 "$ROOT/scripts/integrate-qemu-goldfish.py" "$SRC" "$ROOT"
 mkdir -p "$OUT"
 cd "$OUT"
 "$SRC/configure" \
-  --target-list=arm-softmmu \
+  --target-list=arm-softmmu,aarch64-softmmu \
   --disable-werror \
   --disable-docs \
   --disable-gtk \
@@ -42,14 +43,14 @@ cd "$OUT"
   --disable-curses \
   --disable-spice
 
-ninja qemu-system-arm
+ninja qemu-system-arm qemu-system-aarch64
 
-"$QEMU" --version
-MACHINES="$("$QEMU" -machine help)"
+"$QEMU_ARM" --version
+MACHINES="$("$QEMU_ARM" -machine help)"
 grep -q "goldfish-wear" <<<"$MACHINES"
 
 set +e
-timeout 5 "$QEMU" -machine goldfish-wear -m 256M -display none \
+timeout 5 "$QEMU_ARM" -machine goldfish-wear -m 256M -display none \
   -serial null -monitor none -S -no-reboot >"$OUT/goldfish-machine-smoke.log" 2>&1
 smoke_status=$?
 set -e
@@ -59,11 +60,27 @@ if [[ "$smoke_status" -ne 124 && "$smoke_status" -ne 0 ]]; then
   exit 1
 fi
 
-python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU"
-python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU"
-python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU"
-python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU"
-python3 "$ROOT/scripts/test-qemu-qmp-unix.py" "$QEMU"
+"$QEMU_AARCH64" --version
+AARCH64_MACHINES="$("$QEMU_AARCH64" -machine help)"
+grep -qE '(^|[[:space:]])virt([[:space:]]|$)' <<<"$AARCH64_MACHINES"
 
-echo "PASS: Goldfish ARM machine and qtests compile and run against UTM QEMU 10.0.12."
-echo "LIMITATION: this is a Linux host compatibility build, not an iOS dylib build, IPA link, or Android guest boot."
+set +e
+timeout 5 "$QEMU_AARCH64" -machine virt,gic-version=2 -cpu cortex-a53 -m 512M \
+  -display none -serial null -monitor none -S -no-reboot \
+  >"$OUT/aarch64-virt-machine-smoke.log" 2>&1
+aarch64_smoke_status=$?
+set -e
+if [[ "$aarch64_smoke_status" -ne 124 && "$aarch64_smoke_status" -ne 0 ]]; then
+  cat "$OUT/aarch64-virt-machine-smoke.log"
+  echo "FAIL: QEMU 10.0.12 AArch64 virt baseline failed to initialize (status $aarch64_smoke_status)." >&2
+  exit 1
+fi
+
+python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU_ARM"
+python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU_ARM"
+python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU_ARM"
+python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU_ARM"
+python3 "$ROOT/scripts/test-qemu-qmp-unix.py" "$QEMU_ARM"
+
+echo "PASS: UTM QEMU 10.0.12 ARM Goldfish qtests and AArch64 virt baseline smoke test."
+echo "LIMITATION: AArch64 virt is only a generic board baseline, not the Android Ranchu machine; this Linux host build is not an iOS dylib build, IPA link, or Android guest boot."
