@@ -64,6 +64,8 @@ def build_kernel_cmdline(
 def _require_supported_disk(name: str, info: dict[str, Any], *, verity: bool) -> None:
     image_format = info.get("format")
     supported = {"raw-ext4", "gpt-raw"}
+    if name == "userdata.img":
+        supported.add("opaque-raw")
     if image_format not in supported:
         raise BootError(
             f"{name} uses {image_format!r}. This runner accepts raw ext4 or raw GPT "
@@ -96,7 +98,7 @@ def build_qemu_command(
     disks = report["disks"]
     verified_boot = report["verified_boot"]
     has_verity = bool(verified_boot.get("dm_params"))
-    for name in ("system.img", "vendor.img", "userdata.img"):
+    for name in ("system.img", "vendor.img", "userdata.img", "encryptionkey.img"):
         _require_supported_disk(name, disks[name], verity=has_verity)
 
     command = [
@@ -119,12 +121,14 @@ def build_qemu_command(
         ),
     ]
 
-    # Android init reads the system partition through dm-verity. PARTUUID
-    # references in VerifiedBootParams are checked against this GPT disk.
+    # Android first-stage init reads verified boot metadata from vbmeta and
+    # maps logical system partitions from the validated super image. The
+    # separate encryption-key image is attached read-only as in the emulator.
     drives = (
         ("system", "system.img", True, 1),
         ("vendor", "vendor.img", True, 2),
         ("userdata", "userdata.img", False, 3),
+        ("encryptionkey", "encryptionkey.img", True, 4),
     )
     for drive_id, filename, readonly, bootindex in drives:
         image_path = (package / filename).resolve()
@@ -142,8 +146,11 @@ def build_qemu_command(
         "system_format": disks["system.img"]["format"],
         "vendor_format": disks["vendor.img"]["format"],
         "userdata_format": disks["userdata.img"]["format"],
+        "encryptionkey_format": disks["encryptionkey.img"]["format"],
         "system_partition": report.get("system_partition"),
         "verified_boot": verified_boot,
+        "verified_boot_scheme": verified_boot.get("scheme", "unknown"),
+        "dynamic_partitions": report.get("dynamic_partitions"),
         "system_as_root": system_as_root,
         "memory": memory,
         "original_images_protected": True,
@@ -182,9 +189,17 @@ def run_boot(
     process = None
     outcome = "not-started"
     exit_code = None
+    host_log = serial_log.with_name("qemu-host.log")
     try:
-        with serial_log.open("wb") as stream:
-            process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
+        # QEMU's -serial file backend owns the guest UART file. Capture the
+        # emulator's own stdout/stderr separately so the two writers cannot
+        # overwrite one another or make boot markers ambiguous.
+        with host_log.open("wb") as host_stream:
+            process = subprocess.Popen(
+                command,
+                stdout=host_stream,
+                stderr=subprocess.STDOUT,
+            )
             try:
                 exit_code = process.wait(timeout=timeout_seconds)
                 outcome = "process-exited"
@@ -206,6 +221,8 @@ def run_boot(
         "exit_code": exit_code,
         "elapsed_seconds": round(time.monotonic() - started, 2),
         "command": command,
+        "qemu_host_log": str(host_log),
+        "qemu_host_log_bytes": host_log.stat().st_size if host_log.exists() else 0,
         **metadata,
         **serial,
         "android_userspace_boot_confirmed": False,

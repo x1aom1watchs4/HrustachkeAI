@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 @main
 struct WearOS3BootArgumentTests {
@@ -74,6 +75,30 @@ struct WearOS3BootArgumentTests {
         } catch WearOS3BootArguments.BootArgumentError.verifiedBootPARTUUIDMismatch {
             // Expected fail-closed result.
         }
+
+        let avbV2Text = """
+        major_version: 2
+        param: "androidboot.vbmeta.size=6784"
+        param: "androidboot.vbmeta.hash_alg=sha256"
+        param: "androidboot.vbmeta.digest=\(String(repeating: "5f", count: 32))"
+        """
+        try avbV2Text.write(to: verifiedBoot, atomically: true, encoding: .utf8)
+        let avbV2CommandLine = try WearOS3BootArguments.kernelCommandLine(
+            verifiedBootURL: verifiedBoot,
+            systemAsRoot: false
+        )
+        precondition(avbV2CommandLine.contains("androidboot.vbmeta.size=6784"))
+        precondition(avbV2CommandLine.contains("androidboot.vbmeta.hash_alg=sha256"))
+        precondition(!avbV2CommandLine.contains("skip_initramfs"))
+        precondition(!avbV2CommandLine.contains("dm=\""))
+
+        let dynamicGPTDisk = directory.appendingPathComponent("system-dynamic-gpt.img")
+        try makeDynamicGPTDisk(dynamicGPTDisk)
+        try WearOS3BootArguments.validateRawDisk(dynamicGPTDisk, named: "system.img")
+        try WearOS3BootArguments.validateSystemGPT(
+            dynamicGPTDisk,
+            verifiedBootURL: verifiedBoot
+        )
 
         let sparseDisk = directory.appendingPathComponent("system.img")
         try Data([0x3a, 0xff, 0x26, 0xed] + Array(repeating: 0, count: 4092))
@@ -178,6 +203,104 @@ struct WearOS3BootArgumentTests {
         try handle.write(contentsOf: entries)
         try handle.seek(toOffset: firstLBA * sectorSize + 1080)
         try handle.write(contentsOf: Data([0x53, 0xef]))
+    }
+
+    private static func makeDynamicGPTDisk(_ url: URL) throws {
+        let sectorSize: UInt64 = 512
+        let totalSectors: UInt64 = (16 * 1024 * 1024) / 512
+        let entryCount: UInt32 = 128
+        let entrySize: UInt32 = 128
+
+        var entries = Data(repeating: 0, count: Int(entryCount * entrySize))
+        let typeGUID = uuidBytesLittleEndian("0fc63daf-8483-4772-8e79-3d69d8477de4")
+        let vbmetaGUID = uuidBytesLittleEndian("11111111-2222-3333-4444-555555555555")
+        let superGUID = uuidBytesLittleEndian("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+        func setEntry(_ index: Int, name: String, guid: [UInt8], first: UInt64, last: UInt64) {
+            let base = index * Int(entrySize)
+            for offset in 0..<16 {
+                entries[base + offset] = typeGUID[offset]
+                entries[base + 16 + offset] = guid[offset]
+            }
+            writeUInt64(first, to: &entries, at: base + 32)
+            writeUInt64(last, to: &entries, at: base + 40)
+            for (unitIndex, unit) in name.utf16.enumerated() {
+                entries[base + 56 + unitIndex * 2] = UInt8(unit & 0xff)
+                entries[base + 57 + unitIndex * 2] = UInt8(unit >> 8)
+            }
+        }
+
+        setEntry(0, name: "vbmeta", guid: vbmetaGUID, first: 2048, last: 4095)
+        setEntry(1, name: "super", guid: superGUID, first: 4096, last: totalSectors - 34)
+        let entriesCRC = crc32(entries)
+
+        var header = Data(repeating: 0, count: Int(sectorSize))
+        header.replaceSubrange(0..<8, with: Data("EFI PART".utf8))
+        writeUInt32(0x00010000, to: &header, at: 8)
+        writeUInt32(92, to: &header, at: 12)
+        writeUInt64(1, to: &header, at: 24)
+        writeUInt64(totalSectors - 1, to: &header, at: 32)
+        writeUInt64(34, to: &header, at: 40)
+        writeUInt64(totalSectors - 34, to: &header, at: 48)
+        let diskGUID = uuidBytesLittleEndian("12345678-9abc-def0-1234-56789abcdef0")
+        for index in 0..<16 { header[56 + index] = diskGUID[index] }
+        writeUInt64(2, to: &header, at: 72)
+        writeUInt32(entryCount, to: &header, at: 80)
+        writeUInt32(entrySize, to: &header, at: 84)
+        writeUInt32(entriesCRC, to: &header, at: 88)
+        writeUInt32(crc32(header.subdata(in: 0..<92)), to: &header, at: 16)
+
+        var geometry = Data(repeating: 0, count: 52)
+        writeUInt32(0x616c4467, to: &geometry, at: 0)
+        writeUInt32(52, to: &geometry, at: 4)
+        writeUInt32(65_536, to: &geometry, at: 40)
+        writeUInt32(2, to: &geometry, at: 44)
+        writeUInt32(4096, to: &geometry, at: 48)
+        let geometryChecksum = Data(SHA256.hash(data: geometry))
+        geometry.replaceSubrange(8..<40, with: geometryChecksum)
+
+        var partitionTable = Data(repeating: 0, count: 52 * 2)
+        for (index, name) in ["system", "product"].enumerated() {
+            let base = index * 52
+            for (offset, byte) in name.utf8.enumerated() {
+                partitionTable[base + offset] = byte
+            }
+            writeUInt32(1, to: &partitionTable, at: base + 36)
+            writeUInt32(0, to: &partitionTable, at: base + 40)
+            writeUInt32(1, to: &partitionTable, at: base + 44)
+            writeUInt32(0, to: &partitionTable, at: base + 48)
+        }
+
+        var lpHeader = Data(repeating: 0, count: 128)
+        writeUInt32(0x414c5030, to: &lpHeader, at: 0)
+        writeUInt32(128, to: &lpHeader, at: 8)
+        writeUInt32(UInt32(partitionTable.count), to: &lpHeader, at: 44)
+        lpHeader.replaceSubrange(
+            48..<80,
+            with: Data(SHA256.hash(data: partitionTable))
+        )
+        writeUInt32(0, to: &lpHeader, at: 80)
+        writeUInt32(2, to: &lpHeader, at: 84)
+        writeUInt32(52, to: &lpHeader, at: 88)
+        let lpHeaderChecksum = Data(SHA256.hash(data: lpHeader))
+        lpHeader.replaceSubrange(12..<44, with: lpHeaderChecksum)
+
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: totalSectors * sectorSize)
+        try handle.seek(toOffset: sectorSize)
+        try handle.write(contentsOf: header)
+        try handle.seek(toOffset: 2 * sectorSize)
+        try handle.write(contentsOf: entries)
+
+        let superStart = 4096 * sectorSize
+        try handle.seek(toOffset: superStart + 4096)
+        try handle.write(contentsOf: geometry)
+        let metadataOffset = superStart + 12 * 1024
+        try handle.seek(toOffset: metadataOffset)
+        try handle.write(contentsOf: lpHeader)
+        try handle.write(contentsOf: partitionTable)
     }
 
     private static func quote(_ value: String) -> String {

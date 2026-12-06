@@ -52,7 +52,7 @@ The existing battery model returns static test values; it is not connected to a 
 
 `scripts/boot-wearos3-ranchu.py` now builds a headless QEMU command for the imported Wear OS 3 package. It runs the dedicated `ranchu` machine, passes `kernel-ranchu` and `ramdisk.img`, attaches system/vendor/userdata through virtio-blk, uses the verified-boot command line from `VerifiedBootParams.textproto`, and records PL011 output.
 
-The runner requires an executable AArch64 QEMU binary and a package which passes `scripts/inspect-wearos3-boot-inputs.py`. The current runner accepts a raw GPT `system.img` when dm-verity PARTUUIDs are present, plus raw ext4 or raw GPT vendor/userdata images. Android sparse disks are deliberately rejected until a conversion path is added; they are not passed to QEMU as though they were raw disks.
+The runner requires an executable AArch64 QEMU binary and a package which passes `scripts/inspect-wearos3-boot-inputs.py`. It supports both the older dm-verity v1/GPT-system layout and the actual Wear OS API 30 revision 12 layout observed in CI: AVB v2 parameters, a physical GPT `vbmeta` partition, a physical `super` partition with validated Android liblp metadata, and a logical `system` partition inside `super`. It also accepts the package's initially opaque raw userdata block image and attaches `encryptionkey.img` read-only, matching the Android Emulator's separate encryption-key block device. Android sparse disks remain deliberately rejected until a verified expansion path is added; they are not passed to QEMU as though they were raw disks.
 
 Example diagnostic invocation:
 
@@ -60,16 +60,17 @@ Example diagnostic invocation:
 python3 scripts/boot-wearos3-ranchu.py \
   /path/to/qemu-system-aarch64 \
   /path/to/android-wear/arm64-v8a \
+  --legacy-initramfs \
   --output-dir wearos3-ranchu-boot
 ```
 
-Use `--dry-run` to validate the package and inspect the generated QEMU command without starting the guest. The runner uses QEMU snapshot mode so the imported images are not changed. The default 1536 MiB guest RAM is configurable from 512 MiB to 2 GiB.
+Use `--dry-run` to validate the package and inspect the generated QEMU command without starting the guest. The runner uses QEMU snapshot mode so the imported images are not changed. The default 1536 MiB guest RAM is configurable from 512 MiB to 2 GiB. The AVB v2/dynamic-super boot profile keeps the ramdisk active so first-stage init can map logical partitions; it does not use the legacy `skip_initramfs` system-as-root arguments.
 
 The runner reports kernel and init markers from the serial log. Even a Linux kernel banner is only evidence that the kernel began running. It does **not** prove Android userspace readiness. Final boot acceptance still requires `sys.boot_completed=1`, zygote, system_server and a real guest framebuffer. The current runner does not implement ADB, qemud host services, encrypted userdata integration, audio, sync or the iOS display bridge.
 
 ## iOS app-side Ranchu path
 
-The Swift runtime now contains a separate `startWearOS3(packageFiles:)` entrypoint. It selects only `Frameworks/AArch64/libqemu-aarch64-softmmu.dylib`, validates the API 30 Wear image identity, rejects Android sparse block images, derives the kernel command line from the Verified Boot textproto, attaches system/vendor/userdata as virtio-blk devices, and starts the common C/QMP/framebuffer lifecycle in snapshot mode.
+The Swift runtime now contains a separate `startWearOS3(packageFiles:)` entrypoint. It selects only `Frameworks/AArch64/libqemu-aarch64-softmmu.dylib`, validates the API 30 Wear image identity using `source.properties` plus `build.prop`, rejects Android sparse block images, and derives either dm-verity v1 or AVB v2 kernel arguments from the Verified Boot textproto. For AVB v2 it validates the GPT `vbmeta/super` layout and liblp geometry/header/table SHA-256 checksums, keeps the initramfs active for first-stage logical partition mapping, attaches system/vendor/userdata and the encryption-key image as virtio-blk devices, and starts the common C/QMP/framebuffer lifecycle in snapshot mode.
 
 `WearOS3RuntimeProfile.bundledQemuURL()` detects the separately embedded AArch64 library. The Wear OS 3 UI deliberately does not call `startWearOS3` yet. The method is a diagnostic integration point, not an accepted boot path; it still needs a successful real-image boot, verified Android init/zygote/system_server, the host service bridge, and a working framebuffer before the UI can enable it.
 
@@ -77,11 +78,14 @@ The old API 20 ARM32 start path and its Goldfish image handling remain separate 
 
 ## SDK GPT image and Verified Boot contract
 
-The SDK filename `system.img` is not necessarily a bare ext4 filesystem. AOSP's SDK file map maps the build artifact `system-qemu.img` to `system-images/<platform>/<abi>/system.img`. The QEMU build creates the GPT-bearing `system-qemu.img` from the source system partition. AOSP's `mk_verified_boot_params.sh` reads partition 1's unique GUID with `sgdisk --info 1` and writes that GUID into both the data-device and hash-device `PARTUUID=` entries in `VerifiedBootParams.textproto`.
+The SDK filename `system.img` is not necessarily a bare ext4 filesystem. The API 30 revision 12 archive downloaded by CI contains a raw GPT disk with physical `vbmeta` and `super` partitions; `super` contains Android dynamic-partition metadata, including the logical `system` partition. The `VerifiedBootParams.textproto` in this archive has `major_version: 2` and carries `androidboot.vbmeta.size`, `androidboot.vbmeta.hash_alg`, and `androidboot.vbmeta.digest` parameters. It does not contain the old `dm_param` PARTUUID table. The image therefore uses AVB v2 and Android logical partitions, not the legacy dm-verity v1 layout.
 
-The app preflight therefore treats the imported SDK `system.img` as a disk image: it checks the GPT header and partition-array CRCs, finds the partition named `system`, confirms the ext4 superblock inside that partition, and verifies that the two dm-verity PARTUUIDs match the GPT entries. It deliberately refuses a bare ext4 image or a mismatched GPT rather than inventing a GUID or silently bypassing dm-verity.
+The API 30 preflight checks the GPT header and partition-array CRCs, requires both physical `vbmeta` and `super` entries, validates the liblp geometry signature and SHA-256 checksum, validates a primary or backup metadata header and partition-table checksum, and confirms that the logical table includes `system`. The vendor image is separately inspected as a GPT disk. The 1 MiB userdata input is treated as an initially unformatted raw block device, and `encryptionkey.img` is attached as a separate read-only disk. The older dm-verity v1 path still validates the system ext4 superblock and matches both Verified Boot PARTUUIDs against GPT entries. Sparse images are rejected in either path unless explicitly expanded and revalidated.
 
 AOSP source references:
 - [SDK image mapping: system-qemu.img becomes SDK system.img](https://android.googlesource.com/platform/development/+/5ef95b451579bd3deb425b55be7567596a1f2718/build/sdk.atree)
-- [Verified Boot generator reads partition 1 GUID and writes PARTUUIDs](https://android.googlesource.com/device/generic/goldfish/+/1320f28/tools/mk_verified_boot_params.sh)
+- [Verified Boot v2 SDK metadata example](https://android.googlesource.com/platform/prebuilts/android-emulator-build/system-images/+/refs/heads/main/generic/system-images/android-34/google_apis_tablet/x86_64/VerifiedBootParams.textproto)
+- [AOSP liblp geometry and metadata format](https://android.googlesource.com/platform/system/core/+/refs/heads/main/fs_mgr/liblp/include/liblp/metadata_format.h)
+- [Android dynamic partitions and the `super` metadata model](https://source.android.com/docs/core/ota/dynamic_partitions/implement)
+- [Verified Boot v1 generator reads partition 1 GUID and writes PARTUUIDs](https://android.googlesource.com/device/generic/goldfish/+/1320f28/tools/mk_verified_boot_params.sh)
 - [QEMU image generation in the Android build](https://android.googlesource.com/platform/build/+/d14b895665f9fb122f93edb16655fd3a49510032/core/Makefile#3317)

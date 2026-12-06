@@ -140,6 +140,8 @@ jobs:
           mkdir -p build/swift-tests
           swiftc Sources/WearOS3BootArguments.swift tests/test_wearos3_boot_arguments.swift -o build/swift-tests/test-wearos3-bootargs
           build/swift-tests/test-wearos3-bootargs
+          swiftc Sources/WearOS3RuntimeProfile.swift tests/test_wearos3_runtime_profile.swift -o build/swift-tests/test-wearos3-profile
+          build/swift-tests/test-wearos3-profile
           bash scripts/test-wear-qemu-process.sh
 
       - name: Compile WearCore native C core for iOS 15 arm64
@@ -178,7 +180,7 @@ jobs:
 
   qemu-utm-arm-host-compat:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -211,6 +213,57 @@ jobs:
         run: |
           chmod +x scripts/build-qemu-utm-host.sh
           ./scripts/build-qemu-utm-host.sh
+
+      - name: Download the official Wear OS 3 API 30 ARM64 SDK image
+        run: |
+          set -euo pipefail
+          mkdir -p build/wearos3-sdk
+          archive="build/wearos3-api30-arm64.zip"
+          curl -fL --retry 4 --retry-delay 3 --connect-timeout 30 \
+            "https://dl.google.com/android/repository/sys-img/android-wear/arm64-v8a-30_r12.zip" \
+            -o "$archive"
+          unzip -q "$archive" -d build/wearos3-sdk
+          rm -f "$archive"
+          kernel_path="$(find build/wearos3-sdk -type f -name kernel-ranchu -print -quit)"
+          test -n "$kernel_path"
+          package_dir="$(dirname "$kernel_path")"
+          for required in ramdisk.img system.img vendor.img userdata.img encryptionkey.img VerifiedBootParams.textproto; do
+            test -s "$package_dir/$required"
+          done
+          echo "WEAROS3_PACKAGE=$PWD/$package_dir" >> "$GITHUB_ENV"
+          du -sh "$package_dir"
+          echo "Wear OS 3 SDK package: $package_dir"
+
+      - name: Inspect Wear OS 3 API 30 images and Verified Boot metadata
+        run: |
+          set -euo pipefail
+          mkdir -p build/wearos3-ranchu-boot
+          python3 scripts/inspect-wearos3-boot-inputs.py \
+            "$WEAROS3_PACKAGE" --json \
+            > build/wearos3-package-inspection.json
+
+      - name: Attempt a real Wear OS 3 kernel boot on QEMU 10 Ranchu
+        id: wearos3-boot-attempt
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          qemu="$PWD/build/qemu-utm-host/build/qemu-system-aarch64"
+          test -x "$qemu"
+          python3 scripts/boot-wearos3-ranchu.py \
+            "$qemu" "$WEAROS3_PACKAGE" \
+            --memory 1536M --timeout 180 --legacy-initramfs \
+            --output-dir build/wearos3-ranchu-boot
+
+      - name: Upload real Wear OS 3 boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wearos3-api30-ranchu-boot-diagnostics
+          path: |
+            build/wearos3-package-inspection.json
+            build/wearos3-ranchu-boot/
+          if-no-files-found: warn
+          retention-days: 14
 
   utm-ios-qemu-arm64:
     needs: qemu-utm-arm-host-compat

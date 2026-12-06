@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import importlib.util
 import struct
 import tempfile
@@ -97,6 +98,107 @@ def make_gpt_system_image(path: Path, partition_guid: str) -> None:
     path.write_bytes(image)
 
 
+
+def make_verified_boot_avb_v2() -> str:
+    return "\n".join([
+        "major_version: 2",
+        'param: "androidboot.vbmeta.size=6784"',
+        'param: "androidboot.vbmeta.hash_alg=sha256"',
+        'param: "androidboot.vbmeta.digest=' + "5f" * 32 + '"',
+    ]) + "\n"
+
+
+def make_gpt_dynamic_system_image(path: Path) -> None:
+    """Create a small GPT image with vbmeta + super and valid liblp metadata."""
+    total_sectors = 32 * 1024
+    entry_count = 128
+    entry_size = 128
+    entries = bytearray(entry_count * entry_size)
+
+    def set_gpt_entry(index: int, name: str, unique_guid: str, first_lba: int, last_lba: int) -> None:
+        entry = memoryview(entries)[index * entry_size:(index + 1) * entry_size]
+        entry[0:16] = uuid.UUID(
+            "0fc63daf-8483-4772-8e79-3d69d8477de4"
+        ).bytes_le
+        entry[16:32] = uuid.UUID(unique_guid).bytes_le
+        struct.pack_into("<QQQ", entry, 32, first_lba, last_lba, 0)
+        entry[56:128] = name.encode("utf-16le").ljust(72, b"\x00")
+
+    set_gpt_entry(0, "vbmeta", "11111111-2222-3333-4444-555555555555", 2048, 4095)
+    set_gpt_entry(1, "super", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", 4096, total_sectors - 34)
+    entries_crc = zlib.crc32(entries) & 0xFFFFFFFF
+
+    header = bytearray(MODULE.SECTOR_SIZE)
+    header[:8] = MODULE.GPT_SIGNATURE
+    struct.pack_into(
+        "<IIIIQQQQ",
+        header,
+        8,
+        0x00010000,
+        92,
+        0,
+        0,
+        1,
+        total_sectors - 1,
+        34,
+        total_sectors - 34,
+    )
+    header[56:72] = uuid.uuid4().bytes_le
+    struct.pack_into("<QIII", header, 72, 2, entry_count, entry_size, entries_crc)
+    struct.pack_into("<I", header, 16, zlib.crc32(header[:92]) & 0xFFFFFFFF)
+
+    image = bytearray(total_sectors * MODULE.SECTOR_SIZE)
+    image[MODULE.SECTOR_SIZE:2 * MODULE.SECTOR_SIZE] = header
+    entries_start = 2 * MODULE.SECTOR_SIZE
+    image[entries_start:entries_start + len(entries)] = entries
+
+    super_start = 4096 * MODULE.SECTOR_SIZE
+    metadata_max_size = 65536
+    metadata_slot_count = 2
+    logical_block_size = 4096
+
+    geometry = bytearray(52)
+    struct.pack_into(
+        "<II", geometry, 0, MODULE.LP_METADATA_GEOMETRY_MAGIC, 52
+    )
+    struct.pack_into(
+        "<III", geometry, 40,
+        metadata_max_size, metadata_slot_count, logical_block_size
+    )
+    geometry[8:40] = hashlib.sha256(geometry).digest()
+    image[
+        super_start + MODULE.LP_METADATA_RESERVED_SIZE:
+        super_start + MODULE.LP_METADATA_RESERVED_SIZE + len(geometry)
+    ] = geometry
+
+    logical_names = ("system", "product")
+    partition_entries = bytearray()
+    for name in logical_names:
+        partition_entries.extend(
+            struct.pack("<36sIIII", name.encode("ascii"), 1, 0, 1, 0)
+        )
+
+    header_size = 128
+    lp_header = bytearray(header_size)
+    struct.pack_into(
+        "<IHHI", lp_header, 0,
+        MODULE.LP_METADATA_HEADER_MAGIC, 10, 0, header_size
+    )
+    struct.pack_into("<I", lp_header, 44, len(partition_entries))
+    lp_header[48:80] = hashlib.sha256(partition_entries).digest()
+    struct.pack_into("<III", lp_header, 80, 0, len(logical_names), 52)
+    lp_header[12:44] = hashlib.sha256(lp_header).digest()
+
+    metadata_offset = (
+        super_start + MODULE.LP_METADATA_RESERVED_SIZE
+        + 2 * MODULE.LP_METADATA_GEOMETRY_SIZE
+    )
+    image[metadata_offset:metadata_offset + header_size] = lp_header
+    table_offset = metadata_offset + header_size
+    image[table_offset:table_offset + len(partition_entries)] = partition_entries
+    path.write_bytes(image)
+
+
 class BootInputInspectionTests(unittest.TestCase):
     def test_android_sparse_raw_and_fill_chunks(self):
         block_size = 4096
@@ -184,6 +286,71 @@ class BootInputInspectionTests(unittest.TestCase):
         self.assertEqual(result["partuuids"], [guid, guid])
         self.assertIn('dm="1 vroot none ro 1,0', result["kernel_cmdline"])
         self.assertIn("root=/dev/dm-0", result["kernel_cmdline"])
+
+
+    def test_parses_avb_v2_verified_boot_parameters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "VerifiedBootParams.textproto"
+            path.write_text(make_verified_boot_avb_v2(), encoding="utf-8")
+            result = MODULE.inspect_verified_boot(path)
+        self.assertEqual(result["major_version"], 2)
+        self.assertEqual(result["scheme"], "avb-v2")
+        self.assertEqual(result["partuuids"], [])
+        self.assertIn("androidboot.vbmeta.size=6784", result["kernel_cmdline"])
+        self.assertNotIn('dm="', result["kernel_cmdline"])
+
+    def test_inspects_dynamic_super_geometry_and_logical_partition_table(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "system.img"
+            make_gpt_dynamic_system_image(path)
+            disk = MODULE.inspect_disk_image(path)
+            super_partition = next(
+                item for item in disk["partitions"] if item["name"] == "super"
+            )
+            result = MODULE.inspect_lp_metadata(path, super_partition)
+        self.assertEqual(result["format"], "android-dynamic-partitions")
+        self.assertEqual(result["metadata_major_version"], 10)
+        self.assertEqual(result["logical_partitions"], ["system", "product"])
+        self.assertTrue(result["contains_system"])
+
+    def test_rejects_dynamic_super_metadata_checksum_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "system.img"
+            make_gpt_dynamic_system_image(path)
+            with path.open("r+b") as stream:
+                stream.seek(4096 * MODULE.SECTOR_SIZE + MODULE.LP_METADATA_RESERVED_SIZE + 40)
+                stream.write(b"\\x00")
+            disk = MODULE.inspect_disk_image(path)
+            super_partition = next(
+                item for item in disk["partitions"] if item["name"] == "super"
+            )
+            with self.assertRaisesRegex(MODULE.InspectionError, "geometry checksum mismatch"):
+                MODULE.inspect_lp_metadata(path, super_partition)
+
+    def test_avb_v2_package_preflight_accepts_dynamic_super_and_opaque_userdata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            kernel = bytearray(64)
+            kernel[0x38:0x3C] = MODULE.ARM64_IMAGE_MAGIC
+            with (root / "kernel-ranchu").open("wb") as stream:
+                with gzip.GzipFile(fileobj=stream, mode="wb") as compressed:
+                    compressed.write(kernel)
+            with gzip.open(root / "ramdisk.img", "wb") as stream:
+                stream.write(b"wearos3-ramdisk-fixture")
+            make_gpt_dynamic_system_image(root / "system.img")
+            vendor = bytearray(4096)
+            vendor[1080:1082] = MODULE.EXT4_MAGIC
+            (root / "vendor.img").write_bytes(vendor)
+            (root / "userdata.img").write_bytes(bytes(1024 * 1024))
+            (root / "encryptionkey.img").write_bytes(b"fixture-key")
+            (root / "VerifiedBootParams.textproto").write_text(
+                make_verified_boot_avb_v2(), encoding="utf-8"
+            )
+            result = MODULE.inspect_package(root)
+        self.assertTrue(result["boot_preflight_passed"], result["blockers"])
+        self.assertEqual(result["verified_boot"]["scheme"], "avb-v2")
+        self.assertEqual(result["dynamic_partitions"]["logical_partitions"], ["system", "product"])
+        self.assertEqual(result["disks"]["userdata.img"]["format"], "opaque-raw")
 
     def test_package_preflight_checks_gpt_and_verified_boot_guids(self):
         guid = "aabbccdd-eeff-0011-2233-445566778899"

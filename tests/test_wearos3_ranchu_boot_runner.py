@@ -6,9 +6,15 @@ import gzip
 import importlib.util
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
-from test_wearos3_boot_inputs import make_gpt_system_image, make_verified_boot
+from test_wearos3_boot_inputs import (
+    make_gpt_dynamic_system_image,
+    make_gpt_system_image,
+    make_verified_boot,
+    make_verified_boot_avb_v2,
+)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "boot-wearos3-ranchu.py"
 SPEC = importlib.util.spec_from_file_location("boot_wearos3_ranchu", SCRIPT)
@@ -53,7 +59,9 @@ def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
     userdata = bytearray(4096)
     userdata[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
     (root / "userdata.img").write_bytes(userdata)
-    (root / "encryptionkey.img").write_bytes(b"fixture-encryption-key")
+    encryption_key = bytearray(4096)
+    encryption_key[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+    (root / "encryptionkey.img").write_bytes(encryption_key)
     (root / "VerifiedBootParams.textproto").write_text(
         make_verified_boot(system_guid), encoding="utf-8"
     )
@@ -90,10 +98,11 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertEqual(metadata["system_format"], "gpt-raw")
 
         drive_args = [item for item in command if item.startswith("if=none,id=")]
-        self.assertEqual(len(drive_args), 3)
+        self.assertEqual(len(drive_args), 4)
         self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=vendor" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=userdata" in item and "readonly=off" in item for item in drive_args))
+        self.assertTrue(any("id=encryptionkey" in item and "readonly=on" in item for item in drive_args))
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -120,6 +129,66 @@ class RanchuBootCommandTests(unittest.TestCase):
                     root,
                     Path(temp) / "serial.log",
                 )
+
+
+    def test_builds_avb_v2_dynamic_partition_boot_with_initramfs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            create_package(root)
+            make_gpt_dynamic_system_image(root / "system.img")
+            (root / "userdata.img").write_bytes(bytes(1024 * 1024))
+            (root / "VerifiedBootParams.textproto").write_text(
+                make_verified_boot_avb_v2(), encoding="utf-8"
+            )
+            command, metadata = MODULE.build_qemu_command(
+                Path("/opt/qemu-system-aarch64"),
+                root,
+                Path(temp) / "serial.log",
+                memory="1536M",
+                system_as_root=False,
+            )
+
+        cmdline = command[command.index("-append") + 1]
+        self.assertIn("androidboot.vbmeta.size=6784", cmdline)
+        self.assertIn("androidboot.vbmeta.hash_alg=sha256", cmdline)
+        self.assertNotIn('dm="', cmdline)
+        self.assertNotIn("skip_initramfs", cmdline)
+        self.assertEqual(metadata["verified_boot_scheme"], "avb-v2")
+        self.assertIn("system", metadata["dynamic_partitions"]["logical_partitions"])
+        self.assertTrue(any("id=system" in item and "readonly=on" in item
+                            for item in command if item.startswith("if=none,id=")))
+
+    def test_keeps_qemu_host_output_separate_from_guest_uart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            serial_log = root / "ranchu-serial.log"
+            report_path = root / "boot-report.json"
+            command = [
+                sys.executable,
+                "-c",
+                (
+                    "import pathlib, sys; "
+                    "pathlib.Path(sys.argv[1]).write_text("
+                    "'Linux version 6.1.0-test\\\\nKernel command line: test', "
+                    "encoding='utf-8'); "
+                    "print('QEMU host diagnostic', flush=True)"
+                ),
+                str(serial_log),
+            ]
+            result = MODULE.run_boot(
+                command,
+                serial_log,
+                timeout_seconds=5,
+                report_path=report_path,
+                metadata={},
+            )
+
+            host_log = root / "qemu-host.log"
+            self.assertTrue(result["linux_banner_seen"])
+            self.assertIn("Kernel command line:", serial_log.read_text(encoding="utf-8"))
+            self.assertIn("QEMU host diagnostic", host_log.read_text(encoding="utf-8"))
+            self.assertEqual(result["qemu_host_log"], str(host_log))
+            self.assertTrue(report_path.is_file())
 
 
 if __name__ == "__main__":

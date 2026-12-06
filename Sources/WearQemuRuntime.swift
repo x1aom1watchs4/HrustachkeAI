@@ -170,28 +170,41 @@ final class WearQemuRuntime: ObservableObject {
               let systemURL = packageFiles["system.img"],
               let vendorURL = packageFiles["vendor.img"],
               let userdataURL = packageFiles["userdata.img"],
+              let encryptionKeyURL = packageFiles["encryptionkey.img"],
               let verifiedBootURL = packageFiles["VerifiedBootParams.textproto"],
-              let identityURL = packageFiles["source.properties"] else {
+              let identityURL = packageFiles["source.properties"],
+              let buildPropertiesURL = packageFiles["build.prop"] else {
             status = "Cannot start Wear OS 3: package manifest is incomplete"
             return
         }
 
         do {
             let identity = try String(contentsOf: identityURL, encoding: .utf8)
-            guard WearOS3RuntimeProfile.packageIdentityMatches(identity) else {
+            let buildProperties = try String(contentsOf: buildPropertiesURL, encoding: .utf8)
+            guard WearOS3RuntimeProfile.packageIdentityMatches(
+                identity,
+                buildProperties: buildProperties
+            ) else {
                 status = "Cannot start Wear OS 3: package is not API 30 / ARM64 Wear OS"
                 return
             }
             try WearOS3BootArguments.validateRawDisk(systemURL, named: "system.img")
             try WearOS3BootArguments.validateRawDisk(vendorURL, named: "vendor.img")
             try WearOS3BootArguments.validateRawDisk(userdataURL, named: "userdata.img")
+            try WearOS3BootArguments.validateRawDisk(
+                encryptionKeyURL,
+                named: "encryptionkey.img"
+            )
             try WearOS3BootArguments.validateSystemGPT(
                 systemURL,
                 verifiedBootURL: verifiedBootURL
             )
+            // API 30 uses AVB v2 and dynamic logical partitions in the
+            // GPT super image. Keep the ramdisk active so first-stage init
+            // can map those logical partitions before mounting system.
             let kernelAppend = try WearOS3BootArguments.kernelCommandLine(
                 verifiedBootURL: verifiedBootURL,
-                systemAsRoot: true
+                systemAsRoot: false
             )
 
             let logDirectory = userdataURL.deletingLastPathComponent()
@@ -217,6 +230,8 @@ final class WearQemuRuntime: ObservableObject {
                 "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=2",
                 "-drive", "if=none,id=wear-userdata,file=\(userdataURL.path),format=raw",
                 "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA,bootindex=3",
+                "-drive", "if=none,id=wear-encryptionkey,file=\(encryptionKeyURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-encryptionkey,serial=WEAR-ENCRYPTIONKEY,bootindex=4",
                 "-display", "none",
                 "-serial", "file:\(serialLogURL.path)",
                 "-monitor", "none",
