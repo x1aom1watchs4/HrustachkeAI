@@ -136,6 +136,7 @@ def main() -> int:
                 ("goldfish_events", 0, 0xFF012000, 0x1000, 14, 1),
                 ("goldfish_nand", 0, 0xFF013000, 0x1000, 0, 0),
                 ("qemu_pipe", 0xFFFFFFFF, 0xFF014000, 0x2000, 15, 1),
+                ("goldfish_battery", 0, 0xFF015000, 0x1000, 16, 1),
             ]
 
             for name, device_id, io_base, io_size, irq_base, irq_count in expected:
