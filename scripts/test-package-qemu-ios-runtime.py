@@ -150,7 +150,7 @@ class RuntimePackagerTests(unittest.TestCase):
         self.assertTrue((output / "lib" / self.intl.name).is_file())
         self.assertFalse((output / "lib" / "libqemu-arm-softmmu.dylib").exists())
         self.assertIn(
-            "QEMU ARM32 guest runtime",
+            "QEMU AArch64 Ranchu guest runtime",
             (output / "RuntimeManifest.txt").read_text(),
         )
 
