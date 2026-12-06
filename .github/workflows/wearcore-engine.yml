@@ -165,6 +165,14 @@ jobs:
       - name: Test QEMU 9.2 and 10 property-array migration
         run: python3 scripts/test-qemu-goldfish-property-api.py
 
+      - name: Validate Ranchu and Goldfish Python integration scripts
+        run: |
+          python3 -m py_compile \
+            scripts/integrate-qemu-goldfish.py \
+            scripts/audit-qemu-ranchu-port.py \
+            scripts/test-qemu-aarch64-goldfish-pipe.py \
+            scripts/test-qemu-goldfish-pipe-v2.py
+
       - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
         run: |
           chmod +x scripts/build-qemu-utm-host.sh
