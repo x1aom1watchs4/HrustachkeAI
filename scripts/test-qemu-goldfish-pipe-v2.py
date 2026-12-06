@@ -175,6 +175,12 @@ def main() -> int:
                     f"connector write returned status/bytes {(status, consumed)}"
                 )
 
+            # Ask the host to signal readable data before writing.
+            write_header(7, pipe_id)  # PIPE_CMD_WAKE_ON_READ
+            write(reg(0x00), pipe_id)
+            if command_status()[0] != 0:
+                raise AssertionError("WAKE_ON_READ failed")
+
             payload = b"v2-pipe!"
             write_header(PIPE_CMD_WRITE, pipe_id, 1)
             set_buffers([(SEND_BUFFER, payload)])
@@ -212,6 +218,16 @@ def main() -> int:
             if get_bytes(READ_BUFFER, len(payload)) != payload:
                 raise AssertionError("v2 read data mismatch")
 
+            # Request both wake types before a combined send/receive call.
+            write_header(7, pipe_id)  # PIPE_CMD_WAKE_ON_READ
+            write(reg(0x00), pipe_id)
+            if command_status()[0] != 0:
+                raise AssertionError("CALL WAKE_ON_READ failed")
+            write_header(5, pipe_id)  # PIPE_CMD_WAKE_ON_WRITE
+            write(reg(0x00), pipe_id)
+            if command_status()[0] != 0:
+                raise AssertionError("CALL WAKE_ON_WRITE failed")
+
             # CALL sends the buffers before read_index and receives into the
             # buffers after it, using one command-buffer transaction.
             call_input = b"call"
@@ -240,7 +256,7 @@ def main() -> int:
             signal_id, signal_flags = struct.unpack(
                 "<II", get_bytes(SIGNALLED_BUFFER, 8)
             )
-            if (signal_id, signal_flags) != (pipe_id, PIPE_WAKE_READ):
+            if (signal_id, signal_flags) != (pipe_id, PIPE_WAKE_READ | 4):
                 raise AssertionError(
                     f"CALL wake mismatch: {(signal_id, signal_flags)}"
                 )
