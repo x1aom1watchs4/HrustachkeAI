@@ -342,7 +342,9 @@ class BootInputInspectionTests(unittest.TestCase):
             vendor[1080:1082] = MODULE.EXT4_MAGIC
             (root / "vendor.img").write_bytes(vendor)
             (root / "userdata.img").write_bytes(bytes(1024 * 1024))
-            (root / "encryptionkey.img").write_bytes(b"fixture-key")
+            encryption_key = bytearray(4096)
+            encryption_key[1080:1082] = MODULE.EXT4_MAGIC
+            (root / "encryptionkey.img").write_bytes(encryption_key)
             (root / "VerifiedBootParams.textproto").write_text(
                 make_verified_boot_avb_v2(), encoding="utf-8"
             )
@@ -368,7 +370,9 @@ class BootInputInspectionTests(unittest.TestCase):
                 image = bytearray(4096)
                 image[1080:1082] = MODULE.EXT4_MAGIC
                 (root / name).write_bytes(image)
-            (root / "encryptionkey.img").write_bytes(b"fixture-key")
+            encryption_key = bytearray(4096)
+            encryption_key[1080:1082] = MODULE.EXT4_MAGIC
+            (root / "encryptionkey.img").write_bytes(encryption_key)
             (root / "VerifiedBootParams.textproto").write_text(
                 make_verified_boot(guid), encoding="utf-8"
             )
@@ -396,7 +400,9 @@ class BootInputInspectionTests(unittest.TestCase):
                 image = bytearray(4096)
                 image[1080:1082] = MODULE.EXT4_MAGIC
                 (root / name).write_bytes(image)
-            (root / "encryptionkey.img").write_bytes(b"fixture-key")
+            encryption_key = bytearray(4096)
+            encryption_key[1080:1082] = MODULE.EXT4_MAGIC
+            (root / "encryptionkey.img").write_bytes(encryption_key)
             (root / "VerifiedBootParams.textproto").write_text(
                 make_verified_boot(wrong_guid), encoding="utf-8"
             )
