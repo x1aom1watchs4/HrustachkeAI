@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,10 +34,8 @@ class RuntimeBundleVerifierTests(unittest.TestCase):
             stream.write(bytes((0x53, 0xEF)))
         return app
 
-    def fake_runtime_tools(self, path: Path) -> None:
-        original_verify_arm64 = MODULE.verify_arm64
-        original_verify_entrypoints = MODULE.verify_qemu_entrypoints
-
+    def fake_runtime_tools(self) -> ExitStack:
+        stack = ExitStack()
         def verify_arm64(binary: Path) -> None:
             if not binary.is_file():
                 raise FileNotFoundError(binary)
@@ -70,16 +69,17 @@ class RuntimeBundleVerifierTests(unittest.TestCase):
                 return ["@rpath/libaarch64-dep.dylib"]
             return []
 
-        self.enterContext(patch.object(MODULE, "verify_arm64", side_effect=verify_arm64))
-        self.enterContext(patch.object(MODULE, "verify_qemu_entrypoints", side_effect=verify_entrypoints))
-        self.enterContext(patch.object(MODULE, "rpaths", side_effect=fake_rpaths))
-        self.enterContext(patch.object(MODULE, "load_names", side_effect=fake_load_names))
+        stack.enter_context(patch.object(MODULE, "verify_arm64", side_effect=verify_arm64))
+        stack.enter_context(patch.object(MODULE, "verify_qemu_entrypoints", side_effect=verify_entrypoints))
+        stack.enter_context(patch.object(MODULE, "rpaths", side_effect=fake_rpaths))
+        stack.enter_context(patch.object(MODULE, "load_names", side_effect=fake_load_names))
+        return stack
 
     def test_verifies_both_architecture_runtime_closures(self):
         with tempfile.TemporaryDirectory() as temp:
             app = self.make_app(Path(temp))
-            self.fake_runtime_tools(app)
-            self.assertEqual(MODULE.verify_bundle(app), 0)
+            with self.fake_runtime_tools():
+                self.assertEqual(MODULE.verify_bundle(app), 0)
 
     def test_rejects_missing_aarch64_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -92,9 +92,9 @@ class RuntimeBundleVerifierTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             app = self.make_app(Path(temp))
             (app / "Frameworks" / "AArch64" / "libaarch64-dep.dylib").unlink()
-            self.fake_runtime_tools(app)
-            with self.assertRaisesRegex(RuntimeError, "unresolved bundled dependency"):
-                MODULE.verify_bundle(app)
+            with self.fake_runtime_tools():
+                with self.assertRaisesRegex(RuntimeError, "unresolved bundled dependency"):
+                    MODULE.verify_bundle(app)
 
 
 if __name__ == "__main__":
