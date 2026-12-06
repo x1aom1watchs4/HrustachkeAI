@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Synthetic tests for the Wear OS 3 Ranchu boot-attempt command builder."""
+from __future__ import annotations
+
+import gzip
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_wearos3_boot_inputs import make_gpt_system_image, make_verified_boot
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "boot-wearos3-ranchu.py"
+SPEC = importlib.util.spec_from_file_location("boot_wearos3_ranchu", SCRIPT)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    kernel = bytearray(64)
+    kernel[0x38:0x3C] = MODULE.INSPECTOR.ARM64_IMAGE_MAGIC
+    with (root / "kernel-ranchu").open("wb") as stream:
+        with gzip.GzipFile(fileobj=stream, mode="wb") as compressed:
+            compressed.write(kernel)
+    with gzip.open(root / "ramdisk.img", "wb") as stream:
+        stream.write(b"wearos3-ramdisk-fixture")
+
+    system_guid = "aabbccdd-eeff-0011-2233-445566778899"
+    make_gpt_system_image(root / "system.img", system_guid)
+
+    if vendor_sparse:
+        import struct
+        block_size = 4096
+        payload = bytearray(block_size)
+        payload[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+        header = struct.pack(
+            "<IHHHHIIII",
+            MODULE.INSPECTOR.SPARSE_MAGIC, 1, 0, 28, 12,
+            block_size, 1, 1, 0,
+        )
+        chunk = struct.pack(
+            "<HHII",
+            MODULE.INSPECTOR.CHUNK_RAW, 0, 1, 12 + len(payload),
+        )
+        (root / "vendor.img").write_bytes(header + chunk + payload)
+    else:
+        ext4 = bytearray(4096)
+        ext4[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+        (root / "vendor.img").write_bytes(ext4)
+
+    userdata = bytearray(4096)
+    userdata[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+    (root / "userdata.img").write_bytes(userdata)
+    (root / "encryptionkey.img").write_bytes(b"fixture-encryption-key")
+    (root / "VerifiedBootParams.textproto").write_text(
+        make_verified_boot(system_guid), encoding="utf-8"
+    )
+
+
+class RanchuBootCommandTests(unittest.TestCase):
+    def test_builds_snapshot_safe_ranchu_command_with_verity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            create_package(root)
+            serial_log = Path(temp) / "serial.log"
+            command, metadata = MODULE.build_qemu_command(
+                Path("/opt/qemu-system-aarch64"),
+                root,
+                serial_log,
+                memory="1536M",
+                system_as_root=True,
+            )
+
+        self.assertIn("-machine", command)
+        self.assertEqual(command[command.index("-machine") + 1], "ranchu")
+        self.assertIn("-snapshot", command)
+        self.assertIn("-kernel", command)
+        self.assertEqual(command[command.index("-kernel") + 1], str(root / "kernel-ranchu"))
+        self.assertIn("-initrd", command)
+        self.assertIn("-append", command)
+        cmdline = command[command.index("-append") + 1]
+        self.assertIn("androidboot.hardware=ranchu", cmdline)
+        self.assertIn("console=ttyAMA0,115200n8", cmdline)
+        self.assertIn("skip_initramfs", cmdline)
+        self.assertIn('dm="1 vroot none ro', cmdline)
+        self.assertIn("root=/dev/dm-0", cmdline)
+        self.assertTrue(metadata["original_images_protected"])
+        self.assertEqual(metadata["system_format"], "gpt-raw")
+
+        drive_args = [item for item in command if item.startswith("if=none,id=")]
+        self.assertEqual(len(drive_args), 3)
+        self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
+        self.assertTrue(any("id=vendor" in item and "readonly=on" in item for item in drive_args))
+        self.assertTrue(any("id=userdata" in item and "readonly=off" in item for item in drive_args))
+
+    def test_initramfs_mode_does_not_force_system_root_arguments(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            create_package(root)
+            command, _ = MODULE.build_qemu_command(
+                Path("/opt/qemu-system-aarch64"),
+                root,
+                Path(temp) / "serial.log",
+                system_as_root=False,
+            )
+        cmdline = command[command.index("-append") + 1]
+        self.assertNotIn("skip_initramfs", cmdline)
+        self.assertNotIn("root=/dev/ram0", cmdline)
+        self.assertIn("root=/dev/dm-0", cmdline)
+
+    def test_refuses_sparse_block_backend_until_expanded(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            create_package(root, vendor_sparse=True)
+            with self.assertRaisesRegex(MODULE.BootError, "must be expanded to raw"):
+                MODULE.build_qemu_command(
+                    Path("/opt/qemu-system-aarch64"),
+                    root,
+                    Path(temp) / "serial.log",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
