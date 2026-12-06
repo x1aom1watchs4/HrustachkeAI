@@ -97,13 +97,15 @@ def test_adds_arm_target_and_integration_hook() -> None:
 def test_rejects_unknown_utm_layout() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "build_dependencies.sh"
-        path.write_text("echo 'different UTM build layout'\n", encoding="utf-8")
+        original = "echo 'different UTM build layout'\n"
+        path.write_text(original, encoding="utf-8")
         try:
             MODULE.patch_build_script(path)
         except ValueError as error:
             assert "threaded-TCI --target-list" in str(error)
         else:
             raise AssertionError("unknown UTM layout must fail closed")
+        assert path.read_text(encoding="utf-8") == original
 
 
 def test_ios_builder_uses_native_meson_build_compiler() -> None:
