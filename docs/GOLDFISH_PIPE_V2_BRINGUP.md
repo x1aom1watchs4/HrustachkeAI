@@ -8,6 +8,12 @@ The Android 11 common-kernel `android11-5.4` driver declares driver/device proto
 
 Source: [AOSP common kernel Goldfish pipe driver, android11-5.4](https://github.com/aosp-mirror/kernel_common/blob/android11-5.4/drivers/platform/goldfish/goldfish_pipe.c).
 
+## Version-policy caveat
+
+The version policy is revision-sensitive. The inspected Android 11 common-kernel branch `android11-5.4` writes `PIPE_DRIVER_VERSION=2` and requires the device to report at least 2. However, the separately inspected AOSP QEMU source at commit `e111ba9b1d03f295d5a208242cf9698cfaa29c4e` declares `MAX_SUPPORTED_DRIVER_VERSION=4` and selects its v2 device path only for driver versions 4 or later; driver versions below 4 select v1.
+
+Those two source revisions therefore do not form a verified matching host/guest pair. This implementation deliberately negotiates v2 for guest driver version 2 or later to exercise the Android 11 `android11-5.4` ABI, but the exact kernel source packaged in the Wear OS 3/API 30 image has not yet been identified. Before treating this as the correct guest contract, the image's own Goldfish pipe driver/version constants must be inspected. The qtest validates our chosen v2 wire implementation, not the pairing of the shipped image with this protocol revision.
+
 ## Implemented v2 subset
 
 | Feature | Implementation |
