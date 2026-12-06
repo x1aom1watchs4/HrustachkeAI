@@ -62,6 +62,9 @@ def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
     encryption_key = bytearray(4096)
     encryption_key[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
     (root / "encryptionkey.img").write_bytes(encryption_key)
+    cache = bytearray(4096)
+    cache[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+    (root / "cache.img").write_bytes(cache)
     (root / "VerifiedBootParams.textproto").write_text(
         make_verified_boot(system_guid), encoding="utf-8"
     )
@@ -79,6 +82,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 serial_log,
                 memory="1536M",
                 system_as_root=True,
+                cache_image=root / "cache.img",
             )
 
         self.assertIn("-machine", command)
@@ -98,11 +102,25 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertEqual(metadata["system_format"], "gpt-raw")
 
         drive_args = [item for item in command if item.startswith("if=none,id=")]
-        self.assertEqual(len(drive_args), 4)
+        self.assertEqual(len(drive_args), 5)
         self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
+        self.assertTrue(any("id=cache" in item and "readonly=off" in item for item in drive_args))
         self.assertTrue(any("id=vendor" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=userdata" in item and "readonly=off" in item for item in drive_args))
         self.assertTrue(any("id=encryptionkey" in item and "readonly=on" in item for item in drive_args))
+        device_order = [
+            item.split("drive=", 1)[1].split(",", 1)[0]
+            for item in command
+            if item.startswith("virtio-blk-device,drive=")
+        ]
+        self.assertEqual(
+            device_order,
+            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        )
+        self.assertEqual(
+            metadata["drive_order"],
+            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        )
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -113,6 +131,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 root,
                 Path(temp) / "serial.log",
                 system_as_root=False,
+                cache_image=root / "cache.img",
             )
         cmdline = command[command.index("-append") + 1]
         self.assertNotIn("skip_initramfs", cmdline)
@@ -128,6 +147,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                     Path("/opt/qemu-system-aarch64"),
                     root,
                     Path(temp) / "serial.log",
+                    cache_image=root / "cache.img",
                 )
 
 
@@ -146,6 +166,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 Path(temp) / "serial.log",
                 memory="1536M",
                 system_as_root=False,
+                cache_image=root / "cache.img",
             )
 
         cmdline = command[command.index("-append") + 1]
