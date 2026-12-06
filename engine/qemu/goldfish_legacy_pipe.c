@@ -9,6 +9,7 @@
  * implemented; this is not a complete Android Emulator host-service layer.
  */
 #include "qemu/osdep.h"
+#include <inttypes.h>
 #include "hw/sysbus.h"
 #include "hw/irq.h"
 #include "hw/core/cpu.h"
@@ -217,7 +218,7 @@ static int pipe_connect(GoldfishPipeChannel *p)
         p->input = g_byte_array_new();
     } else {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "goldfish-pipe: unsupported service '%s' on channel %u "
+                      "goldfish-pipe: unsupported service '%s' on channel %" PRIu64 " "
                       "(connector length=%zu)\n",
                       name, p->channel, p->connector_len);
         return PIPE_ERROR_INVAL;
