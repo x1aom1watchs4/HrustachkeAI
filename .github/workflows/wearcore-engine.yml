@@ -251,7 +251,7 @@ jobs:
           test -x "$qemu"
           python3 scripts/boot-wearos3-ranchu.py \
             "$qemu" "$WEAROS3_PACKAGE" \
-            --memory 1536M --timeout 180 \
+            --memory 1536M --timeout 180 --legacy-initramfs \
             --output-dir build/wearos3-ranchu-boot
 
       - name: Upload real Wear OS 3 boot diagnostics
