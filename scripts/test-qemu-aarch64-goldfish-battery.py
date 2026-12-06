@@ -97,27 +97,58 @@ def main() -> int:
                     raise RuntimeError(f"unexpected QMP greeting: {greeting!r}")
                 qmp_execute(connection, reader, "qmp_capabilities")
 
-                children = qmp_execute(
-                    connection,
-                    reader,
-                    "qom-list",
-                    {"path": "/machine/peripheral"},
-                )
-                if not isinstance(children, list):
-                    raise RuntimeError(
-                        f"qom-list returned an unexpected value: {children!r}"
+                battery_path = None
+                inspected = {}
+                # QEMU may place command-line sysbus devices under either the
+                # machine's peripheral container or its unattached container.
+                for parent_path in ("/machine/peripheral", "/machine/unattached"):
+                    try:
+                        children = qmp_execute(
+                            connection,
+                            reader,
+                            "qom-list",
+                            {"path": parent_path},
+                        )
+                    except RuntimeError as exc:
+                        inspected[parent_path] = str(exc)
+                        continue
+                    if not isinstance(children, list):
+                        raise RuntimeError(
+                            f"qom-list returned an unexpected value for "
+                            f"{parent_path}: {children!r}"
+                        )
+                    inspected[parent_path] = children
+                    battery = next(
+                        (
+                            item for item in children
+                            if item.get("name") == "ranchu-battery"
+                            or item.get("type") == "child<goldfish-ranchu-battery>"
+                        ),
+                        None,
                     )
-                battery = next(
-                    (
-                        item for item in children
-                        if item.get("name") == "ranchu-battery"
-                    ),
-                    None,
-                )
-                if battery is None:
+                    if battery is not None:
+                        battery_path = f"{parent_path}/{battery['name']}"
+                        # Querying the object itself verifies that the named
+                        # QOM child exists, rather than only checking the type
+                        # registry or command-line parser.
+                        device_properties = qmp_execute(
+                            connection,
+                            reader,
+                            "qom-list",
+                            {"path": battery_path},
+                        )
+                        if not isinstance(device_properties, list):
+                            raise RuntimeError(
+                                f"battery QOM object returned unexpected properties: "
+                                f"{device_properties!r}"
+                            )
+                        break
+
+                if battery_path is None:
                     raise RuntimeError(
-                        "AArch64 QEMU did not expose the realized battery device "
-                        f"under /machine/peripheral: {children!r}"
+                        "AArch64 QEMU did not expose a realized Goldfish battery "
+                        f"device under /machine/peripheral or /machine/unattached: "
+                        f"{inspected!r}"
                     )
 
                 qmp_execute(connection, reader, "quit")
