@@ -56,8 +56,7 @@ def build_kernel_cmdline(
     elif system_as_root:
         # Match the AOSP fallback only when no dm-verity root is supplied.
         tokens.append("root=/dev/vda1")
-    else:
-        tokens.append("root=/dev/ram0")
+    # For an initramfs boot, leave root selection to the initramfs.
 
     return " ".join(tokens)
 
@@ -237,8 +236,16 @@ def main() -> int:
             raise BootError(f"QEMU executable not found or not executable: {args.qemu}")
         if args.timeout < 10 or args.timeout > 3600:
             raise BootError("--timeout must be between 10 and 3600 seconds")
-        if not args.memory.endswith(("M", "G")):
+        memory_text = args.memory.upper()
+        if not memory_text.endswith(("M", "G")):
             raise BootError("--memory must end in M or G")
+        try:
+            memory_value = int(memory_text[:-1])
+        except ValueError as exc:
+            raise BootError("--memory must be a positive size such as 1536M or 2G") from exc
+        memory_bytes = memory_value * (1024 ** 2 if memory_text.endswith("M") else 1024 ** 3)
+        if memory_bytes < 512 * 1024 ** 2 or memory_bytes > 2 * 1024 ** 3:
+            raise BootError("Ranchu memory must be between 512M and 2G")
         serial_log = args.output_dir / "ranchu-serial.log"
         report_path = args.output_dir / "boot-report.json"
         command, metadata = build_qemu_command(
