@@ -126,6 +126,34 @@ class RuntimePackagerTests(unittest.TestCase):
         manifest = (self.output / "RuntimeManifest.txt").read_text()
         self.assertNotIn("collision", manifest)
 
+    def test_packages_aarch64_runtime_into_its_own_dependency_closure(self):
+        aarch64_source = self.root / "libqemu-aarch64-softmmu.dylib"
+        aarch64_source.write_bytes(b"aarch64 fixture")
+        self.source = aarch64_source
+        self.dep_map = {
+            str(self.source.resolve()): [
+                "@rpath/libglib-2.0.0.dylib",
+                "/usr/lib/libSystem.B.dylib",
+            ],
+            str(self.glib.resolve()): ["@rpath/libintl.8.dylib"],
+            str(self.intl.resolve()): [],
+        }
+        output = self.root / "aarch64-runtime"
+
+        with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
+            MODULE, "run", side_effect=self.fake_run
+        ):
+            MODULE.package(self.source, self.sysroot, output)
+
+        self.assertTrue((output / "libqemu-aarch64-softmmu.dylib").is_file())
+        self.assertTrue((output / "lib" / self.glib.name).is_file())
+        self.assertTrue((output / "lib" / self.intl.name).is_file())
+        self.assertFalse((output / "lib" / "libqemu-arm-softmmu.dylib").exists())
+        self.assertIn(
+            "QEMU ARM32 guest runtime",
+            (output / "RuntimeManifest.txt").read_text(),
+        )
+
     def test_rejects_unresolved_dependency(self):
         self.dep_map[str(self.source.resolve())] = ["@rpath/libmissing.dylib"]
         with patch.object(MODULE.shutil, "which", return_value="/mock/tool"), patch.object(
