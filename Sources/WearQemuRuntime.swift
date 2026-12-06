@@ -230,18 +230,20 @@ final class WearQemuRuntime: ObservableObject {
                 "-kernel", kernelURL.path,
                 "-initrd", ramdiskURL.path,
                 "-append", kernelAppend,
-                // AOSP ARM64 image order maps to guest devices as
-                // vda=system, vdb=cache, vdc=userdata, vdd=encryption, vde=vendor.
-                "-drive", "if=none,id=wear-system,file=\(systemURL.path),format=raw,readonly=on",
-                "-device", "virtio-blk-device,drive=wear-system,serial=WEAR-SYSTEM,bootindex=1",
-                "-drive", "if=none,id=wear-cache,file=\(cacheURL.path),format=raw",
-                "-device", "virtio-blk-device,drive=wear-cache,serial=WEAR-CACHE,bootindex=2",
-                "-drive", "if=none,id=wear-userdata,file=\(userdataURL.path),format=raw",
-                "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA,bootindex=3",
-                "-drive", "if=none,id=wear-encryptionkey,file=\(encryptionKeyURL.path),format=raw,readonly=on",
-                "-device", "virtio-blk-device,drive=wear-encryptionkey,serial=WEAR-ENCRYPTIONKEY,bootindex=4",
-                "-drive", "if=none,id=wear-vendor,file=\(vendorURL.path),format=raw,readonly=on",
-                "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=5",
+                // Match AOSP ARM64 TargetInfo.imagePartitionTypes order with
+                // the optional SD card omitted. QEMU enumerates the guest block
+                // devices in reverse: vda=system, vdb=cache, vdc=userdata,
+                // vdd=encryptionkey (contains /metadata), vde=vendor.
+                "-drive", "index=0,id=wear-vendor,if=none,file=\(vendorURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR",
+                "-drive", "index=1,id=wear-encryptionkey,if=none,file=\(encryptionKeyURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-encryptionkey,serial=WEAR-ENCRYPTIONKEY",
+                "-drive", "index=2,id=wear-userdata,if=none,file=\(userdataURL.path),format=raw",
+                "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA",
+                "-drive", "index=3,id=wear-cache,if=none,file=\(cacheURL.path),format=raw",
+                "-device", "virtio-blk-device,drive=wear-cache,serial=WEAR-CACHE",
+                "-drive", "index=4,id=wear-system,if=none,file=\(systemURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-system,serial=WEAR-SYSTEM",
                 "-display", "none",
                 "-serial", "file:\(serialLogURL.path)",
                 "-monitor", "none",
