@@ -182,9 +182,17 @@ def run_boot(
     process = None
     outcome = "not-started"
     exit_code = None
+    host_log = serial_log.with_name("qemu-host.log")
     try:
-        with serial_log.open("wb") as stream:
-            process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
+        # QEMU's -serial file backend owns the guest UART file. Capture the
+        # emulator's own stdout/stderr separately so the two writers cannot
+        # overwrite one another or make boot markers ambiguous.
+        with host_log.open("wb") as host_stream:
+            process = subprocess.Popen(
+                command,
+                stdout=host_stream,
+                stderr=subprocess.STDOUT,
+            )
             try:
                 exit_code = process.wait(timeout=timeout_seconds)
                 outcome = "process-exited"
@@ -206,6 +214,8 @@ def run_boot(
         "exit_code": exit_code,
         "elapsed_seconds": round(time.monotonic() - started, 2),
         "command": command,
+        "qemu_host_log": str(host_log),
+        "qemu_host_log_bytes": host_log.stat().st_size if host_log.exists() else 0,
         **metadata,
         **serial,
         "android_userspace_boot_confirmed": False,
