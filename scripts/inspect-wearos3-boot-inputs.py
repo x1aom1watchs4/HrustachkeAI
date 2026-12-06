@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import re
 import struct
@@ -31,6 +32,10 @@ CHUNK_CRC32 = 0xCAC4
 EXT4_MAGIC = b"\x53\xef"
 ARM64_IMAGE_MAGIC = b"ARM\x64"
 GPT_SIGNATURE = b"EFI PART"
+LP_METADATA_GEOMETRY_MAGIC = 0x616C4467
+LP_METADATA_HEADER_MAGIC = 0x414C5030
+LP_METADATA_GEOMETRY_SIZE = 4096
+LP_METADATA_RESERVED_SIZE = 4096
 SECTOR_SIZE = 512
 
 
@@ -227,6 +232,128 @@ def inspect_gpt(path: Path) -> dict[str, Any] | None:
     }
 
 
+
+def inspect_lp_metadata(path: Path, partition: dict[str, Any]) -> dict[str, Any]:
+    """Validate Android liblp geometry, checksums, and logical partition names."""
+    partition_start = int(partition["first_lba"]) * SECTOR_SIZE
+    partition_size = int(partition["size_bytes"])
+    if partition_size < 32 * 1024:
+        raise InspectionError("super partition is too small for logical-partition metadata")
+
+    geometry_offset = partition_start + LP_METADATA_RESERVED_SIZE
+    with path.open("rb") as stream:
+        stream.seek(geometry_offset)
+        geometry = read_exact(stream, 52)
+        magic, struct_size = struct.unpack_from("<II", geometry, 0)
+        if magic != LP_METADATA_GEOMETRY_MAGIC or struct_size != 52:
+            raise InspectionError("super partition has no valid liblp geometry header")
+
+        expected_geometry_checksum = geometry[8:40]
+        checksum_input = bytearray(geometry)
+        checksum_input[8:40] = bytes(32)
+        if hashlib.sha256(checksum_input).digest() != expected_geometry_checksum:
+            raise InspectionError("super partition liblp geometry checksum mismatch")
+
+        metadata_max_size, metadata_slot_count, logical_block_size = struct.unpack_from(
+            "<III", geometry, 40
+        )
+        if (
+            metadata_max_size < 512
+            or metadata_max_size % SECTOR_SIZE
+            or metadata_max_size > 16 * 1024 * 1024
+            or metadata_slot_count < 1
+            or metadata_slot_count > 4
+            or logical_block_size < SECTOR_SIZE
+            or logical_block_size % SECTOR_SIZE
+        ):
+            raise InspectionError("super partition has invalid liblp geometry dimensions")
+
+        metadata_base = (
+            partition_start + LP_METADATA_RESERVED_SIZE + 2 * LP_METADATA_GEOMETRY_SIZE
+        )
+        metadata_region_size = 2 * metadata_max_size * metadata_slot_count
+        if metadata_base + metadata_region_size > partition_start + partition_size:
+            raise InspectionError("super partition liblp metadata region exceeds its GPT bounds")
+
+        # Android stores redundant primary and backup metadata copies.
+        candidates = [
+            metadata_base,
+            metadata_base + metadata_max_size * metadata_slot_count,
+        ]
+        last_error = "no readable liblp metadata copy"
+        for metadata_offset in candidates:
+            try:
+                stream.seek(metadata_offset)
+                fixed_header = read_exact(stream, 128)
+                header_magic, major_version, minor_version, header_size = struct.unpack_from(
+                    "<IHHI", fixed_header, 0
+                )
+                if header_magic != LP_METADATA_HEADER_MAGIC:
+                    raise InspectionError("liblp metadata header magic mismatch")
+                if header_size < 128 or header_size > metadata_max_size:
+                    raise InspectionError("liblp metadata header size is invalid")
+
+                stream.seek(metadata_offset)
+                header = bytearray(read_exact(stream, header_size))
+                expected_header_checksum = bytes(header[12:44])
+                header[12:44] = bytes(32)
+                if hashlib.sha256(header).digest() != expected_header_checksum:
+                    raise InspectionError("liblp metadata header checksum mismatch")
+
+                tables_size = struct.unpack_from("<I", fixed_header, 44)[0]
+                expected_tables_checksum = fixed_header[48:80]
+                if tables_size <= 0 or tables_size > metadata_max_size - header_size:
+                    raise InspectionError("liblp metadata table size is invalid")
+                stream.seek(metadata_offset + header_size)
+                tables = read_exact(stream, tables_size)
+                if hashlib.sha256(tables).digest() != expected_tables_checksum:
+                    raise InspectionError("liblp metadata tables checksum mismatch")
+
+                partition_table_offset, partition_count, partition_entry_size = struct.unpack_from(
+                    "<III", fixed_header, 80
+                )
+                if (
+                    partition_count == 0
+                    or partition_count > 4096
+                    or partition_entry_size < 52
+                    or partition_entry_size > 1024
+                    or partition_table_offset > tables_size
+                    or partition_count * partition_entry_size > tables_size - partition_table_offset
+                ):
+                    raise InspectionError("liblp logical partition table bounds are invalid")
+
+                names = []
+                for index in range(partition_count):
+                    offset = partition_table_offset + index * partition_entry_size
+                    raw_name = tables[offset:offset + 36].split(b"\x00", 1)[0]
+                    try:
+                        name = raw_name.decode("ascii")
+                    except UnicodeDecodeError as exc:
+                        raise InspectionError("liblp partition name is not ASCII") from exc
+                    if not name or any(not (ch.isalnum() or ch == "_") for ch in name):
+                        raise InspectionError("liblp partition name contains invalid characters")
+                    names.append(name)
+
+                return {
+                    "format": "android-dynamic-partitions",
+                    "geometry_magic": f"0x{magic:08x}",
+                    "metadata_major_version": major_version,
+                    "metadata_minor_version": minor_version,
+                    "metadata_max_size": metadata_max_size,
+                    "metadata_slot_count": metadata_slot_count,
+                    "logical_block_size": logical_block_size,
+                    "metadata_copy": "primary" if metadata_offset == candidates[0] else "backup",
+                    "logical_partition_count": partition_count,
+                    "logical_partitions": names,
+                    "contains_system": "system" in names,
+                }
+            except (InspectionError, OSError) as exc:
+                last_error = str(exc)
+
+    raise InspectionError(f"super partition logical metadata is invalid: {last_error}")
+
+
+
 def inspect_disk_image(path: Path) -> dict[str, Any]:
     size = path.stat().st_size
     if size == 0:
@@ -349,10 +476,11 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
         })
 
     cmdline_tokens: list[str] = []
+    scheme = "none"
     if dm_params:
         if major_version != 1:
             raise InspectionError(
-                f"{path.name}: unsupported or missing dm parameter major_version"
+                f"{path.name}: dm_param is only supported with major_version 1"
             )
         if len(dm_params) < 18:
             raise InspectionError(
@@ -373,6 +501,7 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
                 f"{path.name}: dm_param contains whitespace or quoting"
             )
         cmdline_tokens.append('dm="' + " ".join(dm_params) + '"')
+        scheme = "dm-verity-v1"
 
     for token in kernel_params:
         if not token or re.search(r"\s", token):
@@ -380,6 +509,28 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
                 f"{path.name}: kernel param must be a non-empty single token"
             )
         cmdline_tokens.append(token)
+
+    if major_version == 2:
+        if dm_params:
+            raise InspectionError(f"{path.name}: AVB major_version 2 must not contain dm_param")
+        params = dict(token.split("=", 1) for token in kernel_params if "=" in token)
+        vbmeta_size = params.get("androidboot.vbmeta.size", "")
+        vbmeta_algorithm = params.get("androidboot.vbmeta.hash_alg", "").lower()
+        vbmeta_digest = params.get("androidboot.vbmeta.digest", "")
+        valid_digest = (
+            re.fullmatch(r"[0-9a-fA-F]{64}", vbmeta_digest)
+            if vbmeta_algorithm == "sha256"
+            else re.fullmatch(r"[0-9a-fA-F]{128}", vbmeta_digest)
+            if vbmeta_algorithm == "sha512"
+            else None
+        )
+        if not vbmeta_size.isdigit() or int(vbmeta_size) <= 0 or not valid_digest:
+            raise InspectionError(
+                f"{path.name}: AVB v2 vbmeta kernel parameters are incomplete or invalid"
+            )
+        scheme = "avb-v2"
+    elif dm_params and major_version != 1:
+        raise InspectionError(f"{path.name}: unsupported Verified Boot schema major_version")
 
     partuuids = []
     if dm_params:
@@ -395,6 +546,7 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
         "file_size": path.stat().st_size,
         "fields": fields,
         "major_version": major_version,
+        "scheme": scheme,
         "dm_params": dm_params,
         "kernel_params": kernel_params,
         "partuuids": partuuids,
@@ -446,23 +598,52 @@ def inspect_package(root: Path) -> dict[str, Any]:
 
     for name in ("system.img", "vendor.img", "userdata.img"):
         image_format = report["disks"][name]["format"]
-        if image_format not in ("android-sparse", "raw-ext4", "gpt-raw"):
-            blockers.append(f"{name} filesystem/container format is not confirmed")
+        # The API 30 Wear image ships a small, initially unformatted raw
+        # userdata block device. Android initializes it during first-stage init.
+        accepted = ("android-sparse", "raw-ext4", "gpt-raw")
+        if name == "userdata.img":
+            accepted = accepted + ("opaque-raw",)
+        if image_format not in accepted:
+            blockers.append(f"{name} block-image format is not supported")
 
     system_disk = report["disks"]["system.img"]
+    verified_boot = report["verified_boot"]
     if system_disk["format"] == "gpt-raw":
         system_partitions = system_disk["partitions"]
-        system_partition = next(
-            (part for part in system_partitions if part["name"].lower() == "system"),
-            None,
-        )
-        report["system_partition"] = system_partition
-        if system_partition is None:
-            blockers.append("system.img GPT has no partition named 'system'")
-        elif not system_partition["ext4"]:
-            blockers.append("system.img GPT system partition is not confirmed as ext4")
+        expected_guids = set(verified_boot["partuuids"])
+        if verified_boot["scheme"] == "avb-v2":
+            super_partition = next(
+                (part for part in system_partitions if part["name"].lower() == "super"),
+                None,
+            )
+            vbmeta_partition = next(
+                (part for part in system_partitions if part["name"].lower() == "vbmeta"),
+                None,
+            )
+            if super_partition is None:
+                blockers.append("AVB v2 system.img GPT has no physical 'super' partition")
+            else:
+                try:
+                    dynamic_metadata = inspect_lp_metadata(root / "system.img", super_partition)
+                    report["dynamic_partitions"] = dynamic_metadata
+                    report["super_partition"] = super_partition
+                    if not dynamic_metadata["contains_system"]:
+                        blockers.append("super metadata has no logical 'system' partition")
+                except InspectionError as exc:
+                    blockers.append(str(exc))
+            if vbmeta_partition is None:
+                blockers.append("AVB v2 system.img GPT has no physical 'vbmeta' partition")
+        else:
+            system_partition = next(
+                (part for part in system_partitions if part["name"].lower() == "system"),
+                None,
+            )
+            report["system_partition"] = system_partition
+            if system_partition is None:
+                blockers.append("dm-verity system.img GPT has no physical partition named 'system'")
+            elif not system_partition["ext4"]:
+                blockers.append("dm-verity system GPT partition is not confirmed as ext4")
 
-        expected_guids = set(report["verified_boot"]["partuuids"])
         if expected_guids:
             actual_guids = {
                 part["partuuid"].lower() for part in system_partitions
@@ -471,7 +652,7 @@ def inspect_package(root: Path) -> dict[str, Any]:
                 blockers.append(
                     "VerifiedBootParams PARTUUID does not match a partition GUID in system.img"
                 )
-    elif report["verified_boot"]["partuuids"]:
+    elif verified_boot["partuuids"]:
         blockers.append(
             "VerifiedBootParams references PARTUUID, but system.img has no inspectable GPT"
         )
