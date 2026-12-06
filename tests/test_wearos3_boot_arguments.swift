@@ -39,11 +39,13 @@ struct WearOS3BootArgumentTests {
 
         var invalidDMValues = dmValues
         invalidDMValues[17] = "0"
+        let verityParam = quote("androidboot.veritymode=enforcing")
+        let verifiedBootStateParam = quote("androidboot.verifiedbootstate=orange")
         let invalidText = (["major_version: 1"]
             + invalidDMValues.map { "dm_param: \(quote($0))" }
             + [
-                "param: \(quote(\"androidboot.veritymode=enforcing\"))",
-                "param: \(quote(\"androidboot.verifiedbootstate=orange\"))"
+                "param: \(verityParam)",
+                "param: \(verifiedBootStateParam)"
             ]).joined(separator: "\n") + "\n"
         try invalidText.write(to: verifiedBoot, atomically: true, encoding: .utf8)
         do {
