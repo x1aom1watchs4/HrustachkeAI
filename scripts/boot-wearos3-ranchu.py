@@ -243,6 +243,12 @@ def build_qemu_command(
         "cache_image": str(cache_image.resolve()),
         "cache_format": cache_info["format"],
         "drive_order": ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        "expected_guest_block_devices": [
+            {"image": name, "device": f"vd{chr(ord('a') + index)}"}
+            for index, name in enumerate(
+                ["system", "cache", "userdata", "encryptionkey", "vendor"]
+            )
+        ],
         "system_partition": report.get("system_partition"),
         "verified_boot": verified_boot,
         "verified_boot_scheme": verified_boot.get("scheme", "unknown"),
@@ -256,6 +262,21 @@ def build_qemu_command(
 def summarize_serial_log(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     lower = text.lower()
+    block_devices = []
+    seen_guest_devices: set[str] = set()
+    for match in re.finditer(
+        r"virtio_blk\\s+virtio(\\d+):\\s+\\[(vd[a-z]+)\\]",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        guest_device = match.group(2).lower()
+        if guest_device in seen_guest_devices:
+            continue
+        seen_guest_devices.add(guest_device)
+        block_devices.append({
+            "virtio_index": int(match.group(1)),
+            "guest_device": guest_device,
+        })
     return {
         "serial_log": str(path),
         "serial_bytes": path.stat().st_size if path.exists() else 0,
@@ -265,6 +286,7 @@ def summarize_serial_log(path: Path) -> dict[str, Any]:
         "android_first_stage_init_seen": (
             "init first stage started" in lower or "first stage init" in lower
         ),
+        "virtio_block_devices": block_devices,
         "zygote_seen": "zygote" in lower,
         "system_server_seen": "system_server" in lower,
     }
@@ -312,7 +334,19 @@ def run_boot(
         raise BootError(f"could not start QEMU: {exc}") from exc
 
     serial = summarize_serial_log(serial_log)
+    expected_devices = metadata.get("expected_guest_block_devices", [])
+    observed_devices = [
+        item["guest_device"] for item in serial["virtio_block_devices"]
+    ]
+    expected_device_names = [item["device"] for item in expected_devices]
     result = {
+        "block_order_matches_expected": (
+            observed_devices == expected_device_names
+            and len(observed_devices) == len(expected_device_names)
+        ),
+        "block_order_complete": (
+            len(observed_devices) == len(expected_device_names)
+        ),
         "outcome": outcome,
         "exit_code": exit_code,
         "elapsed_seconds": round(time.monotonic() - started, 2),
