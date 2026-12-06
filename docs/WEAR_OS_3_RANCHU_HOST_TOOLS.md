@@ -50,7 +50,7 @@ A verified engine reporting Ranchu is only a build capability check. A successfu
 
 ## 4. Run and capture a desktop Wear OS 3 boot attempt
 
-First create an AVD in Android Studio Device Manager using the installed **Wear OS 3 / API 30 / ARM64** system image. The AVD config must resolve to the image directory containing `source.properties` and the Ranchu image files.
+Use an existing AVD definition configured for the **Wear OS 3 / API 30 / ARM64** system image. Android Studio is not needed to launch an already-created AVD. The AVD config must resolve to the image directory containing `source.properties` and the Ranchu image files.
 
 Run the diagnostic probe:
 
@@ -126,9 +126,51 @@ A YouTube search did not surface a verified walkthrough for this exact combinati
 
 ### Practical no-Studio direction
 
-The next engineering experiment is to test the AOSP ARM64 Ranchu engine directly, without depending on Android Studio's Device Manager. This requires a complete, matching AOSP emulator distribution and a correctly assembled Ranchu machine command line. The AOSP launcher normally supplies that command line from AVD metadata; bypassing the launcher means reproducing those device, storage, boot, and graphics arguments explicitly.
+### Verified source-level blocker
 
-This is not yet implemented or validated in this repository. In particular, a generic upstream QEMU `virt` machine is not a substitute for Android's Ranchu board, and a successful QEMU process start is not proof of Android boot. The acceptance gate remains `sys.boot_completed=1`, zygote, system_server, and a captured guest framebuffer.
+The exact fatal is emitted by the AOSP launcher itself. In `android/emulator/main-emulator.cpp`, the `__x86_64__` build has a guard that rejects `arm64` guests when the AVD API level is 28 or higher. In the same file, the `getQemuArch()` table maps ARM64 to `aarch64` only in the `__aarch64__` host section, not in the `__x86_64__` section. That is why changing AVD settings or adding launcher flags cannot fix the user's API 30 / ARM64 / x86_64 combination.
 
-The current Windows computer previously reported only about 25 GB free on D:, and no Visual Studio Installer. The documented native AOSP Windows build requires Visual Studio 2022 C++ components and a full source sync. Do not start that large build on this host until the available disk space and toolchain are adequate. A remote build runner is a possible future route, but its storage/runtime limits must be tested before promising a distributable binary.
+Source locations:
+- [ARM64/API 28+ host rejection](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp#1047)
+- [Host-specific QEMU architecture mapping](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp#1252)
+- [AOSP emulator build and distribution layout](https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/DEVELOPMENT.md)
+
+### Experimental launcher patch
+
+This repository now contains `scripts/patch-aosp-ranchu-arm64-x86_64.py`. It makes two narrowly scoped changes to the AOSP launcher source:
+
+1. Removes the x86_64-only fatal guard for ARM64 guests at API 28+.
+2. Adds the `arm64 → aarch64` QEMU target mapping to the x86_64 build's architecture table.
+
+The patcher is deliberately conservative: it checks that the source has the expected structure, refuses ambiguous or partially patched layouts, defaults to a non-mutating dry run, and saves the original source as `main-emulator.cpp.wearcore-original` when `--apply` is used. It must be applied to the AOSP `external/qemu` checkout before rebuilding the emulator frontend and engine.
+
+Dry-run and apply directly:
+```bash
+python3 scripts/patch-aosp-ranchu-arm64-x86_64.py /path/to/aosp/external/qemu
+python3 scripts/patch-aosp-ranchu-arm64-x86_64.py /path/to/aosp/external/qemu --apply
+```
+
+The existing host build scripts expose this as an explicit opt-in:
+- Windows: add `-ExperimentalArm64OnX86_64` to `bootstrap-aosp-ranchu-host.ps1`.
+- Linux/macOS: set `WEARCORE_EXPERIMENTAL_ARM64_X86_64=1` when invoking `bootstrap-aosp-ranchu-host.sh`.
+
+For example, after all AOSP prerequisites and storage are available:
+```powershell
+.\\scripts\\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\\aosp-emu-main-dev" -ExperimentalArm64OnX86_64
+```
+```bash
+WEARCORE_EXPERIMENTAL_ARM64_X86_64=1 bash scripts/bootstrap-aosp-ranchu-host.sh "$HOME/aosp-emu-main-dev" 8
+```
+
+The opt-in patch is experimental and may uncover additional AOSP build or runtime blockers. The first goal is only to build a desktop x86_64 Android Emulator distribution containing a working `qemu-system-aarch64` Ranchu engine and matching launcher. Then use the already-existing AVD with the custom frontend:
+```bash
+python3 scripts/probe-wearos3-avd.py --avd WearOS3_API30_ARM64 \\
+  --emulator /path/to/custom/emulator
+```
+
+Passing `--emulator` explicitly tells the probe that this is a custom build and bypasses its stock-launcher compatibility preflight. A PASS still requires `sys.boot_completed=1`, zygote, system_server, and a valid captured framebuffer. Removing the guard alone is not proof that the engine, graphics, Android services, or guest image will work.
+
+The experiment is not yet built against a full AOSP checkout and no Wear OS guest boot has been confirmed. GitHub CI can validate the patcher against synthetic source fixtures, but that is not equivalent to compiling Android Emulator or booting the guest.
+
+The native Windows build needs Visual Studio 2022 C++ components and a full AOSP sync. The user's previously reported host had about 25 GB free on D: and no Visual Studio Installer, below the repository's 40 GB preflight threshold and missing required toolchain. Therefore, a native build was not attempted there. Do not run a large source sync on that machine in its current state.
 
