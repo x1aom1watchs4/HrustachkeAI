@@ -32,6 +32,16 @@ AOSP additionally defines commands for wake-on-done, host DMA map/unmap and mult
 
 **Conclusion:** the current pipe is useful as an API 20 bring-up model, but must not be described as a complete Ranchu/API 30 pipe implementation. The next pipe work should start with the version negotiation and v2 shared-buffer ABI, then cover command-buffer I/O, wake delivery and host-service integration.
 
+## Android 11 kernel confirms that pipe v2 is a bring-up blocker
+
+The AOSP common-kernel `android11-5.4` Goldfish pipe driver explicitly declares both `PIPE_DRIVER_VERSION = 2` and `PIPE_CURRENT_DEVICE_VERSION = 2`. During probe it writes the driver version to `PIPE_REG_VERSION` at offset `0x24`, reads the device version back, and returns `-EINVAL` when the device reports a version below 2.
+
+The current WearCore pipe model has no `0x24` version-register case. Its read handler logs an unimplemented access and returns zero for unknown offsets. Therefore, when used with this Android 11 kernel driver, the existing model returns version 0 and the pipe driver's probe fails before opening guest channels. This is stronger evidence than a generic protocol-size comparison: it establishes a concrete mismatch in a canonical Android 11 Goldfish driver branch.
+
+After negotiation, the Android 11 driver initializes the v2 shared signal/open buffers and uses the v2 command-buffer operations. The current WearCore pipe has no corresponding implementation. A future v2 port must report version 2 only when those shared buffers, open/close operations, signalled-pipe delivery and command-buffer I/O are actually implemented and tested. It must not advertise v2 early merely to bypass the driver's version check.
+
+Source: [AOSP common kernel, android11-5.4 Goldfish pipe driver](https://github.com/aosp-mirror/kernel_common/blob/android11-5.4/drivers/platform/goldfish/goldfish_pipe.c), particularly the version constants and probe-time negotiation around `PIPE_REG_VERSION`.
+
 ## Events protocol: input feature gap
 
 The AOSP events device supports more than the current single-pointer input path. Its default properties enable multitouch and advertise multitouch ABS codes including slot, touch major/minor, orientation, position, tool type, tracking ID and pressure. It also supports switch events for headphone/microphone state and exposes a broader Android key set including call/end-call, soft keys, search/sleep and stem controls.
