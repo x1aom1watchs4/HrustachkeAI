@@ -116,20 +116,19 @@ def extract_function(source: str, signature: str) -> str:
                 escaped = False
             elif char == "\\":
                 escaped = True
-            elif char == "\\":
+            elif char == '"':
                 in_string = False
             continue
-            elif char == "\\":
+        if char == '"':
             in_string = True
-            elif char == "\\":
+        elif char == "{":
             depth += 1
-            elif char == "\\":
+        elif char == "}":
             depth -= 1
             if depth == 0:
                 return source[start:index + 1]
     fail(f"unterminated function body: {signature}")
     raise AssertionError("unreachable")
-
 
 def main() -> int:
     if len(sys.argv) != 2:
