@@ -551,10 +551,11 @@ enum WearOS3BootArguments {
         if parsedMajorVersion == 1 {
             tokens.append("dm=\"\(dmParams.joined(separator: " "))\"")
         } else if parsedMajorVersion == 2 {
-            // API 30 fstab places /metadata on encryptionkey.img. In AOSP's
-            // ARM64 image command-line order (vendor, encryption key, userdata,
-            // cache, system; no SD card), that image is attached at a003c00.
-            tokens.append("androidboot.boot_devices=a003c00.virtio_mmio")
+            // AOSP derives this property from the system image's parent.
+            // With no SD card, the ARM64 image table places system fifth at
+            // a003600. The separate encryption-key metadata partition is at
+            // a003c00; these two paths must not be conflated.
+            tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
         }
         tokens.append(contentsOf: kernelParams)
         return tokens.joined(separator: " ")
