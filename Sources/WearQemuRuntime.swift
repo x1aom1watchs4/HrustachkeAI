@@ -170,6 +170,7 @@ final class WearQemuRuntime: ObservableObject {
               let systemURL = packageFiles["system.img"],
               let vendorURL = packageFiles["vendor.img"],
               let userdataURL = packageFiles["userdata.img"],
+              let encryptionKeyURL = packageFiles["encryptionkey.img"],
               let verifiedBootURL = packageFiles["VerifiedBootParams.textproto"],
               let identityURL = packageFiles["source.properties"],
               let buildPropertiesURL = packageFiles["build.prop"] else {
@@ -225,6 +226,8 @@ final class WearQemuRuntime: ObservableObject {
                 "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=2",
                 "-drive", "if=none,id=wear-userdata,file=\(userdataURL.path),format=raw",
                 "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA,bootindex=3",
+                "-drive", "if=none,id=wear-encryptionkey,file=\(encryptionKeyURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-encryptionkey,serial=WEAR-ENCRYPTIONKEY,bootindex=4",
                 "-display", "none",
                 "-serial", "file:\(serialLogURL.path)",
                 "-monitor", "none",
