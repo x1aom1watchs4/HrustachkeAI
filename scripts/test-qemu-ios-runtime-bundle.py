@@ -47,8 +47,8 @@ def verify_qemu_entrypoints(binary: Path) -> None:
         for line in symbols.splitlines()
         if line.split()
     }
-    if "main" in exported:
-        return
+    # The in-process C bridge calls these three entrypoints directly;
+    # exporting main() alone is not sufficient for this runtime.
     required = {"qemu_init", "qemu_main_loop", "qemu_cleanup"}
     missing = required - exported
     if missing:
