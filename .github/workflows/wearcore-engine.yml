@@ -15,6 +15,8 @@ on:
       - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "scripts/audit-qemu-ranchu-port.py"
+      - "docs/WEAR_OS_3_RANCHU_QEMU10_PORT_AUDIT.md"
       - "scripts/build-qemu-ios-utm.sh"
       - "scripts/package-qemu-ios-runtime.py"
       - "scripts/test-package-qemu-ios-runtime.py"
