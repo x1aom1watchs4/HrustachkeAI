@@ -3,7 +3,8 @@
  * Legacy Android ARM Goldfish machine bring-up.
  * The platform bus advertises the bus, serial console, timer, RGB565
  * framebuffer, legacy evdev input, optional experimental NAND and optional
- * SD/MMC, qemu_pipe, and limited qemud sensors/boot-properties services; guest boot remains unverified.
+ * SD/MMC, qemu_pipe, a static battery-register test device, and limited qemud
+ * sensors/boot-properties services; guest boot remains unverified.
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
@@ -84,7 +85,8 @@ static void goldfish_wear_init(MachineState *machine)
     /*
      * Reproduce the classic Android ARM board's registration order. The
      * historical allocator starts at 0xff010000 / IRQ 10:
-     * RTC, framebuffer, MMC slot 0, MMC slot 1, events, NAND, then qemu_pipe.
+     * RTC, framebuffer, MMC slot 0, MMC slot 1, events, NAND, qemu_pipe,
+     * then the experimental static battery register model for qtest.
      * Fixed-address devices (bus, timer, TTY, MMC) keep their specified bases.
      */
     bus = qdev_new(TYPE_GOLDFISH_LEGACY_BUS);
@@ -198,7 +200,7 @@ static void goldfish_wear_init(MachineState *machine)
     goldfish_legacy_bus_add_device(bus, "qemu_pipe", UINT32_MAX,
                                    0xff014000, 0x2000, 15, 1);
 
-    /* Standard Goldfish battery block; Ranchu later maps this at 0x09020000. */
+    /* Temporary legacy-board aperture for qtest; Ranchu uses 0x09020000/SPI 3. */
     battery = qdev_new(TYPE_GOLDFISH_RANCHU_BATTERY);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(battery), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(battery), 0, 0xff015000);
