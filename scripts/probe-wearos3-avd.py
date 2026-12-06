@@ -50,6 +50,13 @@ def stock_launcher_blocks_arm64_guest(
     )
 
 
+def requires_experimental_arm64_opt_in(
+    host_arch: str, api_level: str | int, guest_abi: str, opt_in: bool
+) -> bool:
+    """Return whether this host/guest pair must be stopped before launch."""
+    return stock_launcher_blocks_arm64_guest(host_arch, api_level, guest_abi) and not opt_in
+
+
 def parse_properties(path: Path) -> dict[str, str]:
     result: dict[str, str] = {}
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -264,11 +271,11 @@ def main() -> int:
 
         # An explicit binary path does not prove that the launcher was patched.
         # Require a separate, deliberate opt-in for the experimental host pair.
-        if (
-            stock_launcher_blocks_arm64_guest(
-                platform.machine(), avd_identity["api_level"], avd_identity["abi"]
-            )
-            and not args.experimental_arm64_on_x86_64
+        if requires_experimental_arm64_opt_in(
+            platform.machine(),
+            avd_identity["api_level"],
+            avd_identity["abi"],
+            args.experimental_arm64_on_x86_64,
         ):
             raise ValueError(
                 "The stock Android Emulator launcher rejects ARM64 system images "
