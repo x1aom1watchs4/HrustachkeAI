@@ -97,13 +97,15 @@ def test_adds_arm_target_and_integration_hook() -> None:
 def test_rejects_unknown_utm_layout() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "build_dependencies.sh"
-        path.write_text("echo 'different UTM build layout'\n", encoding="utf-8")
+        original = "echo 'different UTM build layout'\n"
+        path.write_text(original, encoding="utf-8")
         try:
             MODULE.patch_build_script(path)
         except ValueError as error:
             assert "threaded-TCI --target-list" in str(error)
         else:
             raise AssertionError("unknown UTM layout must fail closed")
+        assert path.read_text(encoding="utf-8") == original
 
 
 def test_ios_builder_uses_native_meson_build_compiler() -> None:
@@ -119,7 +121,9 @@ def test_ios_builder_uses_native_meson_build_compiler() -> None:
     assert 'libqemu-aarch64-softmmu.dylib' in build_script
     assert 'lipo -archs "$aarch64_qemu_library" | grep -qw arm64' in build_script
     assert 'aarch64-probe/libqemu-aarch64-softmmu.dylib' in build_script
-    assert "AArch64 status: linked; probe only, not integrated into app" in build_script
+    assert '"$aarch64_qemu_library" "$sysroot_dir/lib" "$artifact_dir/aarch64-runtime"' in build_script
+    assert 'test -s "$artifact_dir/aarch64-runtime/libqemu-aarch64-softmmu.dylib"' in build_script
+    assert "AArch64 status: linked and packaged with its dependency closure" in build_script
 
 
 def test_patch_qemu_configure_marks_target_binaries_unrunnable() -> None:

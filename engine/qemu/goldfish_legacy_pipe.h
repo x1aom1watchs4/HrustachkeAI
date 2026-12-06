@@ -17,12 +17,18 @@ struct GoldfishLegacyPipeState {
     GoldfishPipeChannel *pipes;
     GoldfishPipeChannel *signaled_head;
     GoldfishPipeChannel *signaled_tail;
-    uint32_t address;
+    uint64_t address;
     uint32_t size;
     uint32_t status;
-    uint32_t channel;
+    uint64_t channel;
     uint32_t wakes;
-    uint32_t params_addr;
+    uint64_t params_addr;
+    uint64_t open_buffer_addr;
+    uint64_t signalled_buffer_addr;
+    uint32_t signalled_buffer_count;
+    uint32_t driver_version;
+    uint32_t device_version;
+    bool driver_version_written;
 };
 
 #endif

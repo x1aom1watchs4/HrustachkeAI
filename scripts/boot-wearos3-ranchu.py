@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Attempt a headless Wear OS 3 API 30 boot on the experimental AArch64 Ranchu board.
+
+The original SDK images are never modified: QEMU is run in snapshot mode.
+This is a diagnostic boot attempt, not a claim that Android userspace is ready.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+INSPECTOR_PATH = Path(__file__).with_name("inspect-wearos3-boot-inputs.py")
+SPEC = importlib.util.spec_from_file_location("wearos3_boot_inspector", INSPECTOR_PATH)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError(f"cannot load boot-input inspector: {INSPECTOR_PATH}")
+INSPECTOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(INSPECTOR)
+
+
+class BootError(RuntimeError):
+    pass
+
+
+def build_kernel_cmdline(
+    verified_boot: dict[str, Any],
+    *,
+    system_as_root: bool,
+    serial_console: str = "ttyAMA0",
+) -> str:
+    """Build the small AOSP Ranchu baseline plus verified-boot arguments."""
+    if not serial_console or any(ch.isspace() for ch in serial_console):
+        raise ValueError("serial console must be one non-empty token")
+
+    tokens = [
+        "qemu=1",
+        "androidboot.hardware=ranchu",
+        "no_timer_check",
+        "loop.max_part=7",
+        f"console={serial_console},115200n8",
+        "earlycon=pl011,mmio32,0x09000000",
+    ]
+
+    if system_as_root:
+        tokens.extend(("skip_initramfs", "rootwait", "ro", "init=/init"))
+
+    verified_tokens = verified_boot.get("kernel_cmdline_tokens", [])
+    if verified_tokens:
+        tokens.extend(verified_tokens)
+    elif system_as_root:
+        # Match the AOSP fallback only when no dm-verity root is supplied.
+        tokens.append("root=/dev/vda1")
+    # For an initramfs boot, leave root selection to the initramfs.
+
+    return " ".join(tokens)
+
+
+def _require_supported_disk(name: str, info: dict[str, Any], *, verity: bool) -> None:
+    image_format = info.get("format")
+    supported = {"raw-ext4", "gpt-raw"}
+    if image_format not in supported:
+        raise BootError(
+            f"{name} uses {image_format!r}. This runner accepts raw ext4 or raw GPT "
+            "images only; Android sparse images must be expanded to raw first."
+        )
+    if name == "system.img" and verity and image_format != "gpt-raw":
+        raise BootError(
+            "VerifiedBootParams references PARTUUID, but system.img is not an "
+            "inspectable raw GPT disk. Do not replace dm-verity PARTUUIDs with "
+            "guessed device names."
+        )
+
+
+def build_qemu_command(
+    qemu: Path,
+    package: Path,
+    serial_log: Path,
+    *,
+    memory: str = "1536M",
+    system_as_root: bool = True,
+) -> tuple[list[str], dict[str, Any]]:
+    """Validate guest inputs and return the QEMU command plus boot metadata."""
+    report = INSPECTOR.inspect_package(package)
+    if not report.get("boot_preflight_passed"):
+        raise BootError(
+            "Wear OS 3 boot preflight did not pass: "
+            + "; ".join(report.get("blockers", []))
+        )
+
+    disks = report["disks"]
+    verified_boot = report["verified_boot"]
+    has_verity = bool(verified_boot.get("dm_params"))
+    for name in ("system.img", "vendor.img", "userdata.img"):
+        _require_supported_disk(name, disks[name], verity=has_verity)
+
+    command = [
+        str(qemu.resolve()),
+        "-accel", "tcg",
+        "-machine", "ranchu",
+        "-cpu", "cortex-a53",
+        "-m", memory,
+        "-smp", "1",
+        "-nodefaults",
+        "-display", "none",
+        "-monitor", "none",
+        "-serial", f"file:{serial_log.resolve()}",
+        "-no-reboot",
+        "-snapshot",
+        "-kernel", str((package / "kernel-ranchu").resolve()),
+        "-initrd", str((package / "ramdisk.img").resolve()),
+        "-append", build_kernel_cmdline(
+            verified_boot, system_as_root=system_as_root
+        ),
+    ]
+
+    # Android init reads the system partition through dm-verity. PARTUUID
+    # references in VerifiedBootParams are checked against this GPT disk.
+    drives = (
+        ("system", "system.img", True, 1),
+        ("vendor", "vendor.img", True, 2),
+        ("userdata", "userdata.img", False, 3),
+    )
+    for drive_id, filename, readonly, bootindex in drives:
+        image_path = (package / filename).resolve()
+        command.extend([
+            "-drive",
+            f"if=none,id={drive_id},file={image_path},format=raw,readonly={'on' if readonly else 'off'}",
+            "-device",
+            f"virtio-blk-device,drive={drive_id},serial=WEAR-{drive_id.upper()},bootindex={bootindex}",
+        ])
+
+    return command, {
+        "package": str(package.resolve()),
+        "kernel": str((package / "kernel-ranchu").resolve()),
+        "ramdisk": str((package / "ramdisk.img").resolve()),
+        "system_format": disks["system.img"]["format"],
+        "vendor_format": disks["vendor.img"]["format"],
+        "userdata_format": disks["userdata.img"]["format"],
+        "system_partition": report.get("system_partition"),
+        "verified_boot": verified_boot,
+        "system_as_root": system_as_root,
+        "memory": memory,
+        "original_images_protected": True,
+    }
+
+
+def summarize_serial_log(path: Path) -> dict[str, Any]:
+    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    lower = text.lower()
+    return {
+        "serial_log": str(path),
+        "serial_bytes": path.stat().st_size if path.exists() else 0,
+        "linux_banner_seen": "linux version " in lower,
+        "kernel_cmdline_seen": "kernel command line:" in lower,
+        "init_process_seen": "run /init as init process" in lower or "starting init" in lower,
+        "android_first_stage_init_seen": (
+            "init first stage started" in lower or "first stage init" in lower
+        ),
+        "zygote_seen": "zygote" in lower,
+        "system_server_seen": "system_server" in lower,
+    }
+
+
+def run_boot(
+    command: list[str],
+    serial_log: Path,
+    *,
+    timeout_seconds: int,
+    report_path: Path,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    serial_log.parent.mkdir(parents=True, exist_ok=True)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+
+    started = time.monotonic()
+    process = None
+    outcome = "not-started"
+    exit_code = None
+    try:
+        with serial_log.open("wb") as stream:
+            process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
+            try:
+                exit_code = process.wait(timeout=timeout_seconds)
+                outcome = "process-exited"
+            except subprocess.TimeoutExpired:
+                outcome = "timeout"
+                process.terminate()
+                try:
+                    exit_code = process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    exit_code = process.wait(timeout=5)
+                    outcome = "timeout-killed"
+    except OSError as exc:
+        raise BootError(f"could not start QEMU: {exc}") from exc
+
+    serial = summarize_serial_log(serial_log)
+    result = {
+        "outcome": outcome,
+        "exit_code": exit_code,
+        "elapsed_seconds": round(time.monotonic() - started, 2),
+        "command": command,
+        **metadata,
+        **serial,
+        "android_userspace_boot_confirmed": False,
+        "boot_acceptance_passed": False,
+        "note": (
+            "This run records the kernel/init boot attempt only. Android boot is not "
+            "accepted until sys.boot_completed, zygote, system_server and a real "
+            "framebuffer are independently confirmed."
+        ),
+    }
+    report_path.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("qemu", type=Path, help="QEMU 10 qemu-system-aarch64 executable")
+    parser.add_argument("package", type=Path, help="Extracted Wear OS 3 API 30 ARM64 package")
+    parser.add_argument("--output-dir", type=Path, default=Path("wearos3-ranchu-boot"))
+    parser.add_argument("--memory", default="1536M", help="Guest RAM (default: 1536M; Ranchu maximum: 2G)")
+    parser.add_argument("--timeout", type=int, default=180, help="Boot attempt timeout in seconds")
+    parser.add_argument("--legacy-initramfs", action="store_true", help="Do not use the system-as-root kernel arguments")
+    parser.add_argument("--dry-run", action="store_true", help="Validate assets and print the command without launching QEMU")
+    args = parser.parse_args()
+
+    try:
+        if not args.qemu.is_file() or not os.access(args.qemu, os.X_OK):
+            raise BootError(f"QEMU executable not found or not executable: {args.qemu}")
+        if args.timeout < 10 or args.timeout > 3600:
+            raise BootError("--timeout must be between 10 and 3600 seconds")
+        memory_text = args.memory.upper()
+        if not memory_text.endswith(("M", "G")):
+            raise BootError("--memory must end in M or G")
+        try:
+            memory_value = int(memory_text[:-1])
+        except ValueError as exc:
+            raise BootError("--memory must be a positive size such as 1536M or 2G") from exc
+        memory_bytes = memory_value * (1024 ** 2 if memory_text.endswith("M") else 1024 ** 3)
+        if memory_bytes < 512 * 1024 ** 2 or memory_bytes > 2 * 1024 ** 3:
+            raise BootError("Ranchu memory must be between 512M and 2G")
+        serial_log = args.output_dir / "ranchu-serial.log"
+        report_path = args.output_dir / "boot-report.json"
+        command, metadata = build_qemu_command(
+            args.qemu,
+            args.package,
+            serial_log,
+            memory=args.memory,
+            system_as_root=not args.legacy_initramfs,
+        )
+        if args.dry_run:
+            print(json.dumps({"command": command, **metadata}, indent=2, sort_keys=True))
+            return 0
+
+        result = run_boot(
+            command,
+            serial_log,
+            timeout_seconds=args.timeout,
+            report_path=report_path,
+            metadata=metadata,
+        )
+        print(f"QEMU result: {result['outcome']} (exit={result['exit_code']})")
+        print(f"Linux banner: {'seen' if result['linux_banner_seen'] else 'not seen'}")
+        print(f"Kernel command line: {'seen' if result['kernel_cmdline_seen'] else 'not seen'}")
+        print(f"Init: {'seen' if result['init_process_seen'] else 'not seen'}")
+        print(f"Android first-stage init: {'seen' if result['android_first_stage_init_seen'] else 'not seen'}")
+        print(f"Serial log: {serial_log}")
+        print(f"Report: {report_path}")
+        print("Android userspace boot: NOT CONFIRMED")
+        return 0 if result["linux_banner_seen"] else 1
+    except (OSError, ValueError, BootError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

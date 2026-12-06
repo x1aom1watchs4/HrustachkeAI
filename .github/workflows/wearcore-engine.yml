@@ -13,8 +13,22 @@ on:
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
       - "scripts/test-qemu-ios-runtime-bundle.py"
+      - "tests/test-qemu-ios-runtime-bundle.py"
+      - "tests/test_wearos3_boot_arguments.swift"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "engine/qemu/goldfish_ranchu.c"
+      - "scripts/test-qemu-aarch64-ranchu.py"
+      - "scripts/inspect-wearos3-boot-inputs.py"
+      - "tests/test_wearos3_boot_inputs.py"
+      - "scripts/boot-wearos3-ranchu.py"
+      - "tests/test_wearos3_ranchu_boot_runner.py"
+      - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
+      - "scripts/test-qemu-aarch64-goldfish-pipe.py"
+      - "scripts/test-qemu-goldfish-pipe-v2.py"
+      - "engine/qemu/goldfish_legacy_pipe.c"
+      - "engine/qemu/goldfish_legacy_pipe.h"
+      - "docs/GOLDFISH_PIPE_V2_BRINGUP.md"
       - "scripts/test-qemu-aarch64-goldfish-battery.py"
       - "engine/qemu/goldfish_ranchu_battery.c"
       - "engine/qemu/goldfish_ranchu_battery.h"
@@ -52,8 +66,22 @@ on:
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
       - "scripts/test-qemu-ios-runtime-bundle.py"
+      - "tests/test-qemu-ios-runtime-bundle.py"
+      - "tests/test_wearos3_boot_arguments.swift"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "engine/qemu/goldfish_ranchu.c"
+      - "scripts/test-qemu-aarch64-ranchu.py"
+      - "scripts/inspect-wearos3-boot-inputs.py"
+      - "tests/test_wearos3_boot_inputs.py"
+      - "scripts/boot-wearos3-ranchu.py"
+      - "tests/test_wearos3_ranchu_boot_runner.py"
+      - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
+      - "scripts/test-qemu-aarch64-goldfish-pipe.py"
+      - "scripts/test-qemu-goldfish-pipe-v2.py"
+      - "engine/qemu/goldfish_legacy_pipe.c"
+      - "engine/qemu/goldfish_legacy_pipe.h"
+      - "docs/GOLDFISH_PIPE_V2_BRINGUP.md"
       - "scripts/test-qemu-aarch64-goldfish-battery.py"
       - "engine/qemu/goldfish_ranchu_battery.c"
       - "engine/qemu/goldfish_ranchu_battery.h"
@@ -107,6 +135,10 @@ jobs:
           bash scripts/build-qemu-ios-utm.sh --help
           python3 scripts/test-patch-utm-build.py
           python3 scripts/test-package-qemu-ios-runtime.py
+          python3 tests/test-qemu-ios-runtime-bundle.py
+          mkdir -p build/swift-tests
+          swiftc Sources/WearOS3BootArguments.swift tests/test_wearos3_boot_arguments.swift -o build/swift-tests/test-wearos3-bootargs
+          build/swift-tests/test-wearos3-bootargs
           bash scripts/test-wear-qemu-process.sh
 
       - name: Compile WearCore native C core for iOS 15 arm64
@@ -161,7 +193,20 @@ jobs:
       - name: Test QEMU 9.2 and 10 property-array migration
         run: python3 scripts/test-qemu-goldfish-property-api.py
 
-      - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
+      - name: Validate Ranchu and Goldfish Python integration scripts
+        run: |
+          python3 -m py_compile \
+            scripts/integrate-qemu-goldfish.py \
+            scripts/audit-qemu-ranchu-port.py \
+            scripts/test-qemu-aarch64-goldfish-pipe.py \
+            scripts/test-qemu-goldfish-pipe-v2.py \
+            scripts/test-qemu-aarch64-ranchu.py \
+            scripts/inspect-wearos3-boot-inputs.py \
+            tests/test_wearos3_boot_inputs.py \
+            scripts/boot-wearos3-ranchu.py \
+            tests/test_wearos3_ranchu_boot_runner.py
+
+      - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 Ranchu board
         run: |
           chmod +x scripts/build-qemu-utm-host.sh
           ./scripts/build-qemu-utm-host.sh
@@ -232,7 +277,7 @@ jobs:
             ${{ runner.temp }}/UTM/sysroot-iOS-TCI-arm64
           key: ${{ steps.utm-cache.outputs.cache-primary-key }}
 
-      - name: Upload ARM32 runtime plus raw AArch64 link-probe output
+      - name: Upload ARM32 and separately packaged AArch64 QEMU runtimes
         uses: actions/upload-artifact@v4
         with:
           name: wearcore-qemu-ios-arm64-tci
@@ -256,7 +301,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Download iOS ARM32 QEMU runtime
+      - name: Download dual-architecture iOS QEMU runtimes
         uses: actions/download-artifact@v4
         with:
           name: wearcore-qemu-ios-arm64-tci
@@ -315,25 +360,31 @@ jobs:
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HrustachkeAI.app"
           test -d "$APP_PATH"
           test -s build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib
+          test -s build/utm-ios-qemu-arm64/aarch64-runtime/libqemu-aarch64-softmmu.dylib
           APP_EXECUTABLE="$APP_PATH/HrustachkeAI"
           if ! otool -l "$APP_EXECUTABLE" | grep -q '@executable_path/Frameworks'; then
             install_name_tool -add_rpath '@executable_path/Frameworks' "$APP_EXECUTABLE"
           fi
-          mkdir -p "$APP_PATH/Frameworks"
+          mkdir -p "$APP_PATH/Frameworks" "$APP_PATH/Frameworks/AArch64"
           cp build/utm-ios-qemu-arm64/libqemu-arm-softmmu.dylib "$APP_PATH/Frameworks/"
           while IFS= read -r dependency; do
             cp "$dependency" "$APP_PATH/Frameworks/"
           done < <(find build/utm-ios-qemu-arm64/lib -maxdepth 1 -type f -name '*.dylib' -print)
+          cp build/utm-ios-qemu-arm64/aarch64-runtime/libqemu-aarch64-softmmu.dylib "$APP_PATH/Frameworks/AArch64/"
+          while IFS= read -r dependency; do
+            cp "$dependency" "$APP_PATH/Frameworks/AArch64/"
+          done < <(find build/utm-ios-qemu-arm64/aarch64-runtime/lib -maxdepth 1 -type f -name '*.dylib' -print)
           cp build/guest-assets/cache.img "$APP_PATH/cache.img"
           test -s "$APP_PATH/Frameworks/libqemu-arm-softmmu.dylib"
+          test -s "$APP_PATH/Frameworks/AArch64/libqemu-aarch64-softmmu.dylib"
           test -s "$APP_PATH/cache.img"
-          for library in "$APP_PATH"/Frameworks/*.dylib; do
+          for library in "$APP_PATH"/Frameworks/*.dylib "$APP_PATH"/Frameworks/AArch64/*.dylib; do
             echo "$library"
             lipo -archs "$library" | grep -qw arm64
             otool -L "$library"
           done
           python3 scripts/test-qemu-ios-runtime-bundle.py "$APP_PATH"
-          echo "QEMU runtime and ext4 cache are embedded. Guest kernel, ramdisk, system and userdata images must be imported by the user."
+          echo "ARM32 and AArch64 QEMU runtime closures are embedded separately. AArch64 library is bundled, but Wear OS 3 app boot selection is not yet enabled."
 
       - name: Package unsigned runtime-enabled IPA
         run: |
@@ -342,15 +393,15 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           cd build/ipa
-          zip -r ../../WearOSEmulator-ARM32-QEMU-unsigned.ipa Payload
+          zip -r ../../WearOSEmulator-DualArch-QEMU-unsigned.ipa Payload
           cd ../..
-          ls -lh WearOSEmulator-ARM32-QEMU-unsigned.ipa
+          ls -lh WearOSEmulator-DualArch-QEMU-unsigned.ipa
 
       - name: Upload runtime-enabled unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: WearOSEmulator-ARM32-QEMU-unsigned-IPA
-          path: WearOSEmulator-ARM32-QEMU-unsigned.ipa
+          name: WearOSEmulator-DualArch-QEMU-unsigned-IPA
+          path: WearOSEmulator-DualArch-QEMU-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
 
@@ -381,6 +432,12 @@ jobs:
 
       - name: Validate Wear guest package inspection tool
         run: python3 scripts/test-inspect-wear-guest.py
+
+      - name: Validate Wear OS 3 Ranchu boot input inspector
+        run: python3 tests/test_wearos3_boot_inputs.py
+
+      - name: Validate Wear OS 3 Ranchu boot-runner command builder
+        run: python3 tests/test_wearos3_ranchu_boot_runner.py
 
       - name: Validate Goldfish NAND image packer
         run: python3 scripts/test-pack-goldfish-nand.py

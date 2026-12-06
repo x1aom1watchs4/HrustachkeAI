@@ -233,17 +233,8 @@ def patch_build_script(path: Path) -> bool:
     original = path.read_text(encoding="utf-8")
     updated = original
 
-    # GNU libtool's Darwin relink path can drop CXXFLAGS (including -target)
-    # when it re-links a C++ convenience library. Keep the Apple target triple
-    # in the compiler command itself so every C++ compile and relink remains
-    # an iOS/visionOS/macOS target rather than silently defaulting to macOS.
-    if CXX_TARGET_ASSIGNMENT in updated:
-        updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
-    elif CXX_TARGET_PATCH not in updated:
-        raise ValueError("could not find the unique UTM C++ compiler assignment")
-
-    # The compiler patch above changes the text length, so compute target
-    # assignment offsets only after it has been applied.
+    # Validate the pinned UTM layout before changing any text. Unsupported
+    # scripts should fail with the target-list error and remain untouched.
     matches = list(TARGET_PATTERN.finditer(updated))
     if len(matches) != 1:
         raise ValueError(
@@ -259,6 +250,14 @@ def patch_build_script(path: Path) -> bool:
         updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
     elif CXX_TARGET_PATCH not in updated:
         raise ValueError("could not find the unique UTM C++ compiler assignment")
+
+    # The compiler replacement changes text length, so refresh match offsets.
+    matches = list(TARGET_PATTERN.finditer(updated))
+    if len(matches) != 1:
+        raise ValueError(
+            "expected exactly one threaded-TCI --target-list after compiler "
+            f"patch, found {len(matches)}"
+        )
 
     match = matches[0]
     targets = match.group("targets").split(",")

@@ -16,7 +16,8 @@ WCQemuProcess *wc_qemu_process_create(void);
 
 /*
  * Start QEMU's qemu_init/qemu_main_loop/qemu_cleanup lifecycle on a dedicated
- * thread in this app process. argv[0] must be "qemu-system-arm".
+ * thread in this app process. argv[0] must match the loaded target: either
+ * "qemu-system-arm" or "qemu-system-aarch64".
  * QEMU's main-loop shutdown must be requested through QMP (execute "quit")
  * before wc_qemu_process_stop() is called.
  */

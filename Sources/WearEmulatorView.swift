@@ -651,9 +651,15 @@ struct WearEmulatorView: View {
                     .foregroundStyle(WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Import only: this package is not connected to the QEMU boot path yet. The ZIP expands to several gigabytes; make sure the device has enough free storage. API 20 remains unchanged.")
+                Text(WearOS3RuntimeProfile.bundledQemuURL() == nil
+                     ? "Ranchu board and MMIO tests pass on QEMU 10. The iOS AArch64 library is not embedded in this build yet. Import is available; API 30 launch stays locked."
+                     : "AArch64 Ranchu QEMU library is embedded. The app start path is still locked until Verified Boot, Android userspace, host services and the watch framebuffer pass.")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.orange.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The ZIP expands to several gigabytes; make sure the device has enough free storage. The existing API 20 ARM32 start path remains unchanged.")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)

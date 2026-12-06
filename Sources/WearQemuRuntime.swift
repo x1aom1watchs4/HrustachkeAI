@@ -105,18 +105,11 @@ final class WearQemuRuntime: ObservableObject {
         let userdata = guestFiles["userdata.img"]!.path
         let cache = cacheURL.path
         let kernelAppend = kernelCommandLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        let debugLog = cacheURL.deletingLastPathComponent()
-            .appendingPathComponent("qemu-debug.log").path
-        let serialLogURL = cacheURL.deletingLastPathComponent()
-            .appendingPathComponent("guest-serial.log")
-        let framebufferURL = cacheURL.deletingLastPathComponent()
-            .appendingPathComponent("framebuffer.bin")
-        // Darwin AF_UNIX sun_path is limited to 104 bytes. Keep the basename
-        // short because the app-container temporary-directory prefix is long.
-        let qmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("q.sock")
-        // Remove a stale socket before QEMU starts. Do not unlink it later:
-        // QEMU creates and owns this path when its QMP server is initialized.
+        let logDirectory = cacheURL.deletingLastPathComponent()
+        let debugLog = logDirectory.appendingPathComponent("qemu-debug.log").path
+        let serialLogURL = logDirectory.appendingPathComponent("guest-serial.log")
+        let framebufferURL = logDirectory.appendingPathComponent("framebuffer.bin")
+        let qmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("q.sock")
         try? FileManager.default.removeItem(at: qmpURL)
 
         var arguments = [
@@ -144,6 +137,117 @@ final class WearQemuRuntime: ObservableObject {
             ]
         }
 
+        launch(
+            libraryURL: libraryURL,
+            arguments: arguments,
+            debugLog: debugLog,
+            serialLogURL: serialLogURL,
+            framebufferURL: framebufferURL,
+            qmpURL: qmpURL
+        )
+    }
+
+    /// Diagnostic API 30 entrypoint. This is intentionally not exposed by the UI
+    /// until a desktop Ranchu guest boot has been accepted through Android userspace
+    /// and framebuffer milestones.
+    func startWearOS3(packageFiles: [String: URL]) {
+        guard !isRunning, !isStarting else { return }
+        guard let libraryURL = WearOS3RuntimeProfile.bundledQemuURL() else {
+            status = "Cannot start Wear OS 3: AArch64 Ranchu QEMU library is missing"
+            return
+        }
+
+        for name in WearOS3GuestPackageStore.requiredFiles {
+            guard let url = packageFiles[name],
+                  FileManager.default.fileExists(atPath: url.path) else {
+                status = "Cannot start Wear OS 3: missing package file \(name)"
+                return
+            }
+        }
+
+        guard let kernelURL = packageFiles["kernel-ranchu"],
+              let ramdiskURL = packageFiles["ramdisk.img"],
+              let systemURL = packageFiles["system.img"],
+              let vendorURL = packageFiles["vendor.img"],
+              let userdataURL = packageFiles["userdata.img"],
+              let verifiedBootURL = packageFiles["VerifiedBootParams.textproto"],
+              let identityURL = packageFiles["source.properties"] else {
+            status = "Cannot start Wear OS 3: package manifest is incomplete"
+            return
+        }
+
+        do {
+            let identity = try String(contentsOf: identityURL, encoding: .utf8)
+            guard WearOS3RuntimeProfile.packageIdentityMatches(identity) else {
+                status = "Cannot start Wear OS 3: package is not API 30 / ARM64 Wear OS"
+                return
+            }
+            try WearOS3BootArguments.validateRawDisk(systemURL, named: "system.img")
+            try WearOS3BootArguments.validateRawDisk(vendorURL, named: "vendor.img")
+            try WearOS3BootArguments.validateRawDisk(userdataURL, named: "userdata.img")
+            try WearOS3BootArguments.validateSystemGPT(
+                systemURL,
+                verifiedBootURL: verifiedBootURL
+            )
+            let kernelAppend = try WearOS3BootArguments.kernelCommandLine(
+                verifiedBootURL: verifiedBootURL,
+                systemAsRoot: true
+            )
+
+            let logDirectory = userdataURL.deletingLastPathComponent()
+            let serialLogURL = logDirectory.appendingPathComponent("wearos3-serial.log")
+            let framebufferURL = logDirectory.appendingPathComponent("wearos3-framebuffer.bin")
+            let debugLog = logDirectory.appendingPathComponent("wearos3-qemu-debug.log").path
+            let qmpURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ranchu.sock")
+            try? FileManager.default.removeItem(at: qmpURL)
+
+            let arguments = [
+                "qemu-system-aarch64",
+                "-machine", "ranchu",
+                "-cpu", "cortex-a53",
+                "-m", "1024M",
+                "-smp", "1",
+                "-kernel", kernelURL.path,
+                "-initrd", ramdiskURL.path,
+                "-append", kernelAppend,
+                "-drive", "if=none,id=wear-system,file=\(systemURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-system,serial=WEAR-SYSTEM,bootindex=1",
+                "-drive", "if=none,id=wear-vendor,file=\(vendorURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=2",
+                "-drive", "if=none,id=wear-userdata,file=\(userdataURL.path),format=raw",
+                "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA,bootindex=3",
+                "-display", "none",
+                "-serial", "file:\(serialLogURL.path)",
+                "-monitor", "none",
+                "-qmp", "unix:\(qmpURL.path),server=on,wait=off",
+                "-no-reboot",
+                "-snapshot",
+                "-d", "guest_errors,unimp",
+                "-D", debugLog
+            ]
+
+            launch(
+                libraryURL: libraryURL,
+                arguments: arguments,
+                debugLog: debugLog,
+                serialLogURL: serialLogURL,
+                framebufferURL: framebufferURL,
+                qmpURL: qmpURL
+            )
+        } catch {
+            status = "Wear OS 3 boot preflight failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func launch(
+        libraryURL: URL,
+        arguments: [String],
+        debugLog: String,
+        serialLogURL: URL,
+        framebufferURL: URL,
+        qmpURL: URL
+    ) {
         hasInputConnection = false
         isStarting = true
         status = "Preparing guest framebuffer and launching QEMU…"

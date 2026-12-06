@@ -1,8 +1,9 @@
 import Foundation
 
 /// Describes the Wear OS 3 / Android 11 ARM64 guest independently from the
-/// legacy API 20 Goldfish profile. This is metadata and a readiness gate only;
-/// it deliberately does not claim that a compatible Ranchu machine is bundled.
+/// legacy API 20 Goldfish profile. The Ranchu board is implemented in the
+/// QEMU source tree; app boot stays gated until its iOS dylib and guest boot
+/// have both been validated.
 enum WearOS3RuntimeProfile {
     static let id = "wear-os-3-api30-arm64"
     static let displayName = "Wear OS 3 • Android 11 • ARM64"
@@ -30,10 +31,22 @@ enum WearOS3RuntimeProfile {
     /// recursively by WearOS3GuestPackageStore and is not a disk image.
     static let optionalDirectoryNames = ["data"]
 
-    /// The current app runtime is the legacy ARM32 Goldfish path. Do not pass
-    /// an API 30 guest to it: a matching ARM64 Ranchu QEMU machine, storage
-    /// layout and device contract must be integrated and tested first.
-    static let bootBlocker = "Wear OS 3 assets can be imported, but API 30 ARM64 boot is disabled: a matching ARM64 Ranchu QEMU runtime and device model are not yet integrated."
+    /// Location of the separately embedded AArch64 Ranchu runtime.
+    static let bundledLibraryRelativePath = "AArch64/libqemu-aarch64-softmmu.dylib"
+
+    /// Detect the nested runtime without silently falling back to ARM32.
+    static func bundledQemuURL(in bundle: Bundle = .main) -> URL? {
+        let frameworks = bundle.privateFrameworksURL
+            ?? bundle.bundleURL.appendingPathComponent("Frameworks", isDirectory: true)
+        let candidate = frameworks.appendingPathComponent(
+            bundledLibraryRelativePath,
+            isDirectory: false
+        )
+        return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+    }
+
+    /// Keep app launch gated until a real API 30 guest boot has passed.
+    static let bootBlocker = "Wear OS 3 import is available, but API 30 launch remains disabled until the AArch64 app runtime, boot arguments, host services and Android userspace are verified."
 
     static func packageIdentityMatches(_ properties: String) -> Bool {
         properties.contains("AndroidVersion.ApiLevel=\(apiLevel)")

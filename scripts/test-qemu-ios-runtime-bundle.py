@@ -47,8 +47,8 @@ def verify_qemu_entrypoints(binary: Path) -> None:
         for line in symbols.splitlines()
         if line.split()
     }
-    if "main" in exported:
-        return
+    # The in-process C bridge calls these three entrypoints directly;
+    # exporting main() alone is not sufficient for this runtime.
     required = {"qemu_init", "qemu_main_loop", "qemu_cleanup"}
     missing = required - exported
     if missing:
@@ -59,7 +59,14 @@ def verify_qemu_entrypoints(binary: Path) -> None:
 
 def resolve(load_name: str, current: Path, app: Path, frameworks: Path) -> Path:
     if load_name.startswith("@rpath/"):
-        return frameworks / Path(load_name[len("@rpath/"):]).name
+        name = Path(load_name[len("@rpath/"):]).name
+        # The ARM32 runtime lives directly in Frameworks/, while Ranchu's
+        # AArch64 dependency closure is isolated in Frameworks/AArch64/.
+        candidates = (current.parent / name, frameworks / name)
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return candidates[0]
     if load_name.startswith("@loader_path/"):
         return current.parent / load_name[len("@loader_path/"):]
     if load_name.startswith("@executable_path/"):
@@ -77,35 +84,29 @@ def resolve(load_name: str, current: Path, app: Path, frameworks: Path) -> Path:
     raise RuntimeError(f"non-system absolute dependency was not rewritten: {load_name!r} in {current}")
 
 
-def verify_bundle(app: Path) -> int:
-    executable = app / "HrustachkeAI"
-    frameworks = app / "Frameworks"
-    qemu = frameworks / ROOT_DYLIB
-    cache = app / "cache.img"
+def _verify_runtime(
+    root: Path,
+    runtime_dir: Path,
+    app: Path,
+    frameworks: Path,
+    label: str,
+) -> tuple[int, int]:
+    if not root.is_file():
+        raise FileNotFoundError(f"{label} QEMU runtime is missing: {root}")
 
-    for path in (executable, frameworks, qemu, cache):
-        if not path.exists():
-            raise FileNotFoundError(f"required app bundle item is missing: {path}")
+    verify_arm64(root)
+    verify_qemu_entrypoints(root)
+    if "@loader_path" not in rpaths(root):
+        raise RuntimeError(f"{label} QEMU runtime is missing @loader_path rpath")
 
-    verify_arm64(executable)
-    verify_arm64(qemu)
-    verify_qemu_entrypoints(qemu)
-    if "@executable_path/Frameworks" not in rpaths(executable):
-        raise RuntimeError("main app executable is missing @executable_path/Frameworks rpath")
-
-    with cache.open("rb") as stream:
-        stream.seek(1080)
-        if stream.read(2) != bytes((0x53, 0xEF)):
-            raise RuntimeError("bundled cache.img does not contain an ext4 superblock")
-    if cache.stat().st_size != 64 * 1024 * 1024:
-        raise RuntimeError("bundled cache.img must be exactly 64 MiB")
-
-    libraries = sorted(frameworks.glob("*.dylib"))
-    if qemu not in libraries:
-        raise RuntimeError("QEMU runtime was not found as a top-level Frameworks dylib")
-
+    libraries = [root] + sorted(runtime_dir.glob("*.dylib"))
+    seen = {root.resolve()}
     checked = 0
     for library in libraries:
+        resolved = library.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
         verify_arm64(library)
         if "@loader_path" not in rpaths(library):
             raise RuntimeError(f"{library.name} is missing @loader_path rpath")
@@ -120,10 +121,49 @@ def verify_bundle(app: Path) -> int:
                     f"expected {dependency}"
                 )
             checked += 1
+    return len(seen), checked
+
+
+def verify_bundle(app: Path) -> int:
+    executable = app / "HrustachkeAI"
+    frameworks = app / "Frameworks"
+    arm32_dir = frameworks
+    aarch64_dir = frameworks / "AArch64"
+    arm32_qemu = arm32_dir / ROOT_DYLIB
+    aarch64_qemu = aarch64_dir / "libqemu-aarch64-softmmu.dylib"
+    cache = app / "cache.img"
+
+    for path in (executable, frameworks, arm32_qemu, aarch64_dir, aarch64_qemu, cache):
+        if not path.exists():
+            raise FileNotFoundError(f"required app bundle item is missing: {path}")
+
+    verify_arm64(executable)
+    if "@executable_path/Frameworks" not in rpaths(executable):
+        raise RuntimeError("main app executable is missing @executable_path/Frameworks rpath")
+
+    with cache.open("rb") as stream:
+        stream.seek(1080)
+        if stream.read(2) != bytes((0x53, 0xEF)):
+            raise RuntimeError("bundled cache.img does not contain an ext4 superblock")
+    if cache.stat().st_size != 64 * 1024 * 1024:
+        raise RuntimeError("bundled cache.img must be exactly 64 MiB")
+
+    arm32_count, arm32_edges = _verify_runtime(
+        arm32_qemu, arm32_dir, app, frameworks, "ARM32"
+    )
+    aarch64_count, aarch64_edges = _verify_runtime(
+        aarch64_qemu, aarch64_dir, app, frameworks, "AArch64"
+    )
 
     print(
-        f"PASS: arm64 app, QEMU runtime, {len(libraries)} dylib(s), "
-        f"{checked} bundled dependency edge(s), loader rpaths and ext4 cache."
+        "PASS: arm64 app, ARM32 QEMU and AArch64 QEMU runtimes, "
+        f"{arm32_count + aarch64_count} dylib(s), "
+        f"{arm32_edges + aarch64_edges} bundled dependency edge(s), "
+        "loader rpaths and ext4 cache."
+    )
+    print(
+        "LIMITATION: AArch64 runtime is embedded and loadable, but the app's "
+        "Wear OS 3 start path is not yet enabled by this bundle check."
     )
     return 0
 

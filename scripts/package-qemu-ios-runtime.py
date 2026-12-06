@@ -138,8 +138,13 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
             run("install_name_tool", "-change", load_name, f"@rpath/{name}", str(bundled))
             manifest.append(f"{bundled.name}: {load_name} -> @rpath/{name}")
 
+    runtime_label = (
+        "QEMU AArch64 Ranchu guest runtime (arm64 iOS host)"
+        if root_name == "libqemu-aarch64-softmmu.dylib"
+        else "QEMU ARM32 Goldfish guest runtime (arm64 iOS host)"
+    )
     (output / "RuntimeManifest.txt").write_text(
-        "QEMU ARM32 guest runtime (arm64 iOS host)\n"
+        runtime_label + "\n"
         "Only the transitive non-system dylib dependency closure is included.\n\n"
         + "\n".join(manifest)
         + "\n",
