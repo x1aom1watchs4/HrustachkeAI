@@ -222,7 +222,7 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertEqual(metadata["verified_boot_scheme"], "avb-v2")
         self.assertIn("system", metadata["dynamic_partitions"]["logical_partitions"])
         self.assertTrue(any("id=system" in item and "readonly=on" in item
-                            for item in command if item.startswith("if=none,id=")))
+                            for item in command if item.startswith("index=")))
 
     def test_summarizes_guest_virtio_block_devices_in_linux_order(self):
         with tempfile.TemporaryDirectory() as temp:
