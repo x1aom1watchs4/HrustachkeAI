@@ -145,7 +145,7 @@ jobs:
       - name: Test QEMU 9.2 and 10 property-array migration
         run: python3 scripts/test-qemu-goldfish-property-api.py
 
-      - name: Build UTM QEMU 10.0.12 ARM Goldfish machine and qtests
+      - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
         run: |
           chmod +x scripts/build-qemu-utm-host.sh
           ./scripts/build-qemu-utm-host.sh
