@@ -47,3 +47,22 @@ The existing battery model returns static test values; it is not connected to a 
 6. Build/sign/package an installable iOS app only after the actual AArch64 runtime and guest boot are verified.
 
 **Status:** an initial dedicated Ranchu board implementation and an MMIO initialization test are added on the development branch. This is not yet a working Wear OS 3 port or an installable iPhone app.
+
+## Diagnostic API 30 guest boot attempt
+
+`scripts/boot-wearos3-ranchu.py` now builds a headless QEMU command for the imported Wear OS 3 package. It runs the dedicated `ranchu` machine, passes `kernel-ranchu` and `ramdisk.img`, attaches system/vendor/userdata through virtio-blk, uses the verified-boot command line from `VerifiedBootParams.textproto`, and records PL011 output.
+
+The runner requires an executable AArch64 QEMU binary and a package which passes `scripts/inspect-wearos3-boot-inputs.py`. The current runner accepts a raw GPT `system.img` when dm-verity PARTUUIDs are present, plus raw ext4 or raw GPT vendor/userdata images. Android sparse disks are deliberately rejected until a conversion path is added; they are not passed to QEMU as though they were raw disks.
+
+Example diagnostic invocation:
+
+```bash
+python3 scripts/boot-wearos3-ranchu.py \
+  /path/to/qemu-system-aarch64 \
+  /path/to/android-wear/arm64-v8a \
+  --output-dir wearos3-ranchu-boot
+```
+
+Use `--dry-run` to validate the package and inspect the generated QEMU command without starting the guest. The runner uses QEMU snapshot mode so the imported images are not changed. The default 1536 MiB guest RAM is configurable from 512 MiB to 2 GiB.
+
+The runner reports kernel and init markers from the serial log. Even a Linux kernel banner is only evidence that the kernel began running. It does **not** prove Android userspace readiness. Final boot acceptance still requires `sys.boot_completed=1`, zygote, system_server and a real guest framebuffer. The current runner does not implement ADB, qemud host services, encrypted userdata integration, audio, sync or the iOS display bridge.
