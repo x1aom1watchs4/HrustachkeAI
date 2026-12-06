@@ -71,6 +71,35 @@ def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
 
 
 class RanchuBootCommandTests(unittest.TestCase):
+    def test_prepare_cache_image_creates_a_private_ext4_disk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp) / "boot-output"
+            cache = MODULE.prepare_cache_image(output_dir)
+            inspected = MODULE.INSPECTOR.inspect_disk_image(cache)
+
+        self.assertEqual(inspected["format"], "raw-ext4")
+        self.assertEqual(cache.name, "cache.img")
+        self.assertEqual(cache.stat().st_size, 64 * 1024 * 1024)
+
+    def test_prepare_cache_image_rejects_non_ext4_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp)
+            invalid = output_dir / "not-ext4.img"
+            invalid.write_bytes(bytes(4096))
+            with self.assertRaisesRegex(MODULE.BootError, "raw ext4"):
+                MODULE.prepare_cache_image(output_dir, invalid)
+
+    def test_prepare_cache_image_reuses_valid_existing_ext4(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp)
+            cache = output_dir / "cache.img"
+            cache.write_bytes(bytes(4096))
+            # Make this a minimally recognizable ext4 superblock.
+            with cache.open("r+b") as stream:
+                stream.seek(1080)
+                stream.write(MODULE.INSPECTOR.EXT4_MAGIC)
+            selected = MODULE.prepare_cache_image(output_dir)
+        self.assertEqual(selected, cache.resolve())
     def test_builds_snapshot_safe_ranchu_command_with_verity(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "package"
