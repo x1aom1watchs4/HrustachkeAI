@@ -194,9 +194,12 @@ final class WearQemuRuntime: ObservableObject {
                 systemURL,
                 verifiedBootURL: verifiedBootURL
             )
+            // API 30 uses AVB v2 and dynamic logical partitions in the
+            // GPT super image. Keep the ramdisk active so first-stage init
+            // can map those logical partitions before mounting system.
             let kernelAppend = try WearOS3BootArguments.kernelCommandLine(
                 verifiedBootURL: verifiedBootURL,
-                systemAsRoot: true
+                systemAsRoot: false
             )
 
             let logDirectory = userdataURL.deletingLastPathComponent()
