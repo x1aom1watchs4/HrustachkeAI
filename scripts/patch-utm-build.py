@@ -73,6 +73,9 @@ BUILD_CONFIGURE_PATCH = (
 QEMU_BUILD_CALL = 'build $QEMU_DIR --cross-prefix="" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 QEMU_BUILD_CALL_PATCH = 'build $QEMU_DIR --cross-prefix="" --host-cc="${CC_FOR_BUILD:-cc}" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 
+CXX_TARGET_ASSIGNMENT = "CXX=$(xcrun --sdk $SDK --find g++)"
+CXX_TARGET_PATCH = 'CXX="$(xcrun --sdk $SDK --find g++) $CFLAGS_TARGET"'
+
 HEADLESS_TCI_MARKER = "# WearCore headless TCI dependency profile (managed by WearCore)."
 DOWNLOAD_ALL_BLOCK = """download_all () {
     [ -d "$BUILD_DIR" ] || mkdir -p "$BUILD_DIR"
@@ -231,6 +234,16 @@ def patch_build_script(path: Path) -> bool:
     updated = original
 
     matches = list(TARGET_PATTERN.finditer(updated))
+
+    # GNU libtool's Darwin relink path can drop CXXFLAGS (including -target)
+    # when it re-links a C++ convenience library. Keep the Apple target triple
+    # in the compiler command itself so every C++ compile and relink remains
+    # an iOS/visionOS/macOS target rather than silently defaulting to macOS.
+    if CXX_TARGET_ASSIGNMENT in updated:
+        updated = updated.replace(CXX_TARGET_ASSIGNMENT, CXX_TARGET_PATCH, 1)
+    elif CXX_TARGET_PATCH not in updated:
+        raise ValueError("could not find the unique UTM C++ compiler assignment")
+
     if len(matches) != 1:
         raise ValueError(
             "expected exactly one threaded-TCI --target-list in the pinned "

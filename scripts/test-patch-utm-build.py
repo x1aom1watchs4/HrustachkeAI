@@ -23,6 +23,7 @@ QEMU_SPEC.loader.exec_module(MODULE_QEMU)
 FIXTURE = '''version_check() {
     [ "$1" = "$(echo "$1\\n$2" | sort -V | head -n1)" ]
 }
+CXX=$(xcrun --sdk $SDK --find g++)
 TCI_BUILD_FLAGS="--enable-tcg-threaded-interpreter --target-list=aarch64-softmmu,i386-softmmu,x86_64-softmmu --extra-cflags=-Wno-unused-command-line-argument"
 build () {
     if [ -z "$REBUILD" ]; then
@@ -66,6 +67,7 @@ def test_adds_arm_target_and_integration_hook() -> None:
         assert MODULE.patch_build_script(path) is True
         patched = path.read_text(encoding="utf-8")
         assert "--target-list=arm-softmmu,aarch64-softmmu,i386-softmmu,x86_64-softmmu" in patched
+        assert 'CXX="$(xcrun --sdk $SDK --find g++) $CFLAGS_TARGET"' in patched
         assert MODULE.MARKER in patched
         assert "integrate-qemu-goldfish.py" in patched
         assert MODULE.VERSION_CHECK_MARKER in patched
