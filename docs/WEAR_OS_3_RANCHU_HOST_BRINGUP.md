@@ -15,16 +15,16 @@ References:
 
 ## Experimental x86_64-host launcher compatibility patch
 
-The AOSP `emu-master-dev` launcher source contains two independent ARM64-on-x86_64 blockers:
+The AOSP `emu-main-dev` launcher source contains two independent ARM64-on-x86_64 blockers:
 
 - In the AVD sanity check, an `__x86_64__` conditional rejects ARM64 guests at API 28 and newer.
 - In `getQemuArch()`, the ARM64-to-`aarch64` mapping is compiled only under `__aarch64__`, while the x86_64 build's table contains x86 mappings.
 
 The experimental patcher in `scripts/patch-aosp-ranchu-arm64-x86_64.py` targets those exact source patterns. It removes only the API-level guard and adds the ARM64 mapping to the x86_64 table. It intentionally fails closed if the source differs, contains an ambiguous match, or appears partially patched. It makes a backup before writing.
 
-Source inspected: https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp (launcher guard around lines 1054–1060; architecture mapping around lines 1254–1267).
+Source inspected: https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/emulator/main-emulator.cpp (launcher guard around lines 1058–1065; architecture mapping around lines 1184–1197; inspected branch head `9f3d6a29379342823a903f19c29f996988c1cac8`).
 
-Important limitation: the host bootstrap checks out `emu-main-dev`. The inspected `emu-master-dev` source is strong evidence for the intended patch shape, but it is not a substitute for validating the exact synced `emu-main-dev` revision. The patcher's dry-run must succeed against that checkout before applying it. Even a successful patch and build do not establish that the ARM64 guest boots; the Ranchu engine, Android-specific devices, AVD settings, and guest boot milestones must still be verified.
+Important limitation: the host bootstrap checks out `emu-main-dev`. The exact `emu-main-dev` branch source has now been inspected and matches the patcher's expected patterns. The patcher still performs its own fail-closed check against the actual synced checkout before writing, because the branch can move. Even a successful patch and build do not establish that the ARM64 guest boots; the Ranchu engine, Android-specific devices, AVD settings, and guest boot milestones must still be verified.
 
 ## Why the existing UTM build is not enough
 
