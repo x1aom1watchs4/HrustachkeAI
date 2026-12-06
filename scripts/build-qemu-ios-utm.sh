@@ -114,15 +114,28 @@ arm_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
 [ -n "$arm_qemu_library" ] ||
   die "UTM completed without producing libqemu-arm-softmmu.dylib; arm-softmmu was not built"
 
+aarch64_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
+  -name 'libqemu-aarch64-softmmu.dylib' -print -quit)
+[ -n "$aarch64_qemu_library" ] ||
+  die "UTM completed without producing libqemu-aarch64-softmmu.dylib; the configured AArch64 guest target did not link"
+lipo -archs "$aarch64_qemu_library" | grep -qw arm64 ||
+  die "AArch64 guest library is not built for the iOS arm64 host"
+
 echo "ARM32 QEMU shared library: $arm_qemu_library"
 file "$arm_qemu_library"
+echo "AArch64 QEMU shared library (probe only): $aarch64_qemu_library"
+file "$aarch64_qemu_library"
 
 artifact_dir="$repo_root/build/utm-ios-qemu-arm64"
 python3 "$repo_root/scripts/package-qemu-ios-runtime.py" \
   "$arm_qemu_library" "$sysroot_dir/lib" "$artifact_dir"
+mkdir -p "$artifact_dir/aarch64-probe"
+cp "$aarch64_qemu_library" "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib"
 otool -L "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/qemu-dependencies.txt"
+otool -L "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/qemu-dependencies.txt"
 shasum -a 256 "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/SHA256SUMS"
-printf 'UTM commit: %s\\nQEMU target: arm-softmmu\\nHost architecture: arm64\\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
+shasum -a 256 "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/SHA256SUMS"
+printf 'UTM commit: %s\\nQEMU targets: arm-softmmu,aarch64-softmmu\\nHost architecture: arm64\\nAArch64 status: linked; probe only, not integrated into app\\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
 
 echo "Build completed. Shared libraries in the iOS sysroot:"
 find "$sysroot_dir/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort
