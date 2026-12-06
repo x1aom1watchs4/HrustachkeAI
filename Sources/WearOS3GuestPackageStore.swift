@@ -71,10 +71,7 @@ final class WearOS3GuestPackageStore: ObservableObject {
                     // Validate identifying metadata as soon as those files are selected.
                     if name == "source.properties" {
                         let text = try String(contentsOf: source, encoding: .utf8)
-                        guard text.contains("AndroidVersion.ApiLevel=30"),
-                              text.contains("SystemImage.Abi=arm64-v8a"),
-                              text.contains("SystemImage.TagId=android-wear"),
-                              text.contains("SystemImage.TagDisplay=Wear OS 3") else {
+                        guard WearOS3RuntimeProfile.sourcePropertiesIdentifyWearOS(text) else {
                             throw ImportError.wrongPackage
                         }
                     } else if name == "build.prop" {
@@ -452,7 +449,12 @@ final class WearOS3GuestPackageStore: ObservableObject {
 
         guard let propertiesURL = package["source.properties"],
               let properties = try? String(contentsOf: propertiesURL, encoding: .utf8),
-              WearOS3RuntimeProfile.packageIdentityMatches(properties) else {
+              let buildPropURL = package["build.prop"],
+              let buildProperties = try? String(contentsOf: buildPropURL, encoding: .utf8),
+              WearOS3RuntimeProfile.packageIdentityMatches(
+                properties,
+                buildProperties: buildProperties
+              ) else {
             throw ImportError.wrongPackage
         }
 
