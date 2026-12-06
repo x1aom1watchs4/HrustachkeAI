@@ -10,6 +10,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -114,12 +115,35 @@ def prepare_cache_image(output_dir: Path, cache_image: Path | None = None) -> Pa
     with target.open("wb") as stream:
         stream.truncate(cache_size)
 
+    version_result = subprocess.run(
+        [formatter, "-V"],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    version_match = re.search(
+        r"mke2fs\s+(\d+)\.(\d+)\.(\d+)",
+        version_result.stdout or "",
+    )
+    if version_result.returncode != 0 or version_match is None:
+        target.unlink(missing_ok=True)
+        raise BootError("could not determine the installed mke2fs version")
+
+    version = tuple(int(part) for part in version_match.groups())
+    disabled_features = ["^64bit", "^metadata_csum", "^metadata_csum_seed"]
+    # orphan_file was added in e2fsprogs 1.47.0; older mke2fs rejects the
+    # name outright. Newer releases enable it by default, so disable it only
+    # when the formatter understands the feature.
+    if version >= (1, 47, 0):
+        disabled_features.append("^orphan_file")
+
     command = [
         formatter,
         "-t", "ext4",
         "-F",
         "-L", "cache",
-        "-O", "^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file",
+        "-O", ",".join(disabled_features),
         "-E", "lazy_itable_init=0,lazy_journal_init=0",
         str(target),
     ]
