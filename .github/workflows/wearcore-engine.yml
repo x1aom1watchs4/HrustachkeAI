@@ -188,7 +188,7 @@ jobs:
       - name: Install QEMU build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git ninja-build pkg-config python3 libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev
+          sudo apt-get install -y build-essential git ninja-build pkg-config python3 libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev e2fsprogs
 
       - name: Validate UTM QEMU host build script syntax
         run: bash -n scripts/build-qemu-utm-host.sh
