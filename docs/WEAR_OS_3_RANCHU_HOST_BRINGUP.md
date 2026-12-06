@@ -13,6 +13,19 @@ References:
 - AOSP QEMU development notes: https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/docs/DEVELOPMENT.TXT
 - AOSP kernel/board guidance: https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/ANDROID-KERNEL.TXT
 
+## Experimental x86_64-host launcher compatibility patch
+
+The AOSP `emu-master-dev` launcher source contains two independent ARM64-on-x86_64 blockers:
+
+- In the AVD sanity check, an `__x86_64__` conditional rejects ARM64 guests at API 28 and newer.
+- In `getQemuArch()`, the ARM64-to-`aarch64` mapping is compiled only under `__aarch64__`, while the x86_64 build's table contains x86 mappings.
+
+The experimental patcher in `scripts/patch-aosp-ranchu-arm64-x86_64.py` targets those exact source patterns. It removes only the API-level guard and adds the ARM64 mapping to the x86_64 table. It intentionally fails closed if the source differs, contains an ambiguous match, or appears partially patched. It makes a backup before writing.
+
+Source inspected: https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp (launcher guard around lines 1054–1060; architecture mapping around lines 1254–1267).
+
+Important limitation: the host bootstrap checks out `emu-main-dev`. The inspected `emu-master-dev` source is strong evidence for the intended patch shape, but it is not a substitute for validating the exact synced `emu-main-dev` revision. The patcher's dry-run must succeed against that checkout before applying it. Even a successful patch and build do not establish that the ARM64 guest boots; the Ranchu engine, Android-specific devices, AVD settings, and guest boot milestones must still be verified.
+
 ## Why the existing UTM build is not enough
 
 The current `scripts/build-qemu-ios-utm.sh` pins UTM's QEMU 10.0.12 fork and builds only `arm-softmmu` for iOS TCI. Its integration script injects the project's custom legacy Goldfish devices. It does not build the Android emulator's Ranchu machine, Android-specific QEMU glue, or the `aarch64-softmmu` iOS runtime.
