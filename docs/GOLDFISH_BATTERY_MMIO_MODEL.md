@@ -25,7 +25,7 @@ The model implements the Android Goldfish battery register offsets:
 | `0x38` | full charge | 3,000,000 microamp-hours |
 | `0x40` | cycle count | 10 |
 
-The model exposes a 4 KiB little-endian MMIO region, 32-bit register accesses, one IRQ output, reset handling, and VMState for interrupt registers. The values are static test defaults. There is no host battery service and no dynamic status-change event source, so enabling interrupts does not currently cause an interrupt.
+The model exposes a 4 KiB little-endian MMIO region, 32-bit register accesses, one IRQ output, reset handling, and VMState for interrupt registers. Its separate Kconfig option makes the model available to both ARM32 and AArch64 TCG system-emulator targets. The values are static test defaults. There is no host battery service and no dynamic status-change event source, so enabling interrupts does not currently cause an interrupt.
 
 ## Current test-machine attachment
 
@@ -33,13 +33,15 @@ The experimental model is appended to the classic ARM32 Goldfish machine's enume
 
 The QEMU host build runs:
 - the existing platform-bus enumeration qtest, now including the battery entry;
-- a dedicated battery qtest for the register defaults, reset state and interrupt-enable mask;
+- a dedicated ARM32 battery qtest for the register defaults, reset state and interrupt-enable mask;
+- an AArch64 QMP/QOM smoke test that instantiates the battery device on generic `virt` and verifies that it is registered;
 - the existing Goldfish NAND/MMC/pipe and QMP tests;
 - the independent AArch64 `virtio-blk` baseline test.
 
 ## Next steps before API 30 use
 
-1. Confirm this model compiles and passes qtest against the pinned UTM QEMU 10 source.
+1. Confirm both ARM32 and AArch64 device compilation, plus the two device tests, against the pinned UTM QEMU 10 source.
 2. Port the model into a dedicated AArch64 Ranchu machine at the Ranchu battery MMIO base/IRQ, without reusing the ARM32 legacy machine address.
-3. Compare every register and power-supply value against the exact Wear OS 3/API 30 kernel driver.
-4. Add a host power-state service and real change notifications only after the guest driver's event behavior is confirmed.
+3. Test the device through qtest at the Ranchu MMIO address after the machine map and FDT are implemented.
+4. Compare every register and power-supply value against the exact Wear OS 3/API 30 kernel driver.
+5. Add a host power-state service and real change notifications only after the guest driver's event behavior is confirmed.
