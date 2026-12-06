@@ -121,7 +121,9 @@ def test_ios_builder_uses_native_meson_build_compiler() -> None:
     assert 'libqemu-aarch64-softmmu.dylib' in build_script
     assert 'lipo -archs "$aarch64_qemu_library" | grep -qw arm64' in build_script
     assert 'aarch64-probe/libqemu-aarch64-softmmu.dylib' in build_script
-    assert "AArch64 status: linked; probe only, not integrated into app" in build_script
+    assert '"$aarch64_qemu_library" "$sysroot_dir/lib" "$artifact_dir/aarch64-runtime"' in build_script
+    assert 'test -s "$artifact_dir/aarch64-runtime/libqemu-aarch64-softmmu.dylib"' in build_script
+    assert "AArch64 status: linked and packaged with its dependency closure" in build_script
 
 
 def test_patch_qemu_configure_marks_target_binaries_unrunnable() -> None:
