@@ -30,6 +30,7 @@ if [[ ! -f "$SRC/configure" ]]; then
 fi
 
 python3 "$ROOT/scripts/integrate-qemu-goldfish.py" "$SRC" "$ROOT"
+python3 "$ROOT/scripts/audit-qemu-ranchu-port.py" "$SRC"
 
 mkdir -p "$OUT"
 cd "$OUT"
