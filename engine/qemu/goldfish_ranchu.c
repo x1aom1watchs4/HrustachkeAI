@@ -226,10 +226,17 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                                GIC_FDT_IRQ_FLAGS_LEVEL_HI);
     }
 
-    for (i = 0; i < RANCHU_VIRTIO_COUNT; i++) {
+    /*
+     * Match AOSP Ranchu's FDT construction: the transports themselves are
+     * instantiated in ascending address order in ranchu_init(), while their
+     * DT nodes are emitted in reverse order so the final tree presents the
+     * lowest MMIO address first.
+     */
+    for (i = RANCHU_VIRTIO_COUNT; i > 0; i--) {
+        unsigned int slot = i - 1;
         uint64_t base = RANCHU_VIRTIO_BASE +
-                        (uint64_t)i * RANCHU_VIRTIO_STRIDE;
-        unsigned int irq = RANCHU_VIRTIO_IRQ + i;
+                        (uint64_t)slot * RANCHU_VIRTIO_STRIDE;
+        unsigned int irq = RANCHU_VIRTIO_IRQ + slot;
         node = g_strdup_printf("/virtio_mmio@%" PRIx64, base);
         qemu_fdt_add_subnode(s->fdt, node);
         qemu_fdt_setprop_string(s->fdt, node, "compatible", "virtio,mmio");
