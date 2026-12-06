@@ -155,7 +155,9 @@ $FoundMachineList = ""
 foreach ($candidate in $EngineCandidates) {
     Write-Host "Checking engine: $($candidate.FullName)"
     $engineDirectory = Split-Path -Parent $candidate.FullName
-    $env:PATH = "$engineDirectory;$OriginalPath"
+        $env:PATH = (@($engineDirectory) + @($ExistingRuntimePaths) + @($OriginalPath -split ";") |
+            Where-Object { $_ } |
+            Select-Object -Unique) -join ";"
     try {
         $machineOutput = (& $candidate.FullName -machine help 2>&1 | Out-String)
         if ($LASTEXITCODE -eq 0 -and $machineOutput -match "(?i)ranchu") {
