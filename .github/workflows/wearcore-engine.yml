@@ -188,11 +188,11 @@ jobs:
             scripts/audit-qemu-ranchu-port.py \
             scripts/test-qemu-aarch64-goldfish-pipe.py \
             scripts/test-qemu-goldfish-pipe-v2.py \
-            scripts/test-qemu-aarch64-ranchu.py
+            scripts/test-qemu-aarch64-ranchu.py \
             scripts/inspect-wearos3-boot-inputs.py \
             tests/test_wearos3_boot_inputs.py
 
-      - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
+      - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 Ranchu board
         run: |
           chmod +x scripts/build-qemu-utm-host.sh
           ./scripts/build-qemu-utm-host.sh
