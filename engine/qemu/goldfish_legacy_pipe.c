@@ -32,6 +32,13 @@ enum {
     REG_PARAMS_ADDR_LOW = 0x18,
     REG_PARAMS_ADDR_HIGH = 0x1c,
     REG_ACCESS_PARAMS = 0x20,
+    REG_VERSION = 0x24,
+    REG_SIGNAL_BUFFER_HIGH = 0x04,
+    REG_SIGNAL_BUFFER = 0x08,
+    REG_SIGNAL_BUFFER_COUNT = 0x0c,
+    REG_OPEN_BUFFER_HIGH = 0x14,
+    REG_OPEN_BUFFER = 0x18,
+    REG_GET_SIGNALLED = 0x30,
     PIPE_CMD_OPEN = 1,
     PIPE_CMD_CLOSE = 2,
     PIPE_CMD_POLL = 3,
@@ -39,6 +46,13 @@ enum {
     PIPE_CMD_WAKE_ON_WRITE = 5,
     PIPE_CMD_READ_BUFFER = 6,
     PIPE_CMD_WAKE_ON_READ = 7,
+    PIPE_CMD_WAKE_ON_DONE_IO = 8,
+    PIPE_CMD_DMA_MAPHOST = 9,
+    PIPE_CMD_DMA_UNMAPHOST = 10,
+    PIPE_CMD_CALL = 11,
+    PIPE_DEVICE_VERSION_V1 = 1,
+    PIPE_DEVICE_VERSION_V2 = 2,
+    PIPE_V2_MAX_BUFFERS = 336,
     PIPE_POLL_IN = 1,
     PIPE_POLL_OUT = 2,
     PIPE_POLL_HUP = 4,
@@ -68,7 +82,7 @@ typedef struct GoldfishPipeAccessParams {
 struct GoldfishPipeChannel {
     GoldfishPipeChannel *next;
     GoldfishPipeChannel *next_waked;
-    uint32_t channel;
+    uint64_t channel;
     uint32_t wanted;
     uint32_t wake_flags;
     bool queued;
@@ -83,6 +97,9 @@ struct GoldfishPipeChannel {
     uint64_t sensor_time_us;
     QEMUTimer *sensor_timer;
     GoldfishLegacyPipeState *owner;
+    uint64_t v2_command_buffer;
+    uint32_t v2_max_buffers;
+    bool v2;
 };
 
 static void pipe_sensors_timer_cb(void *opaque);
@@ -136,12 +153,12 @@ static void pipe_remove_waked(GoldfishLegacyPipeState *s,
     pipe_update_irq(s);
 }
 
-static bool pipe_guest_copy(uint32_t address, void *buffer, size_t length,
+static bool pipe_guest_copy(uint64_t address, void *buffer, size_t length,
                             bool to_guest)
 {
     CPUState *cpu = first_cpu;
     if (!cpu || length > PIPE_BUFFER_LIMIT ||
-        (uint64_t)address + length > (uint64_t)UINT32_MAX + 1) {
+        address > UINT64_MAX - length) {
         return false;
     }
     return cpu_memory_rw_debug(cpu, address, buffer, length, to_guest) == 0;
