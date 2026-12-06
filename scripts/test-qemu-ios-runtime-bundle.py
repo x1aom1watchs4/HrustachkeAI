@@ -100,7 +100,7 @@ def _verify_runtime(
         raise RuntimeError(f"{label} QEMU runtime is missing @loader_path rpath")
 
     libraries = [root] + sorted(runtime_dir.glob("*.dylib"))
-    seen = {root.resolve()}
+    seen: set[Path] = set()
     checked = 0
     for library in libraries:
         resolved = library.resolve()
