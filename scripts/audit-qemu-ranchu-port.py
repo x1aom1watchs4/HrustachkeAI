@@ -60,7 +60,7 @@ def parse_c_number(value: str) -> int:
 
 def parse_map(source: str) -> Dict[str, Tuple[int, str]]:
     match = re.search(
-        r"static\\s+const\\s+MemMapEntry\\s+base_memmap\\[\\]\\s*=\\s*\\{(?P<body>.*?)\\n\\};",
+        r"static\s+const\s+MemMapEntry\s+base_memmap\[\]\s*=\s*\{(?P<body>.*?)\n\};",
         source,
         re.DOTALL,
     )
@@ -68,9 +68,9 @@ def parse_map(source: str) -> Dict[str, Tuple[int, str]]:
         fail("could not locate QEMU hw/arm/virt.c base_memmap[]")
     entries: Dict[str, Tuple[int, str]] = {}
     pattern = re.compile(
-        r"\\[(?P<name>VIRT_[A-Z0-9_]+)\\]\\s*=\\s*\\{\\s*"
-        r"(?P<base>0x[0-9a-fA-F]+|GiB|[0-9]+)\\s*,\\s*"
-        r"(?P<size>[^}]+?)\\s*\\}",
+        r"\[(?P<name>VIRT_[A-Z0-9_]+)\]\s*=\s*\{\s*"
+        r"(?P<base>0x[0-9a-fA-F]+|GiB|[0-9]+)\s*,\s*"
+        r"(?P<size>[^}]+?)\s*\}",
     )
     for item in pattern.finditer(match.group("body")):
         entries[item.group("name")] = (
@@ -84,7 +84,7 @@ def parse_map(source: str) -> Dict[str, Tuple[int, str]]:
 
 def parse_irqmap(source: str) -> Dict[str, int]:
     match = re.search(
-        r"static\\s+const\\s+int\\s+a15irqmap\\[\\]\\s*=\\s*\\{(?P<body>.*?)\\n\\};",
+        r"static\s+const\s+int\s+a15irqmap\[\]\s*=\s*\{(?P<body>.*?)\n\};",
         source,
         re.DOTALL,
     )
@@ -93,7 +93,7 @@ def parse_irqmap(source: str) -> Dict[str, int]:
     return {
         item.group("name"): int(item.group("irq"))
         for item in re.finditer(
-            r"\\[(?P<name>VIRT_[A-Z0-9_]+)\\]\\s*=\\s*(?P<irq>[0-9]+)",
+            r"\[(?P<name>VIRT_[A-Z0-9_]+)\]\s*=\s*(?P<irq>[0-9]+)",
             match.group("body"),
         )
     }
@@ -114,16 +114,16 @@ def extract_function(source: str, signature: str) -> str:
         if in_string:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
-            elif char == '"':
+            elif char == "\\":
                 in_string = False
             continue
-        if char == '"':
+            elif char == "\\":
             in_string = True
-        elif char == "{":
+            elif char == "\\":
             depth += 1
-        elif char == "}":
+            elif char == "\\":
             depth -= 1
             if depth == 0:
                 return source[start:index + 1]
