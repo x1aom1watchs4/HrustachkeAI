@@ -144,10 +144,10 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
         else "QEMU ARM32 Goldfish guest runtime (arm64 iOS host)"
     )
     (output / "RuntimeManifest.txt").write_text(
-        runtime_label + "\\n"
+        runtime_label + "\n"
         "Only the transitive non-system dylib dependency closure is included.\\n\\n"
-        + "\\n".join(manifest)
-        + "\\n",
+        + "\n".join(manifest)
+        + "\n",
         encoding="utf-8",
     )
     print(f"Packaged {len(packaged)} dylibs into {output}")
