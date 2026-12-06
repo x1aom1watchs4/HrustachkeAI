@@ -120,7 +120,8 @@ insert_once(qemu / "hw/timer/meson.build",
 insert_once(qemu / "hw/misc/meson.build",
             "system_ss.add(when: 'CONFIG_EDU', if_true: files('edu.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_RANCHU_BATTERY', if_true: files('goldfish_ranchu_battery.c'))\n"
-            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c', 'goldfish_legacy_nand.c', 'goldfish_legacy_mmc.c', 'goldfish_legacy_pipe.c'))\n")
+            "system_ss.add(when: 'CONFIG_GOLDFISH_RANCHU_PIPE', if_true: files('goldfish_legacy_pipe.c'))\n"
+            "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_bus.c', 'goldfish_legacy_nand.c', 'goldfish_legacy_mmc.c'))\n")
 insert_once(qemu / "hw/arm/meson.build",
             "arm_ss.add(files('boot.c'))\n",
             "arm_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_wear.c'))\n")
@@ -130,6 +131,9 @@ insert_once(qemu / "hw/input/meson.build",
 insert_once(qemu / "hw/display/meson.build",
             "system_ss.add(when: 'CONFIG_FRAMEBUFFER', if_true: files('framebuffer.c'))\n",
             "system_ss.add(when: 'CONFIG_GOLDFISH_WEAR', if_true: files('goldfish_legacy_fb.c'))\n")
+insert_once(qemu / "hw/arm/Kconfig",
+            "config ARM_VIRT\n",
+            "config GOLDFISH_RANCHU_PIPE\n    bool\n    default y\n    depends on TCG && (ARM || AARCH64)\n\n")
 insert_once(qemu / "hw/arm/Kconfig",
             "config ARM_VIRT\n",
             "config GOLDFISH_RANCHU_BATTERY\n    bool\n    default y\n    depends on TCG && (ARM || AARCH64)\n\n"+
