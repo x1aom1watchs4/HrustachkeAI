@@ -122,17 +122,6 @@ struct WearEmulatorView: View {
                 bootLog.record("Wear OS 3 file selection failed: \(error.localizedDescription)", level: "ERROR")
             }
         }
-        .fileImporter(isPresented: $showWearOS3ArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                if let archive = urls.first {
-                    wearOS3Package.importArchive(archive)
-                    bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
-                }
-            case .failure(let error):
-                bootLog.record("Wear OS 3 ZIP import failed: \\(error.localizedDescription)", level: "ERROR")
-            }
-        }
         .fileImporter(isPresented: $showWearOS3DataFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
@@ -570,6 +559,21 @@ struct WearEmulatorView: View {
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
+                .fileImporter(isPresented: $showWearOS3ArchiveImporter,
+                              allowedContentTypes: [.zip],
+                              allowsMultipleSelection: false) { result in
+                    switch result {
+                    case .success(let urls):
+                        if let archive = urls.first {
+                            wearOS3Package.importArchive(archive)
+                            bootLog.record(wearOS3Package.status,
+                                           level: wearOS3Package.isComplete ? "INFO" : "WARN")
+                        }
+                    case .failure(let error):
+                        bootLog.record("Wear OS 3 ZIP import failed: \\(error.localizedDescription)",
+                                       level: "ERROR")
+                    }
+                }
 
                 Button {
                     showWearOS3FolderImporter = true
@@ -651,9 +655,53 @@ struct WearEmulatorView: View {
                     .foregroundStyle(WearPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
 
+                HStack(spacing: 9) {
+                    Button {
+                        guard wearOS3Package.isComplete else {
+                            bootLog.record("Cannot start Wear OS 3: package is incomplete", level: "ERROR")
+                            return
+                        }
+                        bootLog.beginNewBoot()
+                        bootLog.record("Starting Wear OS 3 API 30 ARM64 Ranchu diagnostic boot")
+                        qemuRuntime.startWearOS3(packageFiles: wearOS3Package.files)
+                    } label: {
+                        Label("Start Wear OS 3", systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(WearPalette.mint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(WearPalette.mint)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!wearOS3Package.isComplete
+                              || WearOS3RuntimeProfile.bundledQemuURL() == nil
+                              || qemuRuntime.isRunning || qemuRuntime.isStarting)
+                    .opacity((!wearOS3Package.isComplete
+                              || WearOS3RuntimeProfile.bundledQemuURL() == nil
+                              || qemuRuntime.isRunning || qemuRuntime.isStarting) ? 0.4 : 1)
+
+                    Button {
+                        qemuRuntime.stop()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: 92)
+                            .padding(.vertical, 12)
+                            .background(WearPalette.panelLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!qemuRuntime.isRunning && !qemuRuntime.isStarting)
+                }
+
+                Text("Файлы пакета и содержимое data/ хранятся в Application Support и восстанавливаются при следующем запуске приложения.")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(WearPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text(WearOS3RuntimeProfile.bundledQemuURL() == nil
-                     ? "Ranchu board and MMIO tests pass on QEMU 10. The iOS AArch64 library is not embedded in this build yet. Import is available; API 30 launch stays locked."
-                     : "AArch64 Ranchu QEMU library is embedded. The app start path is still locked until Verified Boot, Android userspace, host services and the watch framebuffer pass.")
+                     ? "AArch64 Ranchu QEMU library is not embedded in this build; the Start button stays disabled."
+                     : "This starts a diagnostic Ranchu boot attempt. Android is not yet confirmed booted until userspace, host services and the guest framebuffer are verified.")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.orange.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
