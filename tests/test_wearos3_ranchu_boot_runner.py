@@ -9,7 +9,12 @@ import unittest
 import sys
 from pathlib import Path
 
-from test_wearos3_boot_inputs import make_gpt_system_image, make_verified_boot
+from test_wearos3_boot_inputs import (
+    make_gpt_dynamic_system_image,
+    make_gpt_system_image,
+    make_verified_boot,
+    make_verified_boot_avb_v2,
+)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "boot-wearos3-ranchu.py"
 SPEC = importlib.util.spec_from_file_location("boot_wearos3_ranchu", SCRIPT)
@@ -121,6 +126,34 @@ class RanchuBootCommandTests(unittest.TestCase):
                     root,
                     Path(temp) / "serial.log",
                 )
+
+
+    def test_builds_avb_v2_dynamic_partition_boot_with_initramfs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            create_package(root)
+            make_gpt_dynamic_system_image(root / "system.img")
+            (root / "userdata.img").write_bytes(bytes(1024 * 1024))
+            (root / "VerifiedBootParams.textproto").write_text(
+                make_verified_boot_avb_v2(), encoding="utf-8"
+            )
+            command, metadata = MODULE.build_qemu_command(
+                Path("/opt/qemu-system-aarch64"),
+                root,
+                Path(temp) / "serial.log",
+                memory="1536M",
+                system_as_root=False,
+            )
+
+        cmdline = command[command.index("-append") + 1]
+        self.assertIn("androidboot.vbmeta.size=6784", cmdline)
+        self.assertIn("androidboot.vbmeta.hash_alg=sha256", cmdline)
+        self.assertNotIn('dm="', cmdline)
+        self.assertNotIn("skip_initramfs", cmdline)
+        self.assertEqual(metadata["verified_boot_scheme"], "avb-v2")
+        self.assertIn("system", metadata["dynamic_partitions"]["logical_partitions"])
+        self.assertTrue(any("id=system" in item and "readonly=on" in item
+                            for item in command if item.startswith("if=none,id=")))
 
     def test_keeps_qemu_host_output_separate_from_guest_uart(self):
         with tempfile.TemporaryDirectory() as temp:
