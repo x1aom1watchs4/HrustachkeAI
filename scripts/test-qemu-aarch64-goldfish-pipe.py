@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the Goldfish pipe device is registered and realizable in AArch64 QEMU."""
+"""Verify the Goldfish pipe SysBus QOM type is registered in AArch64 QEMU."""
 from __future__ import annotations
 
 import json
@@ -35,31 +35,20 @@ def execute(sock: socket.socket, reader: Any, name: str, arguments=None):
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print(
-            f"Usage: {Path(sys.argv[0]).name} /path/to/qemu-system-aarch64",
-            file=sys.stderr,
-        )
+        print(f"Usage: {Path(sys.argv[0]).name} /path/to/qemu-system-aarch64", file=sys.stderr)
         return 2
     qemu = Path(sys.argv[1]).resolve()
     if not qemu.is_file() or not os.access(qemu, os.X_OK):
         print(f"ERROR: QEMU executable not found: {qemu}", file=sys.stderr)
         return 2
 
-    with tempfile.TemporaryDirectory(prefix="wearcore-aarch64-pipe-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="wearcore-aarch64-pipe-type-") as temp_dir:
         qmp_path = Path(temp_dir) / "qmp.sock"
         log_path = Path(temp_dir) / "qemu.log"
         command = [
-            str(qemu),
-            "-accel", "tcg",
-            "-machine", "virt,gic-version=2",
-            "-cpu", "cortex-a53",
-            "-m", "256M",
-            "-nodefaults",
-            "-display", "none",
-            "-serial", "none",
-            "-monitor", "none",
-            "-S",
-            "-device", "goldfish_legacy_pipe,id=ranchu-pipe",
+            str(qemu), "-accel", "tcg", "-machine", "virt,gic-version=2",
+            "-cpu", "cortex-a53", "-m", "256M", "-nodefaults",
+            "-display", "none", "-serial", "none", "-monitor", "none", "-S",
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
         with log_path.open("w", encoding="utf-8") as log:
@@ -69,9 +58,7 @@ def main() -> int:
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
-                        raise RuntimeError(
-                            f"QEMU exited early with status {process.returncode}"
-                        )
+                        raise RuntimeError(f"QEMU exited early with status {process.returncode}")
                     try:
                         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                         connection.settimeout(3)
@@ -88,46 +75,21 @@ def main() -> int:
                 if "QMP" not in read_qmp(reader):
                     raise RuntimeError("unexpected QMP greeting")
                 execute(connection, reader, "qmp_capabilities")
-
-                found = False
-                inspected = {}
-                for parent in ("/machine/peripheral", "/machine/unattached"):
-                    children = execute(
-                        connection, reader, "qom-list", {"path": parent}
-                    )
-                    inspected[parent] = children
-                    if isinstance(children, list) and any(
-                        item.get("name") == "ranchu-pipe" for item in children
-                    ):
-                        properties = execute(
-                            connection,
-                            reader,
-                            "qom-list",
-                            {"path": parent + "/ranchu-pipe"},
-                        )
-                        if not isinstance(properties, list):
-                            raise RuntimeError("pipe object QOM properties unavailable")
-                        found = True
-                        break
-                if not found:
-                    raise RuntimeError(
-                        f"AArch64 QEMU did not realize the Goldfish pipe: {inspected!r}"
-                    )
-
+                types = execute(connection, reader, "qom-list-types", {"abstract": False})
+                match = next(
+                    (item for item in types if item.get("name") == "goldfish_legacy_pipe"),
+                    None,
+                )
+                if match is None:
+                    raise RuntimeError("goldfish_legacy_pipe is not registered in AArch64 QEMU")
+                if match.get("parent") != "sys-bus-device":
+                    raise RuntimeError(f"pipe is not a SysBus device: {match!r}")
                 execute(connection, reader, "quit")
                 process.wait(timeout=10)
                 if process.returncode not in (0, None):
-                    raise RuntimeError(
-                        f"QEMU quit with status {process.returncode}"
-                    )
-                print(
-                    "PASS: AArch64 QEMU registers and realizes the Goldfish pipe "
-                    "SysBus device on the generic virt machine."
-                )
-                print(
-                    "LIMITATION: this checks device availability only; guest MMIO "
-                    "protocol is separately qtested on the ARM32 Goldfish machine."
-                )
+                    raise RuntimeError(f"QEMU quit with status {process.returncode}")
+                print("PASS: AArch64 QEMU registers goldfish_legacy_pipe as a SysBus device.")
+                print("LIMITATION: generic virt does not instantiate the device; Ranchu board smoke test verifies MMIO realization.")
                 return 0
             except Exception:
                 if process.poll() is None:
