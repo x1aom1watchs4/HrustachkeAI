@@ -265,7 +265,7 @@ def summarize_serial_log(path: Path) -> dict[str, Any]:
     block_devices = []
     seen_guest_devices: set[str] = set()
     for match in re.finditer(
-        r"virtio_blk\\s+virtio(\\d+):\\s+\\[(vd[a-z]+)\\]",
+        r"virtio_blk\s+virtio(\d+):\s+\[(vd[a-z]+)\]",
         text,
         flags=re.IGNORECASE,
     ):
