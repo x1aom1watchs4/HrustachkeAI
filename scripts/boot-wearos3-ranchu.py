@@ -61,11 +61,11 @@ def build_kernel_cmdline(
     # For an initramfs boot, leave root selection to the initramfs.
 
     if verified_boot.get("scheme") == "avb-v2":
-        # The API 30 fstab stores /metadata on encryptionkey.img. AOSP's
-        # ARM64 image list omits the absent SD card, then adds vendor and
-        # encryption-key; the second attached virtio-mmio transport is
-        # 0xa003c00, which is the fstab's metadata parent.
-        tokens.append("androidboot.boot_devices=a003c00.virtio_mmio")
+        # AOSP derives androidboot.boot_devices from the system image's
+        # parent, not the metadata partition's parent. With no SD card the
+        # system image is the fifth ARM64 image and maps to a003600. The
+        # separate encryptionkey.img metadata partition maps to a003c00.
+        tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
 
     return " ".join(tokens)
 
@@ -253,7 +253,9 @@ def build_qemu_command(
         "drive_order": ["vendor", "encryptionkey", "userdata", "cache", "system"],
         "guest_block_order": ["system", "cache", "userdata", "encryptionkey", "vendor"],
         "metadata_partition_device": "vdd",
-        "androidboot_boot_devices": "a003c00.virtio_mmio",
+        "metadata_partition_parent": "a003c00.virtio_mmio",
+        "system_boot_device": "a003600.virtio_mmio",
+        "androidboot_boot_devices": "a003600.virtio_mmio",
         "expected_guest_block_devices": [
             {"image": name, "device": f"vd{chr(ord('a') + index)}"}
             for index, name in enumerate(
