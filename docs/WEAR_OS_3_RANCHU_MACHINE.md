@@ -66,3 +66,11 @@ python3 scripts/boot-wearos3-ranchu.py \
 Use `--dry-run` to validate the package and inspect the generated QEMU command without starting the guest. The runner uses QEMU snapshot mode so the imported images are not changed. The default 1536 MiB guest RAM is configurable from 512 MiB to 2 GiB.
 
 The runner reports kernel and init markers from the serial log. Even a Linux kernel banner is only evidence that the kernel began running. It does **not** prove Android userspace readiness. Final boot acceptance still requires `sys.boot_completed=1`, zygote, system_server and a real guest framebuffer. The current runner does not implement ADB, qemud host services, encrypted userdata integration, audio, sync or the iOS display bridge.
+
+## iOS app-side Ranchu path
+
+The Swift runtime now contains a separate `startWearOS3(packageFiles:)` entrypoint. It selects only `Frameworks/AArch64/libqemu-aarch64-softmmu.dylib`, validates the API 30 Wear image identity, rejects Android sparse block images, derives the kernel command line from the Verified Boot textproto, attaches system/vendor/userdata as virtio-blk devices, and starts the common C/QMP/framebuffer lifecycle in snapshot mode.
+
+`WearOS3RuntimeProfile.bundledQemuURL()` detects the separately embedded AArch64 library. The Wear OS 3 UI deliberately does not call `startWearOS3` yet. The method is a diagnostic integration point, not an accepted boot path; it still needs a successful real-image boot, verified Android init/zygote/system_server, the host service bridge, and a working framebuffer before the UI can enable it.
+
+The old API 20 ARM32 start path and its Goldfish image handling remain separate and unchanged.
