@@ -5,6 +5,7 @@ param(
     [int]$SyncJobs = 8,
     [ValidateRange(1, 512)]
     [int]$MinimumFreeSpaceGB = 40,
+    [switch]$ExperimentalArm64OnX86_64,
     [switch]$Help
 )
 
@@ -14,7 +15,7 @@ $ErrorActionPreference = "Stop"
 function Show-Usage {
     @"
 Usage:
-  .\scripts\bootstrap-aosp-ranchu-host.ps1 [-AospDir <path>] [-SyncJobs <count>] [-MinimumFreeSpaceGB <GB>]
+  .\scripts\bootstrap-aosp-ranchu-host.ps1 [-AospDir <path>] [-SyncJobs <count>] [-MinimumFreeSpaceGB <GB>] [-ExperimentalArm64OnX86_64]
 
 Example:
   .\scripts\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\aosp-emu-main-dev" -SyncJobs 8
@@ -92,6 +93,18 @@ finally {
 }
 
 $QemuDir = Join-Path $AospDir "external\qemu"
+if ($ExperimentalArm64OnX86_64) {
+    $Patcher = Join-Path $PSScriptRoot "patch-aosp-ranchu-arm64-x86_64.py"
+    if (-not (Test-Path -LiteralPath $Patcher -PathType Leaf)) {
+        throw "Experimental patcher not found: $Patcher"
+    }
+    Write-Warning "Applying EXPERIMENTAL ARM64 guest support to the x86_64 launcher."
+    & python $Patcher $QemuDir --apply
+    if ($LASTEXITCODE -ne 0) {
+        throw "Experimental ARM64/x86_64 launcher patch failed with exit code $LASTEXITCODE"
+    }
+}
+
 $RebuildCommand = Join-Path $QemuDir "android\rebuild.cmd"
 if (-not (Test-Path -LiteralPath $RebuildCommand -PathType Leaf)) {
     throw "AOSP sync did not provide the Windows build command: $RebuildCommand"

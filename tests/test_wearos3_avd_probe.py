@@ -74,6 +74,26 @@ class WearOS3AVDConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SystemImage.Abi"):
                 PROBE.validate_avd_config(config, sdk)
 
+    def test_detects_stock_arm64_api30_block_on_x86_64(self) -> None:
+        self.assertTrue(
+            PROBE.stock_launcher_blocks_arm64_guest("AMD64", "30", "arm64-v8a")
+        )
+
+    def test_does_not_block_pre_api28_arm64(self) -> None:
+        self.assertFalse(
+            PROBE.stock_launcher_blocks_arm64_guest("x86_64", "27", "arm64-v8a")
+        )
+
+    def test_does_not_block_arm64_host(self) -> None:
+        self.assertFalse(
+            PROBE.stock_launcher_blocks_arm64_guest("aarch64", "30", "arm64-v8a")
+        )
+
+    def test_does_not_block_x86_64_guest(self) -> None:
+        self.assertFalse(
+            PROBE.stock_launcher_blocks_arm64_guest("x86_64", "30", "x86_64")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

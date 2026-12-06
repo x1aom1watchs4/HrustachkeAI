@@ -17,9 +17,11 @@ download or redistribute Wear OS system-image files.
 
 The script:
   1. Initializes/synchronizes the emu-main-dev AOSP manifest.
-  2. Builds external/qemu with android/rebuild.sh.
-  3. Locates qemu-system-aarch64 and checks its advertised machine list.
-  4. Records the source revision and verified engine path.
+  2. Optionally applies an experimental ARM64-guest-on-x86_64 launcher patch
+     when WEARCORE_EXPERIMENTAL_ARM64_X86_64=1 is set.
+  3. Builds external/qemu with android/rebuild.sh.
+  4. Locates qemu-system-aarch64 and checks its advertised machine list.
+  5. Records the source revision and verified engine path.
 
 A successful engine check does not prove that the Wear OS guest boots.
 USAGE
@@ -73,6 +75,17 @@ fi
 )
 
 QEMU_DIR="$AOSP_DIR/external/qemu"
+if [[ "${WEARCORE_EXPERIMENTAL_ARM64_X86_64:-0}" == "1" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  PATCHER="$SCRIPT_DIR/patch-aosp-ranchu-arm64-x86_64.py"
+  if [[ ! -f "$PATCHER" ]]; then
+    echo "ERROR: experimental AOSP patcher not found: $PATCHER" >&2
+    exit 3
+  fi
+  echo "WARNING: applying EXPERIMENTAL ARM64 guest support to the x86_64 launcher."
+  python3 "$PATCHER" "$QEMU_DIR" --apply
+fi
+
 REBUILD_SCRIPT="$QEMU_DIR/android/rebuild.sh"
 if [[ ! -x "$REBUILD_SCRIPT" ]]; then
   echo "ERROR: AOSP sync did not provide executable $REBUILD_SCRIPT." >&2

@@ -11,6 +11,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -32,6 +33,21 @@ REQUIRED_IMAGE_FILES = (
     "userdata.img",
     "encryptionkey.img",
 )
+
+
+def stock_launcher_blocks_arm64_guest(
+    host_arch: str, api_level: str | int, guest_abi: str
+) -> bool:
+    """Return whether upstream Android Emulator rejects this host/guest pair."""
+    try:
+        level = int(api_level)
+    except (TypeError, ValueError):
+        return False
+    return (
+        host_arch.strip().lower() in {"x86_64", "amd64"}
+        and guest_abi == "arm64-v8a"
+        and level >= 28
+    )
 
 
 def parse_properties(path: Path) -> dict[str, str]:
@@ -240,6 +256,19 @@ def main() -> int:
         os.environ["ANDROID_AVD_HOME"] = str(avd_dir)
         avd_config = avd_dir / f"{args.avd}.avd" / "config.ini"
         avd_identity = validate_avd_config(avd_config, sdk_root)
+
+        # The stock AOSP launcher hard-rejects ARM64 guests at API 28+ on
+        # x86_64 hosts. An explicit --emulator path is an opt-in to a custom
+        # build, so leave that path available for experimental testing.
+        if not args.emulator and stock_launcher_blocks_arm64_guest(
+            platform.machine(), avd_identity["api_level"], avd_identity["abi"]
+        ):
+            raise ValueError(
+                "The stock Android Emulator launcher rejects ARM64 system images "
+                "at API 28+ on x86_64 hosts. This Wear OS 3 API 30 AVD cannot boot "
+                "with the installed stock launcher; no emulator process was started. "
+                "A custom AOSP launcher/engine build is required for this experiment."
+            )
 
         listed = run_command([str(emulator), "-list-avds"], timeout=30)
         if listed.returncode != 0:
