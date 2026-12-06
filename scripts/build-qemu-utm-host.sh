@@ -86,7 +86,6 @@ python3 "$ROOT/scripts/test-qemu-goldfish-nand.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe-v2.py" "$QEMU_ARM"
-python3 "$ROOT/scripts/test-qemu-goldfish-pipe-v2.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-qmp-unix.py" "$QEMU_ARM"
 
 echo "PASS: UTM QEMU 10.0.12 ARM Goldfish qtests and AArch64 virt baseline smoke test."
