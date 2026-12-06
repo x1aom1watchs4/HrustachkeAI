@@ -60,6 +60,12 @@ def build_kernel_cmdline(
         tokens.append("root=/dev/vda1")
     # For an initramfs boot, leave root selection to the initramfs.
 
+    if verified_boot.get("scheme") == "avb-v2":
+        # AOSP Android Emulator derives this path from its ARM64 virtio image
+        # order. With system/cache/userdata/encryptionkey/vendor and no SD
+        # card, system is the fifth image-table entry: a003600.virtio_mmio.
+        tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
+
     return " ".join(tokens)
 
 
