@@ -64,6 +64,8 @@ def build_kernel_cmdline(
 def _require_supported_disk(name: str, info: dict[str, Any], *, verity: bool) -> None:
     image_format = info.get("format")
     supported = {"raw-ext4", "gpt-raw"}
+    if name == "userdata.img":
+        supported.add("opaque-raw")
     if image_format not in supported:
         raise BootError(
             f"{name} uses {image_format!r}. This runner accepts raw ext4 or raw GPT "
@@ -144,6 +146,8 @@ def build_qemu_command(
         "userdata_format": disks["userdata.img"]["format"],
         "system_partition": report.get("system_partition"),
         "verified_boot": verified_boot,
+        "verified_boot_scheme": verified_boot.get("scheme", "unknown"),
+        "dynamic_partitions": report.get("dynamic_partitions"),
         "system_as_root": system_as_root,
         "memory": memory,
         "original_images_protected": True,
