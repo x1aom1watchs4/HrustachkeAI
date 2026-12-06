@@ -282,10 +282,8 @@ struct WearOS3BootArgumentTests {
         writeUInt32(0, to: &lpHeader, at: 80)
         writeUInt32(2, to: &lpHeader, at: 84)
         writeUInt32(52, to: &lpHeader, at: 88)
-        lpHeader.replaceSubrange(
-            12..<44,
-            with: Data(SHA256.hash(data: lpHeader))
-        )
+        let lpHeaderChecksum = Data(SHA256.hash(data: lpHeader))
+        lpHeader.replaceSubrange(12..<44, with: lpHeaderChecksum)
 
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
