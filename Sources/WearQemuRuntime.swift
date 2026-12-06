@@ -105,6 +105,13 @@ final class WearQemuRuntime: ObservableObject {
         let userdata = guestFiles["userdata.img"]!.path
         let cache = cacheURL.path
         let kernelAppend = kernelCommandLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        let logDirectory = cacheURL.deletingLastPathComponent()
+        let debugLog = logDirectory.appendingPathComponent("qemu-debug.log").path
+        let serialLogURL = logDirectory.appendingPathComponent("guest-serial.log")
+        let framebufferURL = logDirectory.appendingPathComponent("framebuffer.bin")
+        let qmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("q.sock")
+        try? FileManager.default.removeItem(at: qmpURL)
+
         var arguments = [
             "qemu-system-arm",
             "-machine", "goldfish-wear",
@@ -130,14 +137,13 @@ final class WearQemuRuntime: ObservableObject {
             ]
         }
 
-        let logDirectory = cacheURL.deletingLastPathComponent()
         launch(
             libraryURL: libraryURL,
             arguments: arguments,
-            debugLog: logDirectory.appendingPathComponent("qemu-debug.log").path,
-            serialLogURL: logDirectory.appendingPathComponent("guest-serial.log"),
-            framebufferURL: logDirectory.appendingPathComponent("framebuffer.bin"),
-            qmpURL: FileManager.default.temporaryDirectory.appendingPathComponent("q.sock")
+            debugLog: debugLog,
+            serialLogURL: serialLogURL,
+            framebufferURL: framebufferURL,
+            qmpURL: qmpURL
         )
     }
 
