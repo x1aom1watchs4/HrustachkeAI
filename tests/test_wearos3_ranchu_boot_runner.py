@@ -201,6 +201,10 @@ class RanchuBootCommandTests(unittest.TestCase):
         cmdline = command[command.index("-append") + 1]
         self.assertIn("androidboot.vbmeta.size=6784", cmdline)
         self.assertIn("androidboot.vbmeta.hash_alg=sha256", cmdline)
+        self.assertIn(
+            "androidboot.boot_devices=a003600.virtio_mmio",
+            cmdline,
+        )
         self.assertNotIn('dm="', cmdline)
         self.assertNotIn("skip_initramfs", cmdline)
         self.assertEqual(metadata["verified_boot_scheme"], "avb-v2")
