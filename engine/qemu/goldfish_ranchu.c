@@ -9,6 +9,7 @@
  * every Android Emulator service is already implemented.
  */
 #include "qemu/osdep.h"
+#include "qemu/bitops.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
 #include "hw/arm/boot.h"
@@ -139,45 +140,88 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                            GIC_FDT_IRQ_TYPE_PPI, 10, ppi_flags);
 
     qemu_fdt_add_subnode(s->fdt, "/intc");
-    qemu_fdt_setprop_string(s->fdt, "/intc", "compatible",
-                            "arm,cortex-a15-gic");
+    {
+        char *gic_compat[] = { "arm,cortex-a15-gic", "arm,cortex-a9-gic" };
+        qemu_fdt_setprop_string_array(s->fdt, "/intc", "compatible",
+                                      gic_compat, ARRAY_SIZE(gic_compat));
+    }
     qemu_fdt_setprop(s->fdt, "/intc", "interrupt-controller", NULL, 0);
     qemu_fdt_setprop_cell(s->fdt, "/intc", "#interrupt-cells", 3);
+    qemu_fdt_setprop_cell(s->fdt, "/intc", "#address-cells", 0);
     qemu_fdt_setprop_cell(s->fdt, "/intc", "phandle", gic_phandle);
     qemu_fdt_setprop_sized_cells(s->fdt, "/intc", "reg",
                                  2, RANCHU_GIC_DIST_BASE, 2, RANCHU_GIC_SIZE,
                                  2, RANCHU_GIC_CPU_BASE, 2, RANCHU_GIC_SIZE);
 
     qemu_fdt_add_subnode(s->fdt, "/pl011@9000000");
-    qemu_fdt_setprop_string(s->fdt, "/pl011@9000000", "compatible",
-                            "arm,pl011");
+    {
+        char *uart_compat[] = { "arm,pl011", "arm,primecell" };
+        char *clock_names[] = { "uartclk", "apb_pclk" };
+        qemu_fdt_setprop_string_array(s->fdt, "/pl011@9000000",
+                                      "compatible", uart_compat,
+                                      ARRAY_SIZE(uart_compat));
+        qemu_fdt_setprop_string_array(s->fdt, "/pl011@9000000",
+                                      "clock-names", clock_names,
+                                      ARRAY_SIZE(clock_names));
+    }
     ranchu_add_reg(s->fdt, "/pl011@9000000", RANCHU_UART_BASE, 0x1000);
     qemu_fdt_setprop_cells(s->fdt, "/pl011@9000000", "interrupts",
                            GIC_FDT_IRQ_TYPE_SPI, RANCHU_UART_IRQ,
                            GIC_FDT_IRQ_FLAGS_LEVEL_HI);
     qemu_fdt_setprop_cells(s->fdt, "/pl011@9000000", "clocks",
                            clock_phandle, clock_phandle);
-    qemu_fdt_setprop_string(s->fdt, "/pl011@9000000", "clock-names",
-                            "uartclk");
     qemu_fdt_setprop_string(s->fdt, "/chosen", "stdout-path",
                             "/pl011@9000000");
     qemu_fdt_setprop_string(s->fdt, "/aliases", "serial0",
                             "/pl011@9000000");
 
-    ranchu_add_goldfish_node(s->fdt, "/goldfish_fb@9010000",
-                             "google,goldfish-fb",
-                             RANCHU_FB_BASE, 0x1000, RANCHU_FB_IRQ);
-    ranchu_add_goldfish_node(s->fdt, "/goldfish_battery@9020000",
-                             "google,goldfish-battery",
-                             RANCHU_BATTERY_BASE, 0x1000,
-                             RANCHU_BATTERY_IRQ);
-    ranchu_add_goldfish_node(s->fdt, "/goldfish_events@9040000",
-                             "google,goldfish-events-keypad",
-                             RANCHU_EVENTS_BASE, 0x1000,
-                             RANCHU_EVENTS_IRQ);
-    ranchu_add_goldfish_node(s->fdt, "/goldfish_pipe@a010000",
-                             "google,android-pipe",
-                             RANCHU_PIPE_BASE, 0x2000, RANCHU_PIPE_IRQ);
+    {
+        char *compat[] = { "google,goldfish-fb", "generic,goldfish-fb" };
+        qemu_fdt_add_subnode(s->fdt, "/goldfish_fb@9010000");
+        qemu_fdt_setprop_string_array(s->fdt, "/goldfish_fb@9010000",
+                                      "compatible", compat, ARRAY_SIZE(compat));
+        ranchu_add_reg(s->fdt, "/goldfish_fb@9010000",
+                       RANCHU_FB_BASE, 0x1000);
+        qemu_fdt_setprop_cells(s->fdt, "/goldfish_fb@9010000", "interrupts",
+                               GIC_FDT_IRQ_TYPE_SPI, RANCHU_FB_IRQ,
+                               GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+    }
+    {
+        char *compat[] = { "google,goldfish-battery", "generic,goldfish-battery" };
+        qemu_fdt_add_subnode(s->fdt, "/goldfish_battery@9020000");
+        qemu_fdt_setprop_string_array(s->fdt, "/goldfish_battery@9020000",
+                                      "compatible", compat, ARRAY_SIZE(compat));
+        ranchu_add_reg(s->fdt, "/goldfish_battery@9020000",
+                       RANCHU_BATTERY_BASE, 0x1000);
+        qemu_fdt_setprop_cells(s->fdt, "/goldfish_battery@9020000",
+                               "interrupts", GIC_FDT_IRQ_TYPE_SPI,
+                               RANCHU_BATTERY_IRQ,
+                               GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+    }
+    {
+        char *compat[] = { "google,goldfish-events-keypad",
+                           "generic,goldfish-events-keypad" };
+        qemu_fdt_add_subnode(s->fdt, "/goldfish_events@9040000");
+        qemu_fdt_setprop_string_array(s->fdt, "/goldfish_events@9040000",
+                                      "compatible", compat, ARRAY_SIZE(compat));
+        ranchu_add_reg(s->fdt, "/goldfish_events@9040000",
+                       RANCHU_EVENTS_BASE, 0x1000);
+        qemu_fdt_setprop_cells(s->fdt, "/goldfish_events@9040000",
+                               "interrupts", GIC_FDT_IRQ_TYPE_SPI,
+                               RANCHU_EVENTS_IRQ,
+                               GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+    }
+    {
+        char *compat[] = { "google,android-pipe", "generic,android-pipe" };
+        qemu_fdt_add_subnode(s->fdt, "/goldfish_pipe@a010000");
+        qemu_fdt_setprop_string_array(s->fdt, "/goldfish_pipe@a010000",
+                                      "compatible", compat, ARRAY_SIZE(compat));
+        ranchu_add_reg(s->fdt, "/goldfish_pipe@a010000",
+                       RANCHU_PIPE_BASE, 0x2000);
+        qemu_fdt_setprop_cells(s->fdt, "/goldfish_pipe@a010000", "interrupts",
+                               GIC_FDT_IRQ_TYPE_SPI, RANCHU_PIPE_IRQ,
+                               GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+    }
 
     for (i = 0; i < RANCHU_VIRTIO_COUNT; i++) {
         uint64_t base = RANCHU_VIRTIO_BASE +
