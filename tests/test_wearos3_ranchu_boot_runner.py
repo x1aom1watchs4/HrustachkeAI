@@ -76,10 +76,9 @@ class RanchuBootCommandTests(unittest.TestCase):
             output_dir = Path(temp) / "boot-output"
             cache = MODULE.prepare_cache_image(output_dir)
             inspected = MODULE.INSPECTOR.inspect_disk_image(cache)
-
-        self.assertEqual(inspected["format"], "raw-ext4")
-        self.assertEqual(cache.name, "cache.img")
-        self.assertEqual(cache.stat().st_size, 64 * 1024 * 1024)
+            self.assertEqual(inspected["format"], "raw-ext4")
+            self.assertEqual(cache.name, "cache.img")
+            self.assertEqual(cache.stat().st_size, 64 * 1024 * 1024)
 
     def test_prepare_cache_image_rejects_non_ext4_override(self):
         with tempfile.TemporaryDirectory() as temp:
