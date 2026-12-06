@@ -1,5 +1,5 @@
 # Trigger a fresh validation run for the QEMU runtime packaging fixes
-name: WearCore Engine
+name: WearCore Engine — ARM64 guest-target probe
 
 on:
   push:
@@ -85,7 +85,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate UTM iOS QEMU build runner and ARM32 integration patch
+      - name: Validate UTM iOS QEMU runner, ARM32 integration and AArch64 probe
         run: |
           bash -n scripts/build-qemu-ios-utm.sh
           bash scripts/build-qemu-ios-utm.sh --help
@@ -197,7 +197,7 @@ jobs:
           python -m pip install six pyparsing setuptools pyyaml distlib mako
           echo "$RUNNER_TEMP/utm-python/bin" >> "$GITHUB_PATH"
 
-      - name: Build UTM QEMU 10.0.12 ARM32 TCI for iOS
+      - name: Build UTM QEMU 10.0.12 ARM32 + AArch64 TCI targets for iOS
         id: build-utm-qemu
         env:
           NCPU: "1"
@@ -216,7 +216,7 @@ jobs:
             ${{ runner.temp }}/UTM/sysroot-iOS-TCI-arm64
           key: ${{ steps.utm-cache.outputs.cache-primary-key }}
 
-      - name: Upload iOS ARM32 QEMU runtime and sysroot libraries
+      - name: Upload ARM32 runtime plus raw AArch64 link-probe output
         uses: actions/upload-artifact@v4
         with:
           name: wearcore-qemu-ios-arm64-tci

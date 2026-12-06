@@ -69,9 +69,9 @@ git -C "$checkout" checkout --detach "$UTM_COMMIT"
   die "pinned UTM build script was not found"
 
 python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_dependencies.sh" ||
-  die "could not patch UTM to build ARM32 softmmu and integrate the Goldfish machine"
+  die "could not patch UTM to preserve AArch64, add ARM32 softmmu, and integrate the Goldfish machine"
 
-echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including arm-softmmu."
+echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including aarch64-softmmu and arm-softmmu."
 echo "The pinned UTM build script will integrate this repository's Goldfish devices before compiling QEMU."
 echo "UTM's build_dependencies.sh installs/builds a substantial third-party dependency set."
 
@@ -114,15 +114,28 @@ arm_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
 [ -n "$arm_qemu_library" ] ||
   die "UTM completed without producing libqemu-arm-softmmu.dylib; arm-softmmu was not built"
 
+aarch64_qemu_library=$(find "$build_dir" "$sysroot_dir" -type f \
+  -name 'libqemu-aarch64-softmmu.dylib' -print -quit)
+[ -n "$aarch64_qemu_library" ] ||
+  die "UTM completed without producing libqemu-aarch64-softmmu.dylib; the configured AArch64 guest target did not link"
+lipo -archs "$aarch64_qemu_library" | grep -qw arm64 ||
+  die "AArch64 guest library is not built for the iOS arm64 host"
+
 echo "ARM32 QEMU shared library: $arm_qemu_library"
 file "$arm_qemu_library"
+echo "AArch64 QEMU shared library (probe only): $aarch64_qemu_library"
+file "$aarch64_qemu_library"
 
 artifact_dir="$repo_root/build/utm-ios-qemu-arm64"
 python3 "$repo_root/scripts/package-qemu-ios-runtime.py" \
   "$arm_qemu_library" "$sysroot_dir/lib" "$artifact_dir"
+mkdir -p "$artifact_dir/aarch64-probe"
+cp "$aarch64_qemu_library" "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib"
 otool -L "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/qemu-dependencies.txt"
+otool -L "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/qemu-dependencies.txt"
 shasum -a 256 "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/SHA256SUMS"
-printf 'UTM commit: %s\\nQEMU target: arm-softmmu\\nHost architecture: arm64\\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
+shasum -a 256 "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/SHA256SUMS"
+printf 'UTM commit: %s\nQEMU targets: arm-softmmu,aarch64-softmmu\nHost architecture: arm64\nAArch64 status: linked; probe only, not integrated into app\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
 
 echo "Build completed. Shared libraries in the iOS sysroot:"
 find "$sysroot_dir/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort
@@ -132,4 +145,4 @@ find "$sysroot_dir" -type f -iname '*qemu*' -print | sort || true
 echo
 echo "Sysroot: $sysroot_dir"
 echo "Build dir: $build_dir"
-echo "The Goldfish machine sources were injected into the UTM QEMU 10.0.12 build. The resulting ARM32 runtime is not yet linked into the app/IPA."
+echo "The Goldfish machine sources were injected into UTM QEMU 10.0.12. ARM32 is packaged for the existing API 20 path; AArch64 is retained as a raw link probe only and is not integrated into the app/IPA."
