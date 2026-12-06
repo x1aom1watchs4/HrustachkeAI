@@ -94,6 +94,18 @@ class WearOS3AVDConfigTests(unittest.TestCase):
             PROBE.stock_launcher_blocks_arm64_guest("x86_64", "30", "x86_64")
         )
 
+    def test_requires_explicit_opt_in_even_with_custom_binary_path(self) -> None:
+        self.assertTrue(
+            PROBE.requires_experimental_arm64_opt_in(
+                "AMD64", "30", "arm64-v8a", False
+            )
+        )
+        self.assertFalse(
+            PROBE.requires_experimental_arm64_opt_in(
+                "AMD64", "30", "arm64-v8a", True
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
