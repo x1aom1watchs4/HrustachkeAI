@@ -24,10 +24,12 @@
 #include "hw/misc/goldfish_legacy_pipe.h"
 #include "hw/misc/goldfish_ranchu_battery.h"
 #include "hw/sysbus.h"
+#include "hw/qdev-properties.h"
 #include "exec/address-spaces.h"
 #include "system/device_tree.h"
 #include "sysemu/sysemu.h"
 #include "target/arm/cpu-qom.h"
+#include "target/arm/cpu.h"
 #include "target/arm/gtimer.h"
 
 #define RANCHU_RAM_BASE       0x40000000ULL
@@ -129,7 +131,9 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
 
     qemu_fdt_add_subnode(s->fdt, "/intc");
     {
-        char *gic_compat[] = { "arm,cortex-a15-gic", "arm,cortex-a9-gic" };
+        char gic_compat_0[] = "arm,cortex-a15-gic";
+        char gic_compat_1[] = "arm,cortex-a9-gic";
+        char *gic_compat[] = { gic_compat_0, gic_compat_1 };
         qemu_fdt_setprop_string_array(s->fdt, "/intc", "compatible",
                                       gic_compat, ARRAY_SIZE(gic_compat));
     }
@@ -143,8 +147,12 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
 
     qemu_fdt_add_subnode(s->fdt, "/pl011@9000000");
     {
-        char *uart_compat[] = { "arm,pl011", "arm,primecell" };
-        char *clock_names[] = { "uartclk", "apb_pclk" };
+        char uart_compat_0[] = "arm,pl011";
+        char uart_compat_1[] = "arm,primecell";
+        char clock_name_0[] = "uartclk";
+        char clock_name_1[] = "apb_pclk";
+        char *uart_compat[] = { uart_compat_0, uart_compat_1 };
+        char *clock_names[] = { clock_name_0, clock_name_1 };
         qemu_fdt_setprop_string_array(s->fdt, "/pl011@9000000",
                                       "compatible", uart_compat,
                                       ARRAY_SIZE(uart_compat));
@@ -164,7 +172,9 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                             "/pl011@9000000");
 
     {
-        char *compat[] = { "google,goldfish-fb", "generic,goldfish-fb" };
+        char compat_0[] = "google,goldfish-fb";
+        char compat_1[] = "generic,goldfish-fb";
+        char *compat[] = { compat_0, compat_1 };
         qemu_fdt_add_subnode(s->fdt, "/goldfish_fb@9010000");
         qemu_fdt_setprop_string_array(s->fdt, "/goldfish_fb@9010000",
                                       "compatible", compat, ARRAY_SIZE(compat));
@@ -175,7 +185,9 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                                GIC_FDT_IRQ_FLAGS_LEVEL_HI);
     }
     {
-        char *compat[] = { "google,goldfish-battery", "generic,goldfish-battery" };
+        char compat_0[] = "google,goldfish-battery";
+        char compat_1[] = "generic,goldfish-battery";
+        char *compat[] = { compat_0, compat_1 };
         qemu_fdt_add_subnode(s->fdt, "/goldfish_battery@9020000");
         qemu_fdt_setprop_string_array(s->fdt, "/goldfish_battery@9020000",
                                       "compatible", compat, ARRAY_SIZE(compat));
@@ -187,8 +199,9 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                                GIC_FDT_IRQ_FLAGS_LEVEL_HI);
     }
     {
-        char *compat[] = { "google,goldfish-events-keypad",
-                           "generic,goldfish-events-keypad" };
+        char compat_0[] = "google,goldfish-events-keypad";
+        char compat_1[] = "generic,goldfish-events-keypad";
+        char *compat[] = { compat_0, compat_1 };
         qemu_fdt_add_subnode(s->fdt, "/goldfish_events@9040000");
         qemu_fdt_setprop_string_array(s->fdt, "/goldfish_events@9040000",
                                       "compatible", compat, ARRAY_SIZE(compat));
@@ -200,7 +213,9 @@ static void ranchu_create_fdt(GoldfishRanchuMachineState *s,
                                GIC_FDT_IRQ_FLAGS_LEVEL_HI);
     }
     {
-        char *compat[] = { "google,android-pipe", "generic,android-pipe" };
+        char compat_0[] = "google,android-pipe";
+        char compat_1[] = "generic,android-pipe";
+        char *compat[] = { compat_0, compat_1 };
         qemu_fdt_add_subnode(s->fdt, "/goldfish_pipe@a010000");
         qemu_fdt_setprop_string_array(s->fdt, "/goldfish_pipe@a010000",
                                       "compatible", compat, ARRAY_SIZE(compat));
