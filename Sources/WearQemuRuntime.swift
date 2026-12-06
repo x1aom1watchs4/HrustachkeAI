@@ -171,14 +171,19 @@ final class WearQemuRuntime: ObservableObject {
               let vendorURL = packageFiles["vendor.img"],
               let userdataURL = packageFiles["userdata.img"],
               let verifiedBootURL = packageFiles["VerifiedBootParams.textproto"],
-              let identityURL = packageFiles["source.properties"] else {
+              let identityURL = packageFiles["source.properties"],
+              let buildPropertiesURL = packageFiles["build.prop"] else {
             status = "Cannot start Wear OS 3: package manifest is incomplete"
             return
         }
 
         do {
             let identity = try String(contentsOf: identityURL, encoding: .utf8)
-            guard WearOS3RuntimeProfile.packageIdentityMatches(identity) else {
+            let buildProperties = try String(contentsOf: buildPropertiesURL, encoding: .utf8)
+            guard WearOS3RuntimeProfile.packageIdentityMatches(
+                identity,
+                buildProperties: buildProperties
+            ) else {
                 status = "Cannot start Wear OS 3: package is not API 30 / ARM64 Wear OS"
                 return
             }
