@@ -133,17 +133,44 @@ if ($EngineCandidates.Count -eq 0) {
     throw "No qemu-system-aarch64.exe was found in $Distribution"
 }
 
+# Match the runtime DLL search path normally prepared by the Android Emulator
+# launcher before probing the engine directly.
+$RuntimeSearchPaths = @(
+    $Distribution,
+    (Join-Path $Distribution "lib64"),
+    (Join-Path $Distribution "lib64\qt\bin"),
+    (Join-Path $Distribution "lib64\gles_swiftshader"),
+    (Join-Path $Distribution "lib64\vulkan")
+)
+$ExistingRuntimePaths = @(
+    $RuntimeSearchPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }
+)
+$OriginalPath = $env:PATH
+$env:PATH = (@($ExistingRuntimePaths) + @($OriginalPath -split ";") |
+    Where-Object { $_ } |
+    Select-Object -Unique) -join ";"
+
 $FoundEngine = $null
 $FoundMachineList = ""
 foreach ($candidate in $EngineCandidates) {
     Write-Host "Checking engine: $($candidate.FullName)"
-    $machineOutput = (& $candidate.FullName -machine help 2>&1 | Out-String)
-    if ($machineOutput -match "(?i)ranchu") {
-        $FoundEngine = $candidate.FullName
-        $FoundMachineList = $machineOutput
-        break
+    $engineDirectory = Split-Path -Parent $candidate.FullName
+    $env:PATH = "$engineDirectory;$OriginalPath"
+    try {
+        $machineOutput = (& $candidate.FullName -machine help 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0 -and $machineOutput -match "(?i)ranchu") {
+            $FoundEngine = $candidate.FullName
+            $FoundMachineList = $machineOutput
+            break
+        }
+        Write-Warning "Engine did not report Ranchu (exit $LASTEXITCODE): $($candidate.FullName)"
+        if ($machineOutput) { Write-Host $machineOutput }
+    }
+    catch {
+        Write-Warning "Could not start engine $($candidate.FullName): $_"
     }
 }
+$env:PATH = $OriginalPath
 
 if (-not $FoundEngine) {
     throw "ARM64 QEMU engine was built, but none advertised Ranchu. No guest boot was attempted."
