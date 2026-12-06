@@ -191,6 +191,10 @@ final class WearQemuRuntime: ObservableObject {
             try WearOS3BootArguments.validateRawDisk(systemURL, named: "system.img")
             try WearOS3BootArguments.validateRawDisk(vendorURL, named: "vendor.img")
             try WearOS3BootArguments.validateRawDisk(userdataURL, named: "userdata.img")
+            try WearOS3BootArguments.validateRawDisk(
+                encryptionKeyURL,
+                named: "encryptionkey.img"
+            )
             try WearOS3BootArguments.validateSystemGPT(
                 systemURL,
                 verifiedBootURL: verifiedBootURL
