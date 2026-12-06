@@ -178,6 +178,11 @@ final class WearQemuRuntime: ObservableObject {
             return
         }
 
+        guard let cacheURL = Bundle.main.url(forResource: "cache", withExtension: "img") else {
+            status = "Cannot start Wear OS 3: bundled ext4 cache image is missing"
+            return
+        }
+
         do {
             let identity = try String(contentsOf: identityURL, encoding: .utf8)
             let buildProperties = try String(contentsOf: buildPropertiesURL, encoding: .utf8)
@@ -191,6 +196,7 @@ final class WearQemuRuntime: ObservableObject {
             try WearOS3BootArguments.validateRawDisk(systemURL, named: "system.img")
             try WearOS3BootArguments.validateRawDisk(vendorURL, named: "vendor.img")
             try WearOS3BootArguments.validateRawDisk(userdataURL, named: "userdata.img")
+            try WearOS3BootArguments.validateExt4Image(cacheURL, named: "cache.img")
             try WearOS3BootArguments.validateRawDisk(
                 encryptionKeyURL,
                 named: "encryptionkey.img"
@@ -224,14 +230,18 @@ final class WearQemuRuntime: ObservableObject {
                 "-kernel", kernelURL.path,
                 "-initrd", ramdiskURL.path,
                 "-append", kernelAppend,
+                // AOSP ARM64 image order maps to guest devices as
+                // vda=system, vdb=cache, vdc=userdata, vdd=encryption, vde=vendor.
                 "-drive", "if=none,id=wear-system,file=\(systemURL.path),format=raw,readonly=on",
                 "-device", "virtio-blk-device,drive=wear-system,serial=WEAR-SYSTEM,bootindex=1",
-                "-drive", "if=none,id=wear-vendor,file=\(vendorURL.path),format=raw,readonly=on",
-                "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=2",
+                "-drive", "if=none,id=wear-cache,file=\(cacheURL.path),format=raw",
+                "-device", "virtio-blk-device,drive=wear-cache,serial=WEAR-CACHE,bootindex=2",
                 "-drive", "if=none,id=wear-userdata,file=\(userdataURL.path),format=raw",
                 "-device", "virtio-blk-device,drive=wear-userdata,serial=WEAR-USERDATA,bootindex=3",
                 "-drive", "if=none,id=wear-encryptionkey,file=\(encryptionKeyURL.path),format=raw,readonly=on",
                 "-device", "virtio-blk-device,drive=wear-encryptionkey,serial=WEAR-ENCRYPTIONKEY,bootindex=4",
+                "-drive", "if=none,id=wear-vendor,file=\(vendorURL.path),format=raw,readonly=on",
+                "-device", "virtio-blk-device,drive=wear-vendor,serial=WEAR-VENDOR,bootindex=5",
                 "-display", "none",
                 "-serial", "file:\(serialLogURL.path)",
                 "-monitor", "none",
