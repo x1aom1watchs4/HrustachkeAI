@@ -73,8 +73,8 @@ BUILD_CONFIGURE_PATCH = (
 QEMU_BUILD_CALL = 'build $QEMU_DIR --cross-prefix="" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 QEMU_BUILD_CALL_PATCH = 'build $QEMU_DIR --cross-prefix="" --host-cc="${CC_FOR_BUILD:-cc}" $QEMU_PLATFORM_BUILD_FLAGS $QEMU_DEBUG_FLAGS\n'
 
-CXX_TARGET_ASSIGNMENT = "CXX=$(xcrun --sdk $SDK --find g++)\n"
-CXX_TARGET_PATCH = 'CXX="$(xcrun --sdk $SDK --find g++) $CFLAGS_TARGET"\n'
+CXX_TARGET_ASSIGNMENT = "CXX=$(xcrun --sdk $SDK --find g++)"
+CXX_TARGET_PATCH = 'CXX="$(xcrun --sdk $SDK --find g++) $CFLAGS_TARGET"'
 
 HEADLESS_TCI_MARKER = "# WearCore headless TCI dependency profile (managed by WearCore)."
 DOWNLOAD_ALL_BLOCK = """download_all () {
