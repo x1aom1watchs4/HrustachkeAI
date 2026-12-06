@@ -163,7 +163,7 @@ static void goldfish_ranchu_battery_class_init(ObjectClass *klass, void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = goldfish_ranchu_battery_realize;
-    dc->reset = goldfish_ranchu_battery_reset;
+    device_class_set_legacy_reset(dc, goldfish_ranchu_battery_reset);
     dc->vmsd = &goldfish_ranchu_battery_vmstate;
     dc->desc = "Goldfish battery MMIO device";
 }
