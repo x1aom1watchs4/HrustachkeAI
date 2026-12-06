@@ -12,6 +12,7 @@
 #include "qemu/bitops.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
+#include "qemu/error-report.h"
 #include "hw/arm/boot.h"
 #include "hw/arm/fdt.h"
 #include "hw/boards.h"
@@ -267,9 +268,9 @@ static void ranchu_init(MachineState *machine)
 
     cpuobj = object_new(machine->cpu_type);
     object_property_set_link(cpuobj, "memory", OBJECT(sysmem), &error_abort);
+    CPU(cpuobj)->cpu_index = 0;
     qdev_realize(DEVICE(cpuobj), NULL, &error_fatal);
     cpu = ARM_CPU(cpuobj);
-    CPU(cpuobj)->cpu_index = 0;
 
     gic = qdev_new(gic_class_name());
     qdev_prop_set_uint32(gic, "revision", 2);
