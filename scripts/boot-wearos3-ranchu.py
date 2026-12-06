@@ -121,8 +121,9 @@ def build_qemu_command(
         ),
     ]
 
-    # Android init reads the system partition through dm-verity. PARTUUID
-    # references in VerifiedBootParams are checked against this GPT disk.
+    # Android first-stage init reads verified boot metadata from vbmeta and
+    # maps logical system partitions from the validated super image. The
+    # separate encryption-key image is attached read-only as in the emulator.
     drives = (
         ("system", "system.img", True, 1),
         ("vendor", "vendor.img", True, 2),
