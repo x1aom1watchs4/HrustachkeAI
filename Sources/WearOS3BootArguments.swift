@@ -550,6 +550,10 @@ enum WearOS3BootArguments {
         }
         if parsedMajorVersion == 1 {
             tokens.append("dm=\"\(dmParams.joined(separator: " "))\"")
+        } else if parsedMajorVersion == 2 {
+            // Matches AOSP Android Emulator's ARM64 image order:
+            // system/cache/userdata/encryptionkey/vendor, no SD card.
+            tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
         }
         tokens.append(contentsOf: kernelParams)
         return tokens.joined(separator: " ")
