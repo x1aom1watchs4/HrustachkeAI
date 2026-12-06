@@ -351,7 +351,12 @@ def inspect_package(package: Path, output_dir: Path) -> dict[str, Any]:
             init_markers[original_path] = markers
 
     vbmeta = extract_vbmeta_partitions(package / "system.img", output_dir / "vbmeta")
-    vendor = inspect_vendor_ext4(package / "vendor.img", output_dir / "vendor")
+    vendor_image = package / "vendor.img"
+    vendor = (
+        inspect_vendor_ext4(vendor_image, output_dir / "vendor")
+        if vendor_image.is_file()
+        else {"available": False, "reason": "vendor.img is missing"}
+    )
     fstab_rows.extend(vendor.get("fstab_entries", []))
     init_markers.update(vendor.get("init_rc_markers", {}))
     boot_devices_required = any(row["by_name_source"] for row in fstab_rows)
