@@ -143,12 +143,23 @@ class RanchuBootCommandTests(unittest.TestCase):
         ]
         self.assertEqual(
             device_order,
-            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+            ["vendor", "encryptionkey", "userdata", "cache", "system"],
         )
         self.assertEqual(
             metadata["drive_order"],
+            ["vendor", "encryptionkey", "userdata", "cache", "system"],
+        )
+        self.assertEqual(
+            metadata["guest_block_order"],
             ["system", "cache", "userdata", "encryptionkey", "vendor"],
         )
+        self.assertEqual(metadata["metadata_partition_device"], "vdd")
+        self.assertEqual(metadata["androidboot_boot_devices"], "a003c00.virtio_mmio")
+        drive_indexes = [
+            item.split("index=", 1)[1].split(",", 1)[0]
+            for item in drive_args
+        ]
+        self.assertEqual(drive_indexes, ["0", "1", "2", "3", "4"])
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
