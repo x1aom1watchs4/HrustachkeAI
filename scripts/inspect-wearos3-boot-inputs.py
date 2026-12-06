@@ -201,9 +201,14 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
 def inspect_package(root: Path) -> dict[str, Any]:
     if not root.is_dir() or root.is_symlink():
         raise InspectionError(f"package directory is missing or unsafe: {root}")
-    missing = [name for name in REQUIRED if not (root / name).is_file()]
+    missing = [
+        name for name in REQUIRED
+        if not (root / name).is_file() or (root / name).is_symlink()
+    ]
     if missing:
-        raise InspectionError("missing required boot assets: " + ", ".join(missing))
+        raise InspectionError(
+            "missing or unsafe required boot assets: " + ", ".join(missing)
+        )
 
     report: dict[str, Any] = {
         "package": str(root.resolve()),
@@ -215,6 +220,8 @@ def inspect_package(root: Path) -> dict[str, Any]:
         "disks": {},
         "verified_boot": inspect_verified_boot(root / "VerifiedBootParams.textproto"),
     }
+    with (root / "ramdisk.img").open("rb") as ramdisk:
+        report["ramdisk"]["gzip_compressed"] = ramdisk.read(2) == b"\\x1f\\x8b"
     for name in ("system.img", "vendor.img", "userdata.img", "encryptionkey.img"):
         report["disks"][name] = inspect_disk_image(root / name)
 
