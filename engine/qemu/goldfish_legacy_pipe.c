@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Legacy Android Goldfish pipe controller.
+ * Android Goldfish pipe controller.
  *
- * MMIO protocol and command values follow the Android 4.4 external/qemu
- * hw/goldfish_pipe.c implementation. This standalone device provides
- * zero, pingpong and echo test services, plus limited QEMUD sensors,
- * boot-properties and hw-control endpoints. This is not a complete Android
- * Emulator host-service implementation.
+ * The device retains the legacy v1 register path for older guests and adds
+ * the Android 11 v2 version/shared-buffer command ABI. The host services remain
+ * a limited set of built-in zero, pingpong, sensors, boot-properties and
+ * hw-control endpoints. DMA mapping and deferred-I/O wake commands are not
+ * implemented; this is not a complete Android Emulator host-service layer.
  */
 #include "qemu/osdep.h"
 #include "hw/sysbus.h"
