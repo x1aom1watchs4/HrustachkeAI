@@ -108,7 +108,7 @@ struct WearOS3BootArgumentTests {
         )
         precondition(avbV2CommandLine.contains("androidboot.vbmeta.size=6784"))
         precondition(avbV2CommandLine.contains("androidboot.vbmeta.hash_alg=sha256"))
-        precondition(avbV2CommandLine.contains("androidboot.boot_devices=a003c00.virtio_mmio"))
+        precondition(avbV2CommandLine.contains("androidboot.boot_devices=a003600.virtio_mmio"))
         precondition(!avbV2CommandLine.contains("skip_initramfs"))
         precondition(!avbV2CommandLine.contains("dm=\""))
 
