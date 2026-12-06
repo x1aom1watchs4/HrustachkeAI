@@ -145,7 +145,7 @@ def package(source: Path, sysroot: Path, output: Path) -> None:
     )
     (output / "RuntimeManifest.txt").write_text(
         runtime_label + "\n"
-        "Only the transitive non-system dylib dependency closure is included.\\n\\n"
+        "Only the transitive non-system dylib dependency closure is included.\n\n"
         + "\n".join(manifest)
         + "\n",
         encoding="utf-8",
