@@ -111,10 +111,26 @@ fi
 FOUND_ENGINE=""
 FOUND_MACHINE_LIST=""
 
+# Match the shared-library search path normally configured by the emulator
+# launcher before invoking the QEMU engine directly.
+RUNTIME_LIB_DIRS=(
+  "$DIST/lib64"
+  "$DIST/lib64/qt/lib"
+  "$DIST/lib64/gles_swiftshader"
+  "$DIST/lib64/vulkan"
+)
+export LD_LIBRARY_PATH="$DIST/lib64"
+for LIB_DIR in "${RUNTIME_LIB_DIRS[@]}"; do
+  if [[ -d "$LIB_DIR" ]]; then
+    LD_LIBRARY_PATH="$LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
+done
+
 while IFS= read -r -d '' ENGINE; do
   [[ -x "$ENGINE" ]] || continue
   echo "Checking engine: $ENGINE"
-  MACHINE_LIST="$("$ENGINE" -machine help 2>&1 || true)"
+  ENGINE_DIR="$(dirname "$ENGINE")"
+  MACHINE_LIST="$(LD_LIBRARY_PATH="$ENGINE_DIR:$LD_LIBRARY_PATH" "$ENGINE" -machine help 2>&1 || true)"
   if grep -qi 'ranchu' <<<"$MACHINE_LIST"; then
     FOUND_ENGINE="$ENGINE"
     FOUND_MACHINE_LIST="$MACHINE_LIST"
