@@ -55,6 +55,24 @@ jobs:
       - name: Validate experimental patcher CLI
         run: python scripts/patch-aosp-ranchu-arm64-x86_64.py --help
 
+      - name: Verify patcher against pinned upstream emu-main-dev source
+        env:
+          AOSP_QEMU_REVISION: 9f3d6a29379342823a903f19c29f996988c1cac8
+        run: |
+          set -euo pipefail
+          QEMU_FIXTURE="$RUNNER_TEMP/aosp/external/qemu"
+          SOURCE="$QEMU_FIXTURE/android/emulator/main-emulator.cpp"
+          mkdir -p "$(dirname "$SOURCE")"
+          curl -fsSL "https://android.googlesource.com/platform/external/qemu/+/$AOSP_QEMU_REVISION/android/emulator/main-emulator.cpp?format=TEXT" | base64 --decode > "$SOURCE"
+          python scripts/patch-aosp-ranchu-arm64-x86_64.py "$QEMU_FIXTURE"
+          python scripts/patch-aosp-ranchu-arm64-x86_64.py "$QEMU_FIXTURE" --apply
+          grep -Fq '{"arm64", "aarch64", "aarch64"},' "$SOURCE"
+          if grep -Fq 'if (sarch == "arm64" && apiLevel >= 28)' "$SOURCE"; then
+            echo "The x86_64 ARM64 rejection guard is still present." >&2
+            exit 1
+          fi
+          python scripts/patch-aosp-ranchu-arm64-x86_64.py "$QEMU_FIXTURE" --apply
+
   windows-script-validation:
     runs-on: windows-latest
     steps:
