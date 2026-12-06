@@ -227,6 +227,11 @@ def main() -> int:
     parser.add_argument("--avd", required=True, help="Name shown by emulator -list-avds")
     parser.add_argument("--sdk-root", help="Android SDK root (or ANDROID_SDK_ROOT)")
     parser.add_argument("--emulator", help="Path to emulator executable")
+    parser.add_argument(
+        "--experimental-arm64-on-x86_64",
+        action="store_true",
+        help="Allow the API 28+ ARM64/x86_64 combination with a separately patched custom launcher",
+    )
     parser.add_argument("--adb", help="Path to adb executable")
     parser.add_argument("--avd-dir", type=Path, help="Directory containing AVD .ini/.avd files")
     parser.add_argument("--timeout", type=int, default=900, help="Boot timeout in seconds (default: 900)")
@@ -257,11 +262,13 @@ def main() -> int:
         avd_config = avd_dir / f"{args.avd}.avd" / "config.ini"
         avd_identity = validate_avd_config(avd_config, sdk_root)
 
-        # The stock AOSP launcher hard-rejects ARM64 guests at API 28+ on
-        # x86_64 hosts. An explicit --emulator path is an opt-in to a custom
-        # build, so leave that path available for experimental testing.
-        if not args.emulator and stock_launcher_blocks_arm64_guest(
-            platform.machine(), avd_identity["api_level"], avd_identity["abi"]
+        # An explicit binary path does not prove that the launcher was patched.
+        # Require a separate, deliberate opt-in for the experimental host pair.
+        if (
+            stock_launcher_blocks_arm64_guest(
+                platform.machine(), avd_identity["api_level"], avd_identity["abi"]
+            )
+            and not args.experimental_arm64_on_x86_64
         ):
             raise ValueError(
                 "The stock Android Emulator launcher rejects ARM64 system images "
