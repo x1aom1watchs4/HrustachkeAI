@@ -113,37 +113,6 @@ struct WearEmulatorView: View {
                 bootLog.record("Guest folder import failed: \\(error.localizedDescription)", level: "ERROR")
             }
         }
-        .fileImporter(isPresented: $showWearOS3FilesImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                wearOS3Package.importFiles(urls)
-                bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
-            case .failure(let error):
-                bootLog.record("Wear OS 3 file selection failed: \(error.localizedDescription)", level: "ERROR")
-            }
-        }
-        .fileImporter(isPresented: $showWearOS3DataFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                if let folder = urls.first {
-                    wearOS3Package.importDataDirectory(folder)
-                    bootLog.record(wearOS3Package.dataFolderStatus, level: wearOS3Package.dataNotImported.isEmpty ? "INFO" : "WARN")
-                }
-            case .failure(let error):
-                bootLog.record("Wear OS 3 data folder selection failed: \(error.localizedDescription)", level: "ERROR")
-            }
-        }
-        .fileImporter(isPresented: $showWearOS3FolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                if let folder = urls.first {
-                    wearOS3Package.importDirectory(folder)
-                    bootLog.record(wearOS3Package.status, level: wearOS3Package.isComplete ? "INFO" : "WARN")
-                }
-            case .failure(let error):
-                bootLog.record("Wear OS 3 folder import failed: \\(error.localizedDescription)", level: "ERROR")
-            }
-        }
         .sheet(isPresented: $showBootLogs) {
             bootLogScreen
                 .preferredColorScheme(.dark)
@@ -547,6 +516,19 @@ struct WearEmulatorView: View {
                         .foregroundStyle(WearPalette.mint)
                 }
                 .buttonStyle(.plain)
+                .fileImporter(isPresented: $showWearOS3FilesImporter,
+                              allowedContentTypes: [.item],
+                              allowsMultipleSelection: true) { result in
+                    switch result {
+                    case .success(let urls):
+                        wearOS3Package.importFiles(urls)
+                        bootLog.record(wearOS3Package.status,
+                                       level: wearOS3Package.isComplete ? "INFO" : "WARN")
+                    case .failure(let error):
+                        bootLog.record("Wear OS 3 file selection failed: \\(error.localizedDescription)",
+                                       level: "ERROR")
+                    }
+                }
 
                 Button {
                     showWearOS3ArchiveImporter = true
@@ -586,6 +568,21 @@ struct WearEmulatorView: View {
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
+                .fileImporter(isPresented: $showWearOS3FolderImporter,
+                              allowedContentTypes: [.folder],
+                              allowsMultipleSelection: false) { result in
+                    switch result {
+                    case .success(let urls):
+                        if let folder = urls.first {
+                            wearOS3Package.importDirectory(folder)
+                            bootLog.record(wearOS3Package.status,
+                                           level: wearOS3Package.isComplete ? "INFO" : "WARN")
+                        }
+                    case .failure(let error):
+                        bootLog.record("Wear OS 3 folder import failed: \\(error.localizedDescription)",
+                                       level: "ERROR")
+                    }
+                }
 
                 Button {
                     showWearOS3DataFolderImporter = true
@@ -598,6 +595,21 @@ struct WearEmulatorView: View {
                         .foregroundStyle(WearPalette.cyan)
                 }
                 .buttonStyle(.plain)
+                .fileImporter(isPresented: $showWearOS3DataFolderImporter,
+                              allowedContentTypes: [.folder],
+                              allowsMultipleSelection: false) { result in
+                    switch result {
+                    case .success(let urls):
+                        if let folder = urls.first {
+                            wearOS3Package.importDataDirectory(folder)
+                            bootLog.record(wearOS3Package.dataFolderStatus,
+                                           level: wearOS3Package.dataNotImported.isEmpty ? "INFO" : "WARN")
+                        }
+                    case .failure(let error):
+                        bootLog.record("Wear OS 3 data folder selection failed: \\(error.localizedDescription)",
+                                       level: "ERROR")
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
