@@ -510,6 +510,11 @@ def inspect_verified_boot(path: Path) -> dict[str, Any]:
             )
         cmdline_tokens.append(token)
 
+    if major_version not in (1, 2):
+        raise InspectionError(f"{path.name}: unsupported Verified Boot schema major_version")
+    if major_version == 1 and not dm_params:
+        raise InspectionError(f"{path.name}: dm-verity v1 requires dm_param entries")
+
     if major_version == 2:
         if dm_params:
             raise InspectionError(f"{path.name}: AVB major_version 2 must not contain dm_param")
@@ -655,6 +660,12 @@ def inspect_package(root: Path) -> dict[str, Any]:
     elif verified_boot["partuuids"]:
         blockers.append(
             "VerifiedBootParams references PARTUUID, but system.img has no inspectable GPT"
+        )
+
+    encryption_key_format = report["disks"]["encryptionkey.img"]["format"]
+    if encryption_key_format not in ("raw-ext4", "gpt-raw"):
+        blockers.append(
+            f"encryptionkey.img block-image format is not supported: {encryption_key_format}"
         )
 
     if not report["verified_boot"]["kernel_cmdline_tokens"]:
