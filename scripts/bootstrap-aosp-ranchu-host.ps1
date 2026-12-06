@@ -3,6 +3,8 @@ param(
     [string]$AospDir = (Join-Path $HOME "aosp-emu-main-dev"),
     [ValidateRange(1, 128)]
     [int]$SyncJobs = 8,
+    [ValidateRange(1, 512)]
+    [int]$MinimumFreeSpaceGB = 40,
     [switch]$Help
 )
 
@@ -12,7 +14,7 @@ $ErrorActionPreference = "Stop"
 function Show-Usage {
     @"
 Usage:
-  .\scripts\bootstrap-aosp-ranchu-host.ps1 [-AospDir <path>] [-SyncJobs <count>]
+  .\scripts\bootstrap-aosp-ranchu-host.ps1 [-AospDir <path>] [-SyncJobs <count>] [-MinimumFreeSpaceGB <GB>]
 
 Example:
   .\scripts\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\aosp-emu-main-dev" -SyncJobs 8
@@ -34,6 +36,12 @@ if ($Help) {
     exit 0
 }
 
+# Fail early before syncing a large source tree if the host is not ready.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+    throw "Visual Studio Installer (vswhere.exe) was not found. Install Visual Studio 2022 with Desktop development with C++, ATL, MFC and Windows SDK before starting the AOSP sync."
+}
+
 foreach ($commandName in @("repo", "git", "python")) {
     if (-not (Get-Command $commandName -ErrorAction SilentlyContinue)) {
         throw "Required command not found on PATH: $commandName"
@@ -44,6 +52,13 @@ $AospDir = [System.IO.Path]::GetFullPath(
     [Environment]::ExpandEnvironmentVariables($AospDir)
 )
 New-Item -ItemType Directory -Force -Path $AospDir | Out-Null
+
+$driveRoot = [System.IO.Path]::GetPathRoot($AospDir)
+$drive = [System.IO.DriveInfo]::new($driveRoot)
+$freeGB = [math]::Round($drive.AvailableFreeSpace / 1GB, 1)
+if ($freeGB -lt $MinimumFreeSpaceGB) {
+    throw "Only $freeGB GB are free on $driveRoot; at least $MinimumFreeSpaceGB GB are required by this safety preflight. No AOSP sync was started. Choose a drive with more space or explicitly adjust -MinimumFreeSpaceGB after checking the actual build requirements."
+}
 
 $RepoMetadata = Join-Path $AospDir ".repo"
 if (-not (Test-Path -LiteralPath $RepoMetadata -PathType Container)) {
