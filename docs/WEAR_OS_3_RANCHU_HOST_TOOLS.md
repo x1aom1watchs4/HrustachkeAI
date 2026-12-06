@@ -100,3 +100,35 @@ py scripts\probe-wearos3-avd.py --avd WearOS3_API30_ARM64
 ```
 
 To test the AOSP-built frontend, add `--emulator "$HOME\aosp-emu-main-dev\external\qemu\objs\distribution\emulator\emulator.exe"`. The AVD still uses the local SDK image, so also supply `--sdk-root "$env:LOCALAPPDATA\Android\Sdk"` when it is not already set in the environment.
+
+## 6. Running without Android Studio: what the research confirms
+
+Android Studio is only a front end for creating and managing AVD definitions. The emulator itself can be started from the command line with an existing AVD. The current user's AVD is already registered when `ANDROID_AVD_HOME` points to its directory, so Studio is not needed just to list or launch that existing AVD.
+
+However, the observed error:
+
+```text
+Avd's CPU Architecture 'arm64' is not supported by the QEMU2 emulator on x86_64 host.
+```
+
+is an explicit host/guest architecture rejection by the installed Android Emulator launcher. Changing the AVD name, screen size, RAM, or image folder cannot remove that restriction. The ARM64 image itself is not thereby shown to be corrupt.
+
+The AOSP emulator source documentation confirms that the Android Emulator is more than a standalone QEMU executable: the launcher translates AVD settings into arguments for a QEMU2 engine, and the distribution includes host libraries, graphics backends, launchers, and architecture-specific engines. Therefore, simply copying a random `qemu-system-aarch64.exe` into the SDK is not a valid fix.
+
+Official references reviewed:
+
+- AOSP emulator architecture and build pipeline: https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/DEVELOPMENT.md
+- AOSP Windows build prerequisites and source checkout: https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/docs/WINDOWS-DEV.md
+- Android Emulator command-line and AVD image layout: https://developer.android.com/studio/run/emulator-commandline
+- AOSP source layout notes describing the Ranchu QEMU engine and its integration: https://android.googlesource.com/platform/external/qemu/+/main/docs/DEVELOPMENT.TXT
+
+A YouTube search did not surface a verified walkthrough for this exact combination (Wear OS 3 API 30 ARM64 guest on a Windows x86_64 host). Generic Android emulator videos usually assume a guest ABI supported by the host and do not address this cross-architecture blocker.
+
+### Practical no-Studio direction
+
+The next engineering experiment is to test the AOSP ARM64 Ranchu engine directly, without depending on Android Studio's Device Manager. This requires a complete, matching AOSP emulator distribution and a correctly assembled Ranchu machine command line. The AOSP launcher normally supplies that command line from AVD metadata; bypassing the launcher means reproducing those device, storage, boot, and graphics arguments explicitly.
+
+This is not yet implemented or validated in this repository. In particular, a generic upstream QEMU `virt` machine is not a substitute for Android's Ranchu board, and a successful QEMU process start is not proof of Android boot. The acceptance gate remains `sys.boot_completed=1`, zygote, system_server, and a captured guest framebuffer.
+
+The current Windows computer previously reported only about 25 GB free on D:, and no Visual Studio Installer. The documented native AOSP Windows build requires Visual Studio 2022 C++ components and a full source sync. Do not start that large build on this host until the available disk space and toolchain are adequate. A remote build runner is a possible future route, but its storage/runtime limits must be tested before promising a distributable binary.
+
