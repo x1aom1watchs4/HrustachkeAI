@@ -145,7 +145,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 root,
                 Path(temp) / "serial.log",
                 memory="1536M",
-                system_as_root=False,
+                system_as_root=True,
             )
 
         cmdline = command[command.index("-append") + 1]
