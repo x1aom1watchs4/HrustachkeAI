@@ -93,7 +93,7 @@ The native Windows build requires the Android Emulator development toolchain, in
 
 Official AOSP Windows setup instructions: https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/WINDOWS-DEV.md
 
-After the AVD is created in Android Studio Device Manager, run the probe from PowerShell:
+With the existing AVD registered, run the probe from PowerShell; Android Studio does not need to be open:
 
 ```powershell
 py scripts\probe-wearos3-avd.py --avd WearOS3_API30_ARM64
@@ -124,14 +124,12 @@ Official references reviewed:
 
 A YouTube search did not surface a verified walkthrough for this exact combination (Wear OS 3 API 30 ARM64 guest on a Windows x86_64 host). Generic Android emulator videos usually assume a guest ABI supported by the host and do not address this cross-architecture blocker.
 
-### Practical no-Studio direction
-
 ### Verified source-level blocker
 
 The exact fatal is emitted by the AOSP launcher itself. In `android/emulator/main-emulator.cpp`, the `__x86_64__` build has a guard that rejects `arm64` guests when the AVD API level is 28 or higher. In the same file, the `getQemuArch()` table maps ARM64 to `aarch64` only in the `__aarch64__` host section, not in the `__x86_64__` section. That is why changing AVD settings or adding launcher flags cannot fix the user's API 30 / ARM64 / x86_64 combination.
 
 Source locations:
-- [ARM64/API 28+ host rejection](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp#1047)
+- [ARM64/API 28+ host rejection](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp#1054)
 - [Host-specific QEMU architecture mapping](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emulator/main-emulator.cpp#1252)
 - [AOSP emulator build and distribution layout](https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/DEVELOPMENT.md)
 
