@@ -47,13 +47,18 @@ def build_kernel_cmdline(
         "earlycon=pl011,mmio32,0x09000000",
     ]
 
-    if system_as_root:
+    scheme = verified_boot.get("scheme", "none")
+    # AVB v2 SDK images use a dynamic super partition. Their first-stage
+    # initramfs must remain active to discover/map logical partitions; the
+    # legacy system-as-root flags below are only valid for dm-verity v1.
+    use_legacy_dm_verity = scheme == "dm-verity-v1"
+    if system_as_root and use_legacy_dm_verity:
         tokens.extend(("skip_initramfs", "rootwait", "ro", "init=/init"))
 
     verified_tokens = verified_boot.get("kernel_cmdline_tokens", [])
     if verified_tokens:
         tokens.extend(verified_tokens)
-    elif system_as_root:
+    elif system_as_root and use_legacy_dm_verity:
         # Match the AOSP fallback only when no dm-verity root is supplied.
         tokens.append("root=/dev/vda1")
     # For an initramfs boot, leave root selection to the initramfs.
