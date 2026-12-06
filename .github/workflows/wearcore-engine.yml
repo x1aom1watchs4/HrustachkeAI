@@ -15,6 +15,11 @@ on:
       - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "engine/qemu/goldfish_ranchu.c"
+      - "scripts/test-qemu-aarch64-ranchu.py"
+      - "scripts/inspect-wearos3-boot-inputs.py"
+      - "tests/test_wearos3_boot_inputs.py"
+      - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
       - "scripts/test-qemu-aarch64-goldfish-pipe.py"
       - "scripts/test-qemu-goldfish-pipe-v2.py"
       - "engine/qemu/goldfish_legacy_pipe.c"
@@ -59,6 +64,11 @@ on:
       - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "engine/qemu/goldfish_ranchu.c"
+      - "scripts/test-qemu-aarch64-ranchu.py"
+      - "scripts/inspect-wearos3-boot-inputs.py"
+      - "tests/test_wearos3_boot_inputs.py"
+      - "docs/WEAR_OS_3_RANCHU_MACHINE.md"
       - "scripts/test-qemu-aarch64-goldfish-pipe.py"
       - "scripts/test-qemu-goldfish-pipe-v2.py"
       - "engine/qemu/goldfish_legacy_pipe.c"
@@ -177,7 +187,10 @@ jobs:
             scripts/integrate-qemu-goldfish.py \
             scripts/audit-qemu-ranchu-port.py \
             scripts/test-qemu-aarch64-goldfish-pipe.py \
-            scripts/test-qemu-goldfish-pipe-v2.py
+            scripts/test-qemu-goldfish-pipe-v2.py \
+            scripts/test-qemu-aarch64-ranchu.py
+            scripts/inspect-wearos3-boot-inputs.py \
+            tests/test_wearos3_boot_inputs.py
 
       - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
         run: |
@@ -399,6 +412,9 @@ jobs:
 
       - name: Validate Wear guest package inspection tool
         run: python3 scripts/test-inspect-wear-guest.py
+
+      - name: Validate Wear OS 3 Ranchu boot input inspector
+        run: python3 tests/test_wearos3_boot_inputs.py
 
       - name: Validate Goldfish NAND image packer
         run: python3 scripts/test-pack-goldfish-nand.py
