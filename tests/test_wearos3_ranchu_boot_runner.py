@@ -208,6 +208,32 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertTrue(any("id=system" in item and "readonly=on" in item
                             for item in command if item.startswith("if=none,id=")))
 
+    def test_summarizes_guest_virtio_block_devices_in_linux_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            serial_log = Path(temp) / "ranchu-serial.log"
+            serial_log.write_text(
+                "\\n".join([
+                    "virtio_blk virtio0: [vda] 1024 512-byte logical blocks",
+                    "virtio_blk virtio1: [vdb] 1024 512-byte logical blocks",
+                    "virtio_blk virtio2: [vdc] 1024 512-byte logical blocks",
+                    "virtio_blk virtio3: [vdd] 1024 512-byte logical blocks",
+                    "virtio_blk virtio4: [vde] 1024 512-byte logical blocks",
+                ]),
+                encoding="utf-8",
+            )
+            result = MODULE.summarize_serial_log(serial_log)
+
+        self.assertEqual(
+            result["virtio_block_devices"],
+            [
+                {"virtio_index": 0, "guest_device": "vda"},
+                {"virtio_index": 1, "guest_device": "vdb"},
+                {"virtio_index": 2, "guest_device": "vdc"},
+                {"virtio_index": 3, "guest_device": "vdd"},
+                {"virtio_index": 4, "guest_device": "vde"},
+            ],
+        )
+
     def test_keeps_qemu_host_output_separate_from_guest_uart(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
