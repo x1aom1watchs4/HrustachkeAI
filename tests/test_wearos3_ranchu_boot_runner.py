@@ -96,10 +96,11 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertEqual(metadata["system_format"], "gpt-raw")
 
         drive_args = [item for item in command if item.startswith("if=none,id=")]
-        self.assertEqual(len(drive_args), 3)
+        self.assertEqual(len(drive_args), 4)
         self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=vendor" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=userdata" in item and "readonly=off" in item for item in drive_args))
+        self.assertTrue(any("id=encryptionkey" in item and "readonly=on" in item for item in drive_args))
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
