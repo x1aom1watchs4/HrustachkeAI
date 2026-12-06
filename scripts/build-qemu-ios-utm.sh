@@ -135,7 +135,7 @@ otool -L "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/qemu-depende
 otool -L "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/qemu-dependencies.txt"
 shasum -a 256 "$artifact_dir/libqemu-arm-softmmu.dylib" > "$artifact_dir/SHA256SUMS"
 shasum -a 256 "$artifact_dir/aarch64-probe/libqemu-aarch64-softmmu.dylib" > "$artifact_dir/aarch64-probe/SHA256SUMS"
-printf 'UTM commit: %s\\nQEMU targets: arm-softmmu,aarch64-softmmu\\nHost architecture: arm64\\nAArch64 status: linked; probe only, not integrated into app\\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
+printf 'UTM commit: %s\nQEMU targets: arm-softmmu,aarch64-softmmu\nHost architecture: arm64\nAArch64 status: linked; probe only, not integrated into app\n' "$UTM_COMMIT" > "$artifact_dir/BUILD-MANIFEST.txt"
 
 echo "Build completed. Shared libraries in the iOS sysroot:"
 find "$sysroot_dir/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort
@@ -145,4 +145,4 @@ find "$sysroot_dir" -type f -iname '*qemu*' -print | sort || true
 echo
 echo "Sysroot: $sysroot_dir"
 echo "Build dir: $build_dir"
-echo "The Goldfish machine sources were injected into the UTM QEMU 10.0.12 build. The resulting ARM32 runtime is not yet linked into the app/IPA."
+echo "The Goldfish machine sources were injected into UTM QEMU 10.0.12. ARM32 is packaged for the existing API 20 path; AArch64 is retained as a raw link probe only and is not integrated into the app/IPA."
