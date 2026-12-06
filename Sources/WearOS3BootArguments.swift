@@ -63,21 +63,21 @@ enum WearOS3BootArguments {
         var dmParams: [String] = []
         var kernelParams: [String] = []
 
-        for (index, rawLine) in text.components(separatedBy: .newlines).enumerated() {
+        for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty, !line.hasPrefix("#"), !line.hasPrefix("//"),
                   let colon = line.firstIndex(of: ":") else {
                 continue
             }
 
-            let key = line[..<colon].trimmingCharacters(in: .whitespacesAndNewlines)
-            let rawValue = line[line.index(after: colon)...]
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawValue = String(line[line.index(after: colon)...])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
             switch key {
             case "major_version":
-                let value = rawValue.split(separator: "#", maxSplits: 1).first?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let value = String(rawValue.split(separator: "#", maxSplits: 1).first ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let parsed = Int(value) else {
                     throw BootArgumentError.unsupportedMajorVersion
                 }
@@ -102,7 +102,6 @@ enum WearOS3BootArguments {
                 continue
             }
 
-            _ = index // Keep source line numbering stable while parsing.
         }
 
         guard !dmParams.isEmpty else {
@@ -128,7 +127,7 @@ enum WearOS3BootArguments {
 
         for deviceIndex in [8, 9] {
             let device = dmParams[deviceIndex]
-            let expression = #"^PARTUUID=[0-9a-fA-F-]{36}$"#
+            let expression = #"^PARTUUID=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"#
             guard device.range(of: expression, options: .regularExpression) != nil else {
                 throw BootArgumentError.invalidDevicePARTUUID
             }
