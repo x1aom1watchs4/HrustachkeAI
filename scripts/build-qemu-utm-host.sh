@@ -31,6 +31,7 @@ fi
 
 python3 "$ROOT/scripts/integrate-qemu-goldfish.py" "$SRC" "$ROOT"
 python3 "$ROOT/scripts/audit-qemu-ranchu-port.py" "$SRC"
+python3 -m py_compile "$ROOT/scripts/test-qemu-aarch64-ranchu.py"
 
 mkdir -p "$OUT"
 cd "$OUT"
@@ -80,6 +81,7 @@ fi
 python3 "$ROOT/scripts/test-qemu-aarch64-virtio-blk.py" "$QEMU_AARCH64"
 python3 "$ROOT/scripts/test-qemu-aarch64-goldfish-battery.py" "$QEMU_AARCH64"
 python3 "$ROOT/scripts/test-qemu-aarch64-goldfish-pipe.py" "$QEMU_AARCH64"
+python3 "$ROOT/scripts/test-qemu-aarch64-ranchu.py" "$QEMU_AARCH64"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe-v2.py" "$QEMU_ARM"
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU_ARM"
@@ -89,5 +91,5 @@ python3 "$ROOT/scripts/test-qemu-goldfish-mmc.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-goldfish-pipe.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-qmp-unix.py" "$QEMU_ARM"
 
-echo "PASS: UTM QEMU 10.0.12 ARM Goldfish qtests and AArch64 virt baseline smoke test."
-echo "LIMITATION: AArch64 virt is only a generic board baseline, not the Android Ranchu machine; this Linux host build is not an iOS dylib build, IPA link, or Android guest boot."
+echo "PASS: UTM QEMU 10.0.12 ARM Goldfish qtests and AArch64 Ranchu board initialization smoke test."
+echo "LIMITATION: Ranchu board initialization is verified, but audio/sync devices, full Android host services, Wear OS guest boot, iOS dylib link and IPA packaging are not yet verified."
