@@ -157,7 +157,7 @@ class BootInputInspectionTests(unittest.TestCase):
             path = Path(temp) / "system.img"
             make_gpt_system_image(path, guid)
             with path.open("r+b") as stream:
-                stream.seek(MODULE.SECTOR_SIZE + 24)
+                stream.seek(MODULE.SECTOR_SIZE + 56)
                 stream.write(b"\xff")
             with self.assertRaisesRegex(MODULE.InspectionError, "header CRC mismatch"):
                 MODULE.inspect_gpt(path)
