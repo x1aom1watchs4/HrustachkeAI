@@ -25,12 +25,14 @@ Passing a patcher unit test or finding a Ranchu string in source is not a deskto
 ### 2. iOS QEMU2/Ranchu feasibility — not started
 
 - Identify the minimal AOSP QEMU2 target and Android-specific Ranchu device/glue source needed by the reference boot.
-- Build an iOS ARM64 experimental engine using the project's existing iOS toolchain and software translation mode where required.
+- Confirm the generic `aarch64-softmmu` output from the pinned UTM iOS arm64 build. Its pinned threaded-TCG target list already includes AArch64, but the current package script validates only the ARM32 library.
+- Resolve the source-version gap before integrating Ranchu: the pinned UTM source is QEMU 10.0.12, while the current AOSP emulator `emu-main-dev` source identifies as QEMU 2.12.0. Direct source copying is not assumed to be compatible.
+- Build an iOS ARM64 experimental Ranchu engine using either an explicitly adapted AOSP device layer on UTM QEMU 10, or an AOSP QEMU base with a custom iOS host layer.
 - Audit and replace or disable host-only dependencies (desktop UI, host windowing, desktop graphics, unavailable system APIs, and platform-specific threading/memory assumptions).
 - Keep the existing API 20 ARM32 Goldfish runtime isolated; do not silently route API 30 images through it.
 - Add a dedicated API 30 runtime profile and engine selection only after the new engine can initialize the Ranchu machine.
 
-A generic upstream QEMU `aarch64-softmmu` build is not sufficient by itself: it does not automatically include Android's Ranchu machine and emulator-specific devices.
+The pinned UTM build already requests generic `aarch64-softmmu`, but that target alone does not include Android's Ranchu board and emulator-specific devices. The AOSP Ranchu source also comes from a substantially different QEMU source base, so source/API compatibility must be solved explicitly.
 
 ### 3. Device integration — not started
 
