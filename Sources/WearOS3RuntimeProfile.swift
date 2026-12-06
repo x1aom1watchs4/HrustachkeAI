@@ -1,8 +1,9 @@
 import Foundation
 
 /// Describes the Wear OS 3 / Android 11 ARM64 guest independently from the
-/// legacy API 20 Goldfish profile. This is metadata and a readiness gate only;
-/// it deliberately does not claim that a compatible Ranchu machine is bundled.
+/// legacy API 20 Goldfish profile. The Ranchu board is implemented in the
+/// QEMU source tree; app boot stays gated until its iOS dylib and guest boot
+/// have both been validated.
 enum WearOS3RuntimeProfile {
     static let id = "wear-os-3-api30-arm64"
     static let displayName = "Wear OS 3 • Android 11 • ARM64"
