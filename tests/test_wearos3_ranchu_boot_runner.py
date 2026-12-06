@@ -59,7 +59,9 @@ def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
     userdata = bytearray(4096)
     userdata[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
     (root / "userdata.img").write_bytes(userdata)
-    (root / "encryptionkey.img").write_bytes(b"fixture-encryption-key")
+    encryption_key = bytearray(4096)
+    encryption_key[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+    (root / "encryptionkey.img").write_bytes(encryption_key)
     (root / "VerifiedBootParams.textproto").write_text(
         make_verified_boot(system_guid), encoding="utf-8"
     )
