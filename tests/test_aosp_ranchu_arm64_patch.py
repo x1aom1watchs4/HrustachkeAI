@@ -53,6 +53,14 @@ class RanchuArm64PatchTests(unittest.TestCase):
         self.assertFalse(changed_twice)
         self.assertEqual(once, twice)
 
+    def test_partial_patch_is_rejected(self) -> None:
+        partial = AOSP_FIXTURE.replace(
+            '{"x86", "i386", "x86_64"},',
+            '{"arm64", "aarch64", "aarch64"},\n    {"x86", "i386", "x86_64"},',
+        )
+        with self.assertRaises(PATCH.PatchError):
+            PATCH.transform_source(partial)
+
     def test_unrecognized_source_is_not_modified(self) -> None:
         source = "int main() { return 0; }\n"
         with self.assertRaises(PATCH.PatchError):
@@ -70,7 +78,17 @@ class RanchuArm64PatchTests(unittest.TestCase):
             self.assertEqual(backup.read_text(encoding="utf-8"), AOSP_FIXTURE)
             self.assertIn('{"arm64", "aarch64", "aarch64"},', source.read_text(encoding="utf-8"))
             self.assertFalse(PATCH.patch_source(source, apply=True))
+    
+    def test_dry_run_does_not_change_source_or_create_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            qemu = Path(temporary)
+            source = qemu / "android" / "emulator" / "main-emulator.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text(AOSP_FIXTURE, encoding="utf-8")
 
+            self.assertTrue(PATCH.patch_source(source, apply=False))
+            self.assertEqual(source.read_text(encoding="utf-8"), AOSP_FIXTURE)
+            self.assertFalse(source.with_name(source.name + ".wearcore-original").exists())
 
 if __name__ == "__main__":
     unittest.main()
