@@ -6,6 +6,7 @@ import gzip
 import importlib.util
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
 from test_wearos3_boot_inputs import make_gpt_system_image, make_verified_boot
@@ -120,6 +121,38 @@ class RanchuBootCommandTests(unittest.TestCase):
                     root,
                     Path(temp) / "serial.log",
                 )
+
+    def test_keeps_qemu_host_output_separate_from_guest_uart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            serial_log = root / "ranchu-serial.log"
+            report_path = root / "boot-report.json"
+            command = [
+                sys.executable,
+                "-c",
+                (
+                    "import pathlib, sys; "
+                    "pathlib.Path(sys.argv[1]).write_text("
+                    "'Linux version 6.1.0-test\\\\nKernel command line: test', "
+                    "encoding='utf-8'); "
+                    "print('QEMU host diagnostic', flush=True)"
+                ),
+                str(serial_log),
+            ]
+            result = MODULE.run_boot(
+                command,
+                serial_log,
+                timeout_seconds=5,
+                report_path=report_path,
+                metadata={},
+            )
+
+            host_log = root / "qemu-host.log"
+            self.assertTrue(result["linux_banner_seen"])
+            self.assertIn("Kernel command line:", serial_log.read_text(encoding="utf-8"))
+            self.assertIn("QEMU host diagnostic", host_log.read_text(encoding="utf-8"))
+            self.assertEqual(result["qemu_host_log"], str(host_log))
+            self.assertTrue(report_path.is_file())
 
 
 if __name__ == "__main__":
