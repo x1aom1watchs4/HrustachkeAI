@@ -551,8 +551,10 @@ enum WearOS3BootArguments {
         if parsedMajorVersion == 1 {
             tokens.append("dm=\"\(dmParams.joined(separator: " "))\"")
         } else if parsedMajorVersion == 2 {
-            // Matches AOSP Android Emulator's ARM64 image order:
-            // system/cache/userdata/encryptionkey/vendor, no SD card.
+            // AOSP derives this property from the system image's parent.
+            // With no SD card, the ARM64 image table places system fifth at
+            // a003600. The separate encryption-key metadata partition is at
+            // a003c00; these two paths must not be conflated.
             tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
         }
         tokens.append(contentsOf: kernelParams)

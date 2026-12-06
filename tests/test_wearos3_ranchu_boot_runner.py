@@ -129,7 +129,7 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertTrue(metadata["original_images_protected"])
         self.assertEqual(metadata["system_format"], "gpt-raw")
 
-        drive_args = [item for item in command if item.startswith("if=none,id=")]
+        drive_args = [item for item in command if item.startswith("index=")]
         self.assertEqual(len(drive_args), 5)
         self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=cache" in item and "readonly=off" in item for item in drive_args))
@@ -143,12 +143,25 @@ class RanchuBootCommandTests(unittest.TestCase):
         ]
         self.assertEqual(
             device_order,
-            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+            ["vendor", "encryptionkey", "userdata", "cache", "system"],
         )
         self.assertEqual(
             metadata["drive_order"],
+            ["vendor", "encryptionkey", "userdata", "cache", "system"],
+        )
+        self.assertEqual(
+            metadata["guest_block_order"],
             ["system", "cache", "userdata", "encryptionkey", "vendor"],
         )
+        self.assertEqual(metadata["metadata_partition_device"], "vdd")
+        self.assertEqual(metadata["metadata_partition_parent"], "a003c00.virtio_mmio")
+        self.assertEqual(metadata["system_boot_device"], "a003600.virtio_mmio")
+        self.assertEqual(metadata["androidboot_boot_devices"], "a003600.virtio_mmio")
+        drive_indexes = [
+            item.split("index=", 1)[1].split(",", 1)[0]
+            for item in drive_args
+        ]
+        self.assertEqual(drive_indexes, ["0", "1", "2", "3", "4"])
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
