@@ -15,6 +15,11 @@ on:
       - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "scripts/test-qemu-aarch64-goldfish-pipe.py"
+      - "scripts/test-qemu-goldfish-pipe-v2.py"
+      - "engine/qemu/goldfish_legacy_pipe.c"
+      - "engine/qemu/goldfish_legacy_pipe.h"
+      - "docs/GOLDFISH_PIPE_V2_BRINGUP.md"
       - "scripts/test-qemu-aarch64-goldfish-battery.py"
       - "engine/qemu/goldfish_ranchu_battery.c"
       - "engine/qemu/goldfish_ranchu_battery.h"
@@ -54,6 +59,11 @@ on:
       - "scripts/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
+      - "scripts/test-qemu-aarch64-goldfish-pipe.py"
+      - "scripts/test-qemu-goldfish-pipe-v2.py"
+      - "engine/qemu/goldfish_legacy_pipe.c"
+      - "engine/qemu/goldfish_legacy_pipe.h"
+      - "docs/GOLDFISH_PIPE_V2_BRINGUP.md"
       - "scripts/test-qemu-aarch64-goldfish-battery.py"
       - "engine/qemu/goldfish_ranchu_battery.c"
       - "engine/qemu/goldfish_ranchu_battery.h"
@@ -160,6 +170,14 @@ jobs:
 
       - name: Test QEMU 9.2 and 10 property-array migration
         run: python3 scripts/test-qemu-goldfish-property-api.py
+
+      - name: Validate Ranchu and Goldfish Python integration scripts
+        run: |
+          python3 -m py_compile \
+            scripts/integrate-qemu-goldfish.py \
+            scripts/audit-qemu-ranchu-port.py \
+            scripts/test-qemu-aarch64-goldfish-pipe.py \
+            scripts/test-qemu-goldfish-pipe-v2.py
 
       - name: Build UTM QEMU 10.0.12 ARM Goldfish plus AArch64 virt baseline
         run: |
