@@ -78,6 +78,7 @@ if [[ "$aarch64_smoke_status" -ne 124 && "$aarch64_smoke_status" -ne 0 ]]; then
 fi
 
 python3 "$ROOT/scripts/test-qemu-aarch64-virtio-blk.py" "$QEMU_AARCH64"
+python3 "$ROOT/scripts/test-qemu-aarch64-goldfish-battery.py" "$QEMU_AARCH64"
 
 python3 "$ROOT/scripts/test-qemu-goldfish-bus.py" "$QEMU_ARM"
 python3 "$ROOT/scripts/test-qemu-goldfish-battery.py" "$QEMU_ARM"

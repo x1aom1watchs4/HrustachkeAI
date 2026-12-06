@@ -50,6 +50,8 @@ static uint64_t goldfish_ranchu_battery_read(void *opaque, hwaddr offset,
     GoldfishRanchuBatteryState *s = opaque;
     uint32_t pending;
 
+    (void)size;
+
     switch (offset) {
     case REG_INT_STATUS:
         pending = s->int_status & s->int_enable & INT_VALID_MASK;
@@ -101,6 +103,7 @@ static void goldfish_ranchu_battery_write(void *opaque, hwaddr offset,
 {
     GoldfishRanchuBatteryState *s = opaque;
 
+    (void)size;
     switch (offset) {
     case REG_INT_ENABLE:
         s->int_enable = value & INT_VALID_MASK;
@@ -141,6 +144,7 @@ static void goldfish_ranchu_battery_realize(DeviceState *dev, Error **errp)
 {
     GoldfishRanchuBatteryState *s = GOLDFISH_RANCHU_BATTERY(dev);
 
+    (void)errp;
     memory_region_init_io(&s->iomem, OBJECT(s), &goldfish_ranchu_battery_ops,
                           s, TYPE_GOLDFISH_RANCHU_BATTERY, 0x1000);
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
