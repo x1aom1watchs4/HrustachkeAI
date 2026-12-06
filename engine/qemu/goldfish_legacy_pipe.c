@@ -646,6 +646,400 @@ static void pipe_access_params(GoldfishLegacyPipeState *s)
     s->address = old_address;
 }
 
+
+/* Ranchu / Goldfish pipe v2 shared-buffer ABI. */
+typedef struct GoldfishPipeV2OpenParams {
+    uint64_t command_buffer_ptr;
+    uint32_t rw_params_max_count;
+    uint32_t reserved;
+} GoldfishPipeV2OpenParams;
+
+typedef struct GoldfishPipeV2CommandHeader {
+    int32_t cmd;
+    int32_t id;
+    int32_t status;
+    int32_t reserved;
+    uint32_t buffers_count;
+    int32_t consumed_size;
+} GoldfishPipeV2CommandHeader;
+
+typedef struct GoldfishPipeV2SignalledEntry {
+    uint32_t id;
+    uint32_t flags;
+} GoldfishPipeV2SignalledEntry;
+
+static GoldfishPipeChannel *pipe_v2_find(GoldfishLegacyPipeState *s,
+                                         uint32_t id)
+{
+    GoldfishPipeChannel *p;
+
+    for (p = s->pipes; p; p = p->next) {
+        if (p->v2 && p->channel == id) {
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static void pipe_v2_write_result(GoldfishPipeChannel *p, int32_t status,
+                                 int32_t consumed_size)
+{
+    pipe_guest_copy(p->v2_command_buffer +
+                    offsetof(GoldfishPipeV2CommandHeader, status),
+                    &status, sizeof(status), true);
+    pipe_guest_copy(p->v2_command_buffer +
+                    offsetof(GoldfishPipeV2CommandHeader, consumed_size),
+                    &consumed_size, sizeof(consumed_size), true);
+}
+
+static int pipe_v2_open(GoldfishLegacyPipeState *s, uint32_t id)
+{
+    GoldfishPipeV2OpenParams params = { 0 };
+    GoldfishPipeV2CommandHeader header = { 0 };
+    GoldfishPipeChannel *p;
+
+    if (!s->open_buffer_addr ||
+        !pipe_guest_copy(s->open_buffer_addr, &params, sizeof(params), false) ||
+        !params.command_buffer_ptr ||
+        params.rw_params_max_count == 0 ||
+        params.rw_params_max_count > PIPE_V2_MAX_BUFFERS ||
+        !pipe_guest_copy(params.command_buffer_ptr, &header, sizeof(header), false)) {
+        return PIPE_ERROR_INVAL;
+    }
+    if (header.cmd != PIPE_CMD_OPEN || header.id != (int32_t)id) {
+        int32_t error = PIPE_ERROR_INVAL;
+        pipe_guest_copy(params.command_buffer_ptr +
+                        offsetof(GoldfishPipeV2CommandHeader, status),
+                        &error, sizeof(error), true);
+        return error;
+    }
+    if (pipe_v2_find(s, id)) {
+        int32_t error = PIPE_ERROR_INVAL;
+        pipe_guest_copy(params.command_buffer_ptr +
+                        offsetof(GoldfishPipeV2CommandHeader, status),
+                        &error, sizeof(error), true);
+        return error;
+    }
+
+    p = g_new0(GoldfishPipeChannel, 1);
+    p->channel = id;
+    p->owner = s;
+    p->service = SERVICE_CONNECTOR;
+    p->v2 = true;
+    p->v2_command_buffer = params.command_buffer_ptr;
+    p->v2_max_buffers = params.rw_params_max_count;
+    p->next = s->pipes;
+    s->pipes = p;
+
+    pipe_v2_write_result(p, 0, 0);
+    return 0;
+}
+
+static int pipe_v2_transfer_group(GoldfishLegacyPipeState *s,
+                                  GoldfishPipeChannel *p,
+                                  const uint64_t *addresses,
+                                  const uint32_t *sizes,
+                                  uint32_t first, uint32_t last,
+                                  bool guest_to_pipe,
+                                  uint32_t *consumed)
+{
+    uint32_t i;
+
+    for (i = first; i < last; ++i) {
+        uint8_t *buffer;
+        int result;
+
+        if (sizes[i] == 0 || sizes[i] > PIPE_BUFFER_LIMIT ||
+            *consumed > PIPE_BUFFER_LIMIT - sizes[i]) {
+            return PIPE_ERROR_INVAL;
+        }
+        buffer = g_malloc(sizes[i]);
+        if (guest_to_pipe) {
+            if (!pipe_guest_copy(addresses[i], buffer, sizes[i], false)) {
+                g_free(buffer);
+                return PIPE_ERROR_IO;
+            }
+            result = pipe_send(s, p, buffer, sizes[i]);
+        } else {
+            result = pipe_recv(s, p, buffer, sizes[i]);
+            if (result > 0 &&
+                !pipe_guest_copy(addresses[i], buffer, result, true)) {
+                g_free(buffer);
+                return PIPE_ERROR_IO;
+            }
+        }
+        g_free(buffer);
+
+        if (result < 0) {
+            return result;
+        }
+        if ((uint32_t)result > sizes[i]) {
+            return PIPE_ERROR_IO;
+        }
+        *consumed += result;
+        if ((uint32_t)result < sizes[i]) {
+            break;
+        }
+    }
+    return 0;
+}
+
+static void pipe_v2_command(GoldfishLegacyPipeState *s, uint32_t id)
+{
+    GoldfishPipeChannel *p = pipe_v2_find(s, id);
+    GoldfishPipeV2CommandHeader header = { 0 };
+    uint64_t addresses[PIPE_V2_MAX_BUFFERS];
+    uint32_t sizes[PIPE_V2_MAX_BUFFERS];
+    uint64_t address_array;
+    uint64_t size_array;
+    uint64_t read_index_address;
+    uint32_t read_index = 0;
+    uint32_t consumed = 0;
+    uint32_t i;
+    int status = PIPE_ERROR_INVAL;
+
+    if (!p || !pipe_guest_copy(p->v2_command_buffer, &header,
+                               sizeof(header), false) ||
+        header.id != (int32_t)id || header.cmd == PIPE_CMD_OPEN) {
+        if (p) {
+            pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+        }
+        return;
+    }
+    if (p->closed && header.cmd != PIPE_CMD_CLOSE) {
+        pipe_v2_write_result(p, PIPE_ERROR_IO, 0);
+        return;
+    }
+
+    switch (header.cmd) {
+    case PIPE_CMD_CLOSE: {
+        GoldfishPipeChannel **link = &s->pipes;
+        while (*link && *link != p) {
+            link = &(*link)->next;
+        }
+        if (*link == p) {
+            *link = p->next;
+        }
+        pipe_remove_waked(s, p);
+        pipe_v2_write_result(p, 0, 0);
+        pipe_channel_free(p);
+        return;
+    }
+    case PIPE_CMD_POLL:
+        status = pipe_poll(p);
+        pipe_v2_write_result(p, status, 0);
+        return;
+    case PIPE_CMD_WAKE_ON_READ:
+        p->wanted |= PIPE_WAKE_READ;
+        if (pipe_poll(p) & PIPE_POLL_IN) {
+            pipe_wake(s, p, PIPE_WAKE_READ);
+        }
+        pipe_v2_write_result(p, 0, 0);
+        return;
+    case PIPE_CMD_WAKE_ON_WRITE:
+        p->wanted |= PIPE_WAKE_WRITE;
+        if (pipe_poll(p) & PIPE_POLL_OUT) {
+            pipe_wake(s, p, PIPE_WAKE_WRITE);
+        }
+        pipe_v2_write_result(p, 0, 0);
+        return;
+    case PIPE_CMD_WAKE_ON_DONE_IO:
+        pipe_v2_write_result(p, 0, 0);
+        return;
+    case PIPE_CMD_DMA_MAPHOST:
+    case PIPE_CMD_DMA_UNMAPHOST:
+        /* DMA pinning is deliberately not advertised as implemented. */
+        pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+        return;
+    case PIPE_CMD_WRITE_BUFFER:
+    case PIPE_CMD_READ_BUFFER:
+    case PIPE_CMD_CALL:
+        break;
+    default:
+        pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+        return;
+    }
+
+    if (header.buffers_count == 0 ||
+        header.buffers_count > p->v2_max_buffers ||
+        header.buffers_count > PIPE_V2_MAX_BUFFERS) {
+        pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+        return;
+    }
+
+    address_array = p->v2_command_buffer +
+                    sizeof(GoldfishPipeV2CommandHeader);
+    size_array = address_array +
+                 (uint64_t)p->v2_max_buffers * sizeof(uint64_t);
+    read_index_address = size_array +
+                         (uint64_t)p->v2_max_buffers * sizeof(uint32_t);
+    if (!pipe_guest_copy(address_array, addresses,
+                         header.buffers_count * sizeof(addresses[0]), false) ||
+        !pipe_guest_copy(size_array, sizes,
+                         header.buffers_count * sizeof(sizes[0]), false)) {
+        pipe_v2_write_result(p, PIPE_ERROR_IO, 0);
+        return;
+    }
+    for (i = 0; i < header.buffers_count; ++i) {
+        if (!addresses[i] || sizes[i] == 0 ||
+            sizes[i] > PIPE_BUFFER_LIMIT) {
+            pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+            return;
+        }
+    }
+
+    if (header.cmd == PIPE_CMD_CALL) {
+        if (!pipe_guest_copy(read_index_address, &read_index,
+                             sizeof(read_index), false) ||
+            read_index > header.buffers_count) {
+            pipe_v2_write_result(p, PIPE_ERROR_INVAL, 0);
+            return;
+        }
+        status = pipe_v2_transfer_group(s, p, addresses, sizes, 0,
+                                        read_index, true, &consumed);
+        if (status >= 0 && read_index < header.buffers_count) {
+            status = pipe_v2_transfer_group(s, p, addresses, sizes,
+                                            read_index,
+                                            header.buffers_count,
+                                            false, &consumed);
+        }
+        pipe_v2_write_result(p, consumed ? 0 : status, consumed);
+        return;
+    }
+
+    if (header.cmd == PIPE_CMD_WRITE_BUFFER) {
+        status = pipe_v2_transfer_group(s, p, addresses, sizes, 0,
+                                        header.buffers_count, true,
+                                        &consumed);
+    } else {
+        status = pipe_v2_transfer_group(s, p, addresses, sizes, 0,
+                                        header.buffers_count, false,
+                                        &consumed);
+    }
+    pipe_v2_write_result(p, status < 0 ? status : 0, consumed);
+}
+
+static int pipe_v2_get_signalled(GoldfishLegacyPipeState *s)
+{
+    GoldfishPipeV2SignalledEntry *entries;
+    GoldfishPipeChannel *p;
+    uint32_t count = 0;
+    uint32_t i;
+
+    if (!s->signalled_buffer_addr || !s->signalled_buffer_count) {
+        return 0;
+    }
+    entries = g_new0(GoldfishPipeV2SignalledEntry,
+                     s->signalled_buffer_count);
+    for (p = s->signaled_head;
+         p && count < s->signalled_buffer_count;
+         p = p->next_waked) {
+        entries[count].id = (uint32_t)p->channel;
+        entries[count].flags = p->wake_flags;
+        ++count;
+    }
+    if (count &&
+        !pipe_guest_copy(s->signalled_buffer_addr, entries,
+                         count * sizeof(entries[0]), true)) {
+        g_free(entries);
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "goldfish-pipe: cannot write v2 signalled buffer\n");
+        return 0;
+    }
+    g_free(entries);
+
+    for (i = 0; i < count; ++i) {
+        p = s->signaled_head;
+        s->signaled_head = p->next_waked;
+        p->next_waked = NULL;
+        p->queued = false;
+        p->wake_flags = 0;
+    }
+    if (!s->signaled_head) {
+        s->signaled_tail = NULL;
+    }
+    pipe_update_irq(s);
+    return count;
+}
+
+static void pipe_v2_clear_channels(GoldfishLegacyPipeState *s)
+{
+    GoldfishPipeChannel *p = s->pipes;
+    while (p) {
+        GoldfishPipeChannel *next = p->next;
+        pipe_channel_free(p);
+        p = next;
+    }
+    s->pipes = NULL;
+    s->signaled_head = NULL;
+    s->signaled_tail = NULL;
+    s->status = 0;
+    s->channel = 0;
+    s->wakes = 0;
+    qemu_set_irq(s->irq, 0);
+}
+
+static uint32_t pipe_v2_negotiate(GoldfishLegacyPipeState *s)
+{
+    pipe_v2_clear_channels(s);
+    s->open_buffer_addr = 0;
+    s->signalled_buffer_addr = 0;
+    s->signalled_buffer_count = 0;
+    s->device_version = s->driver_version_written &&
+                        s->driver_version >= PIPE_DEVICE_VERSION_V2
+                            ? PIPE_DEVICE_VERSION_V2
+                            : PIPE_DEVICE_VERSION_V1;
+    return s->device_version;
+}
+
+static void pipe_v2_write_register(GoldfishLegacyPipeState *s,
+                                   hwaddr offset, uint64_t value)
+{
+    switch (offset) {
+    case REG_VERSION:
+        s->driver_version = value;
+        s->driver_version_written = true;
+        break;
+    case REG_SIGNAL_BUFFER_HIGH:
+        s->signalled_buffer_addr =
+            (s->signalled_buffer_addr & UINT64_C(0xffffffff)) |
+            ((uint64_t)(uint32_t)value << 32);
+        break;
+    case REG_SIGNAL_BUFFER:
+        s->signalled_buffer_addr =
+            (s->signalled_buffer_addr & UINT64_C(0xffffffff00000000)) |
+            (uint32_t)value;
+        break;
+    case REG_SIGNAL_BUFFER_COUNT:
+        s->signalled_buffer_count = MIN((uint32_t)value, 4096U);
+        break;
+    case REG_OPEN_BUFFER_HIGH:
+        s->open_buffer_addr =
+            (s->open_buffer_addr & UINT64_C(0xffffffff)) |
+            ((uint64_t)(uint32_t)value << 32);
+        break;
+    case REG_OPEN_BUFFER:
+        s->open_buffer_addr =
+            (s->open_buffer_addr & UINT64_C(0xffffffff00000000)) |
+            (uint32_t)value;
+        break;
+    case REG_COMMAND: {
+        uint32_t id = value;
+        if (pipe_v2_find(s, id)) {
+            pipe_v2_command(s, id);
+        } else {
+            pipe_v2_open(s, id);
+        }
+        break;
+    }
+    default:
+        qemu_log_mask(LOG_UNIMP,
+                      "goldfish-pipe-v2: write at 0x%" HWADDR_PRIx "\n",
+                      offset);
+        break;
+    }
+}
+
 static uint64_t goldfish_pipe_read(void *opaque, hwaddr offset,
                                    unsigned size)
 {
