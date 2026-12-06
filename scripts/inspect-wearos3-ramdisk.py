@@ -52,10 +52,15 @@ def read_newc(path: Path) -> tuple[str, list[dict[str, Any]], dict[str, bytes]]:
     if path.stat().st_size > MAX_RAMDISK_BYTES:
         raise RamdiskError("ramdisk exceeds the configured diagnostic size limit")
 
-    raw = path.read_bytes()
-    compressed = raw.startswith(b"\x1f\x8b")
+    compressed = False
     try:
-        archive = gzip.decompress(raw) if compressed else raw
+        with path.open("rb") as source:
+            compressed = source.read(2) == b"\x1f\x8b"
+        if compressed:
+            with gzip.open(path, "rb") as source:
+                archive = source.read(MAX_RAMDISK_BYTES + 1)
+        else:
+            archive = path.read_bytes()
     except (OSError, EOFError) as exc:
         raise RamdiskError(f"ramdisk gzip decompression failed: {exc}") from exc
     if len(archive) > MAX_RAMDISK_BYTES:
@@ -113,10 +118,13 @@ def read_newc(path: Path) -> tuple[str, list[dict[str, Any]], dict[str, bytes]]:
         payload = archive[data_start:data_end]
         offset = _align4(data_end)
 
-        normalized = name.lstrip("./")
+        normalized = name.removeprefix("./")
         if normalized == "TRAILER!!!":
             break
-        if normalized.startswith("/") or any(part == ".." for part in Path(normalized).parts):
+        if (
+            normalized.startswith("/")
+            or any(part in ("", ".", "..") for part in Path(normalized).parts)
+        ):
             raise RamdiskError(f"unsafe CPIO path rejected: {name!r}")
 
         file_type = stat.S_IFMT(mode)
