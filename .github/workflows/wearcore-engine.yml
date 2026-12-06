@@ -296,7 +296,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Download iOS ARM32 QEMU runtime
+      - name: Download dual-architecture iOS QEMU runtimes
         uses: actions/download-artifact@v4
         with:
           name: wearcore-qemu-ios-arm64-tci
