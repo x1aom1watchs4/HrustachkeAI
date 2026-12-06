@@ -52,6 +52,7 @@ def main() -> int:
 
         command = [
             str(qemu),
+            "-accel", "tcg",
             "-machine", "virt,gic-version=2",
             "-cpu", "cortex-a53",
             "-m", "256M",
