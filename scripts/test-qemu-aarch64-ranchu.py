@@ -103,9 +103,15 @@ def main() -> int:
                 execute(connection, reader, "qmp_capabilities")
 
                 status = execute(connection, reader, "query-status")
-                if not isinstance(status, dict) or status.get("status") != "paused":
+                # QEMU reports "prelaunch" for a machine started with -S;
+                # some versions report "paused". Both are stopped states.
+                if (
+                    not isinstance(status, dict)
+                    or status.get("status") not in ("prelaunch", "paused")
+                    or status.get("running") is not False
+                ):
                     raise RuntimeError(
-                        f"Ranchu did not remain paused after initialization: {status!r}"
+                        f"Ranchu did not remain stopped after initialization: {status!r}"
                     )
 
                 cpus = execute(connection, reader, "query-cpus-fast")
