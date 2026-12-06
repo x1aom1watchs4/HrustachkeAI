@@ -62,12 +62,43 @@ def create_package(root: Path, *, vendor_sparse: bool = False) -> None:
     encryption_key = bytearray(4096)
     encryption_key[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
     (root / "encryptionkey.img").write_bytes(encryption_key)
+    cache = bytearray(4096)
+    cache[1080:1082] = MODULE.INSPECTOR.EXT4_MAGIC
+    (root / "cache.img").write_bytes(cache)
     (root / "VerifiedBootParams.textproto").write_text(
         make_verified_boot(system_guid), encoding="utf-8"
     )
 
 
 class RanchuBootCommandTests(unittest.TestCase):
+    def test_prepare_cache_image_creates_a_private_ext4_disk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp) / "boot-output"
+            cache = MODULE.prepare_cache_image(output_dir)
+            inspected = MODULE.INSPECTOR.inspect_disk_image(cache)
+            self.assertEqual(inspected["format"], "raw-ext4")
+            self.assertEqual(cache.name, "cache.img")
+            self.assertEqual(cache.stat().st_size, 64 * 1024 * 1024)
+
+    def test_prepare_cache_image_rejects_non_ext4_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp)
+            invalid = output_dir / "not-ext4.img"
+            invalid.write_bytes(bytes(4096))
+            with self.assertRaisesRegex(MODULE.BootError, "raw ext4"):
+                MODULE.prepare_cache_image(output_dir, invalid)
+
+    def test_prepare_cache_image_reuses_valid_existing_ext4(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output_dir = Path(temp)
+            cache = output_dir / "cache.img"
+            cache.write_bytes(bytes(4096))
+            # Make this a minimally recognizable ext4 superblock.
+            with cache.open("r+b") as stream:
+                stream.seek(1080)
+                stream.write(MODULE.INSPECTOR.EXT4_MAGIC)
+            selected = MODULE.prepare_cache_image(output_dir)
+        self.assertEqual(selected, cache.resolve())
     def test_builds_snapshot_safe_ranchu_command_with_verity(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "package"
@@ -79,6 +110,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 serial_log,
                 memory="1536M",
                 system_as_root=True,
+                cache_image=root / "cache.img",
             )
 
         self.assertIn("-machine", command)
@@ -98,11 +130,25 @@ class RanchuBootCommandTests(unittest.TestCase):
         self.assertEqual(metadata["system_format"], "gpt-raw")
 
         drive_args = [item for item in command if item.startswith("if=none,id=")]
-        self.assertEqual(len(drive_args), 4)
+        self.assertEqual(len(drive_args), 5)
         self.assertTrue(any("id=system" in item and "readonly=on" in item for item in drive_args))
+        self.assertTrue(any("id=cache" in item and "readonly=off" in item for item in drive_args))
         self.assertTrue(any("id=vendor" in item and "readonly=on" in item for item in drive_args))
         self.assertTrue(any("id=userdata" in item and "readonly=off" in item for item in drive_args))
         self.assertTrue(any("id=encryptionkey" in item and "readonly=on" in item for item in drive_args))
+        device_order = [
+            item.split("drive=", 1)[1].split(",", 1)[0]
+            for item in command
+            if item.startswith("virtio-blk-device,drive=")
+        ]
+        self.assertEqual(
+            device_order,
+            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        )
+        self.assertEqual(
+            metadata["drive_order"],
+            ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        )
 
     def test_initramfs_mode_does_not_force_system_root_arguments(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -113,6 +159,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                 root,
                 Path(temp) / "serial.log",
                 system_as_root=False,
+                cache_image=root / "cache.img",
             )
         cmdline = command[command.index("-append") + 1]
         self.assertNotIn("skip_initramfs", cmdline)
@@ -128,6 +175,7 @@ class RanchuBootCommandTests(unittest.TestCase):
                     Path("/opt/qemu-system-aarch64"),
                     root,
                     Path(temp) / "serial.log",
+                    cache_image=root / "cache.img",
                 )
 
 
@@ -146,17 +194,48 @@ class RanchuBootCommandTests(unittest.TestCase):
                 Path(temp) / "serial.log",
                 memory="1536M",
                 system_as_root=False,
+                cache_image=root / "cache.img",
             )
 
         cmdline = command[command.index("-append") + 1]
         self.assertIn("androidboot.vbmeta.size=6784", cmdline)
         self.assertIn("androidboot.vbmeta.hash_alg=sha256", cmdline)
+        self.assertIn(
+            "androidboot.boot_devices=a003600.virtio_mmio",
+            cmdline,
+        )
         self.assertNotIn('dm="', cmdline)
         self.assertNotIn("skip_initramfs", cmdline)
         self.assertEqual(metadata["verified_boot_scheme"], "avb-v2")
         self.assertIn("system", metadata["dynamic_partitions"]["logical_partitions"])
         self.assertTrue(any("id=system" in item and "readonly=on" in item
                             for item in command if item.startswith("if=none,id=")))
+
+    def test_summarizes_guest_virtio_block_devices_in_linux_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            serial_log = Path(temp) / "ranchu-serial.log"
+            serial_log.write_text(
+                "\\n".join([
+                    "virtio_blk virtio0: [vda] 1024 512-byte logical blocks",
+                    "virtio_blk virtio1: [vdb] 1024 512-byte logical blocks",
+                    "virtio_blk virtio2: [vdc] 1024 512-byte logical blocks",
+                    "virtio_blk virtio3: [vdd] 1024 512-byte logical blocks",
+                    "virtio_blk virtio4: [vde] 1024 512-byte logical blocks",
+                ]),
+                encoding="utf-8",
+            )
+            result = MODULE.summarize_serial_log(serial_log)
+
+        self.assertEqual(
+            result["virtio_block_devices"],
+            [
+                {"virtio_index": 0, "guest_device": "vda"},
+                {"virtio_index": 1, "guest_device": "vdb"},
+                {"virtio_index": 2, "guest_device": "vdc"},
+                {"virtio_index": 3, "guest_device": "vdd"},
+                {"virtio_index": 4, "guest_device": "vde"},
+            ],
+        )
 
     def test_keeps_qemu_host_output_separate_from_guest_uart(self):
         with tempfile.TemporaryDirectory() as temp:

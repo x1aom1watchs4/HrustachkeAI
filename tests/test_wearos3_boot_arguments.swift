@@ -60,6 +60,25 @@ struct WearOS3BootArgumentTests {
         try Data(repeating: 0, count: 4096).write(to: rawDisk)
         try WearOS3BootArguments.validateRawDisk(rawDisk, named: "vendor.img")
 
+        let cacheDisk = directory.appendingPathComponent("cache.img")
+        var cacheBytes = Data(repeating: 0, count: 4096)
+        cacheBytes[1080] = 0x53
+        cacheBytes[1081] = 0xef
+        try cacheBytes.write(to: cacheDisk)
+        try WearOS3BootArguments.validateExt4Image(cacheDisk, named: "cache.img")
+
+        let invalidCacheDisk = directory.appendingPathComponent("invalid-cache.img")
+        try Data(repeating: 0, count: 4096).write(to: invalidCacheDisk)
+        do {
+            try WearOS3BootArguments.validateExt4Image(
+                invalidCacheDisk,
+                named: "cache.img"
+            )
+            preconditionFailure("non-ext4 cache image was accepted")
+        } catch WearOS3BootArguments.BootArgumentError.invalidExt4Image("cache.img") {
+            // Expected fail-closed result.
+        }
+
         try validText.write(to: verifiedBoot, atomically: true, encoding: .utf8)
         let gptDisk = directory.appendingPathComponent("system-gpt.img")
         try makeGPTDisk(gptDisk, systemPARTUUID: partUUID)
@@ -89,6 +108,7 @@ struct WearOS3BootArgumentTests {
         )
         precondition(avbV2CommandLine.contains("androidboot.vbmeta.size=6784"))
         precondition(avbV2CommandLine.contains("androidboot.vbmeta.hash_alg=sha256"))
+        precondition(avbV2CommandLine.contains("androidboot.boot_devices=a003600.virtio_mmio"))
         precondition(!avbV2CommandLine.contains("skip_initramfs"))
         precondition(!avbV2CommandLine.contains("dm=\""))
 
@@ -110,7 +130,7 @@ struct WearOS3BootArgumentTests {
             // Expected: do not hand sparse input directly to virtio-blk.
         }
 
-        print("PASS: Ranchu dm-verity command line, optional parameter count and raw disk gate.")
+        print("PASS: Ranchu dm-verity/AVB command line, dynamic super GPT and ext4 cache preflight.")
     }
 
 

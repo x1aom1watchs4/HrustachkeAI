@@ -21,6 +21,7 @@ enum WearOS3BootArguments {
         case systemPartitionNotExt4
         case verifiedBootPARTUUIDMismatch
         case invalidDynamicSuperMetadata
+        case invalidExt4Image(String)
 
         var errorDescription: String? {
             switch self {
@@ -56,6 +57,8 @@ enum WearOS3BootArguments {
                 return "VerifiedBootParams PARTUUID does not match system.img GPT"
             case .invalidDynamicSuperMetadata:
                 return "system.img super partition has invalid Android logical-partition metadata"
+            case .invalidExt4Image(let name):
+                return "\(name) is not a valid raw ext4 filesystem image"
             }
         }
     }
@@ -73,6 +76,17 @@ enum WearOS3BootArguments {
         let prefix = try handle.read(upToCount: 4) ?? Data()
         if prefix == Data([0x3a, 0xff, 0x26, 0xed]) {
             throw BootArgumentError.sparseDisk(name)
+        }
+    }
+
+    static func validateExt4Image(_ url: URL, named name: String) throws {
+        try validateRawDisk(url, named: name)
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: 1080)
+        let signature = try handle.read(upToCount: 2) ?? Data()
+        guard signature == Data([0x53, 0xef]) else {
+            throw BootArgumentError.invalidExt4Image(name)
         }
     }
 
@@ -536,6 +550,10 @@ enum WearOS3BootArguments {
         }
         if parsedMajorVersion == 1 {
             tokens.append("dm=\"\(dmParams.joined(separator: " "))\"")
+        } else if parsedMajorVersion == 2 {
+            // Matches AOSP Android Emulator's ARM64 image order:
+            // system/cache/userdata/encryptionkey/vendor, no SD card.
+            tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
         }
         tokens.append(contentsOf: kernelParams)
         return tokens.joined(separator: " ")

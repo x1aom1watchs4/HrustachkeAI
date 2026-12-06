@@ -10,6 +10,8 @@ import argparse
 import importlib.util
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -58,6 +60,12 @@ def build_kernel_cmdline(
         tokens.append("root=/dev/vda1")
     # For an initramfs boot, leave root selection to the initramfs.
 
+    if verified_boot.get("scheme") == "avb-v2":
+        # AOSP Android Emulator derives this path from its ARM64 virtio image
+        # order. With system/cache/userdata/encryptionkey/vendor and no SD
+        # card, system is the fifth image-table entry: a003600.virtio_mmio.
+        tokens.append("androidboot.boot_devices=a003600.virtio_mmio")
+
     return " ".join(tokens)
 
 
@@ -79,6 +87,92 @@ def _require_supported_disk(name: str, info: dict[str, Any], *, verity: bool) ->
         )
 
 
+
+def prepare_cache_image(output_dir: Path, cache_image: Path | None = None) -> Path:
+    """Return a validated ext4 cache disk, creating a private diagnostic image if needed."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_image.resolve() if cache_image is not None else (output_dir / "cache.img")
+
+    def validate(candidate: Path) -> bool:
+        try:
+            inspected = INSPECTOR.inspect_disk_image(candidate)
+        except (OSError, INSPECTOR.InspectionError):
+            return False
+        return inspected.get("format") == "raw-ext4"
+
+    if cache_image is not None:
+        if not target.is_file() or not validate(target):
+            raise BootError("--cache-image must be a non-empty raw ext4 filesystem image")
+        return target
+
+    if target.exists() and validate(target):
+        return target.resolve()
+    if target.exists():
+        target.unlink()
+
+    formatter = shutil.which("mke2fs") or shutil.which("mkfs.ext4")
+    if formatter is None:
+        raise BootError(
+            "creating the required cache.img needs mke2fs/mkfs.ext4; "
+            "install e2fsprogs or pass --cache-image"
+        )
+
+    cache_size = 64 * 1024 * 1024
+    with target.open("wb") as stream:
+        stream.truncate(cache_size)
+
+    version_result = subprocess.run(
+        [formatter, "-V"],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    version_match = re.search(
+        r"mke2fs\s+(\d+)\.(\d+)\.(\d+)",
+        version_result.stdout or "",
+    )
+    if version_result.returncode != 0 or version_match is None:
+        target.unlink(missing_ok=True)
+        raise BootError("could not determine the installed mke2fs version")
+
+    version = tuple(int(part) for part in version_match.groups())
+    disabled_features = ["^64bit", "^metadata_csum", "^metadata_csum_seed"]
+    # orphan_file was added in e2fsprogs 1.47.0; older mke2fs rejects the
+    # name outright. Newer releases enable it by default, so disable it only
+    # when the formatter understands the feature.
+    if version >= (1, 47, 0):
+        disabled_features.append("^orphan_file")
+
+    command = [
+        formatter,
+        "-t", "ext4",
+        "-F",
+        "-L", "cache",
+        "-O", ",".join(disabled_features),
+        "-E", "lazy_itable_init=0,lazy_journal_init=0",
+        str(target),
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        target.unlink(missing_ok=True)
+        detail = (exc.stdout or "").strip()
+        raise BootError(f"could not create ext4 cache image: {detail}") from exc
+
+    if not validate(target):
+        target.unlink(missing_ok=True)
+        raise BootError("mkfs completed but the generated cache.img is not recognized as ext4")
+    return target.resolve()
+
+
+
 def build_qemu_command(
     qemu: Path,
     package: Path,
@@ -86,6 +180,7 @@ def build_qemu_command(
     *,
     memory: str = "1536M",
     system_as_root: bool = True,
+    cache_image: Path,
 ) -> tuple[list[str], dict[str, Any]]:
     """Validate guest inputs and return the QEMU command plus boot metadata."""
     report = INSPECTOR.inspect_package(package)
@@ -98,6 +193,9 @@ def build_qemu_command(
     disks = report["disks"]
     verified_boot = report["verified_boot"]
     has_verity = bool(verified_boot.get("dm_params"))
+    cache_info = INSPECTOR.inspect_disk_image(cache_image)
+    if cache_info.get("format") != "raw-ext4":
+        raise BootError("cache.img must be a valid raw ext4 filesystem image")
     for name in ("system.img", "vendor.img", "userdata.img", "encryptionkey.img"):
         _require_supported_disk(name, disks[name], verity=has_verity)
 
@@ -121,17 +219,18 @@ def build_qemu_command(
         ),
     ]
 
-    # Android first-stage init reads verified boot metadata from vbmeta and
-    # maps logical system partitions from the validated super image. The
-    # separate encryption-key image is attached read-only as in the emulator.
+    # Android's AArch64 emulator target lists image types in reverse
+    # guest device order. The resulting ARM64 block map is:
+    # vda=system, vdb=cache, vdc=userdata, vdd=encryption key, vde=vendor.
+    # This ordering matters to Android first-stage init's by-name discovery.
     drives = (
-        ("system", "system.img", True, 1),
-        ("vendor", "vendor.img", True, 2),
-        ("userdata", "userdata.img", False, 3),
-        ("encryptionkey", "encryptionkey.img", True, 4),
+        ("system", (package / "system.img").resolve(), True, 1),
+        ("cache", cache_image.resolve(), False, 2),
+        ("userdata", (package / "userdata.img").resolve(), False, 3),
+        ("encryptionkey", (package / "encryptionkey.img").resolve(), True, 4),
+        ("vendor", (package / "vendor.img").resolve(), True, 5),
     )
-    for drive_id, filename, readonly, bootindex in drives:
-        image_path = (package / filename).resolve()
+    for drive_id, image_path, readonly, bootindex in drives:
         command.extend([
             "-drive",
             f"if=none,id={drive_id},file={image_path},format=raw,readonly={'on' if readonly else 'off'}",
@@ -147,6 +246,15 @@ def build_qemu_command(
         "vendor_format": disks["vendor.img"]["format"],
         "userdata_format": disks["userdata.img"]["format"],
         "encryptionkey_format": disks["encryptionkey.img"]["format"],
+        "cache_image": str(cache_image.resolve()),
+        "cache_format": cache_info["format"],
+        "drive_order": ["system", "cache", "userdata", "encryptionkey", "vendor"],
+        "expected_guest_block_devices": [
+            {"image": name, "device": f"vd{chr(ord('a') + index)}"}
+            for index, name in enumerate(
+                ["system", "cache", "userdata", "encryptionkey", "vendor"]
+            )
+        ],
         "system_partition": report.get("system_partition"),
         "verified_boot": verified_boot,
         "verified_boot_scheme": verified_boot.get("scheme", "unknown"),
@@ -160,6 +268,21 @@ def build_qemu_command(
 def summarize_serial_log(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     lower = text.lower()
+    block_devices = []
+    seen_guest_devices: set[str] = set()
+    for match in re.finditer(
+        r"virtio_blk\s+virtio(\d+):\s+\[(vd[a-z]+)\]",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        guest_device = match.group(2).lower()
+        if guest_device in seen_guest_devices:
+            continue
+        seen_guest_devices.add(guest_device)
+        block_devices.append({
+            "virtio_index": int(match.group(1)),
+            "guest_device": guest_device,
+        })
     return {
         "serial_log": str(path),
         "serial_bytes": path.stat().st_size if path.exists() else 0,
@@ -169,6 +292,7 @@ def summarize_serial_log(path: Path) -> dict[str, Any]:
         "android_first_stage_init_seen": (
             "init first stage started" in lower or "first stage init" in lower
         ),
+        "virtio_block_devices": block_devices,
         "zygote_seen": "zygote" in lower,
         "system_server_seen": "system_server" in lower,
     }
@@ -216,7 +340,19 @@ def run_boot(
         raise BootError(f"could not start QEMU: {exc}") from exc
 
     serial = summarize_serial_log(serial_log)
+    expected_devices = metadata.get("expected_guest_block_devices", [])
+    observed_devices = [
+        item["guest_device"] for item in serial["virtio_block_devices"]
+    ]
+    expected_device_names = [item["device"] for item in expected_devices]
     result = {
+        "block_order_matches_expected": (
+            observed_devices == expected_device_names
+            and len(observed_devices) == len(expected_device_names)
+        ),
+        "block_order_complete": (
+            len(observed_devices) == len(expected_device_names)
+        ),
         "outcome": outcome,
         "exit_code": exit_code,
         "elapsed_seconds": round(time.monotonic() - started, 2),
@@ -243,6 +379,7 @@ def main() -> int:
     parser.add_argument("package", type=Path, help="Extracted Wear OS 3 API 30 ARM64 package")
     parser.add_argument("--output-dir", type=Path, default=Path("wearos3-ranchu-boot"))
     parser.add_argument("--memory", default="1536M", help="Guest RAM (default: 1536M; Ranchu maximum: 2G)")
+    parser.add_argument("--cache-image", type=Path, help="existing ext4 cache image (default: create 64 MiB cache.img in output-dir)")
     parser.add_argument("--timeout", type=int, default=180, help="Boot attempt timeout in seconds")
     parser.add_argument("--legacy-initramfs", action="store_true", help="Do not use the system-as-root kernel arguments")
     parser.add_argument("--dry-run", action="store_true", help="Validate assets and print the command without launching QEMU")
@@ -263,14 +400,17 @@ def main() -> int:
         memory_bytes = memory_value * (1024 ** 2 if memory_text.endswith("M") else 1024 ** 3)
         if memory_bytes < 512 * 1024 ** 2 or memory_bytes > 2 * 1024 ** 3:
             raise BootError("Ranchu memory must be between 512M and 2G")
+        args.output_dir.mkdir(parents=True, exist_ok=True)
         serial_log = args.output_dir / "ranchu-serial.log"
         report_path = args.output_dir / "boot-report.json"
+        cache_image = prepare_cache_image(args.output_dir, args.cache_image)
         command, metadata = build_qemu_command(
             args.qemu,
             args.package,
             serial_log,
             memory=args.memory,
             system_as_root=not args.legacy_initramfs,
+            cache_image=cache_image,
         )
         if args.dry_run:
             print(json.dumps({"command": command, **metadata}, indent=2, sort_keys=True))
