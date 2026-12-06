@@ -623,9 +623,9 @@ static void pipe_command(GoldfishLegacyPipeState *s, uint32_t command)
 static void pipe_access_params(GoldfishLegacyPipeState *s)
 {
     GoldfishPipeAccessParams params;
-    uint32_t old_channel = s->channel;
+    uint64_t old_channel = s->channel;
     uint32_t old_size = s->size;
-    uint32_t old_address = s->address;
+    uint64_t old_address = s->address;
 
     if (!s->params_addr ||
         !pipe_guest_copy(s->params_addr, &params, sizeof(params), false)) {
