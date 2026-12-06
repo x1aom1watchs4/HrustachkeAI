@@ -37,11 +37,14 @@ struct WearOS3BootArgumentTests {
         precondition(commandLine.contains("dm=\"\(dmValues.joined(separator: " "))\""))
         precondition(commandLine.contains("androidboot.veritymode=enforcing"))
 
-        let invalidText = validText.replacingOccurrences(
-            of: "dm_param: \"1\"\n",
-            with: "dm_param: \"0\"\n",
-            range: validText.range(of: "dm_param: \"1\"\n")
-        )
+        var invalidDMValues = dmValues
+        invalidDMValues[17] = "0"
+        let invalidText = (["major_version: 1"]
+            + invalidDMValues.map { "dm_param: \(quote($0))" }
+            + [
+                "param: \(quote(\"androidboot.veritymode=enforcing\"))",
+                "param: \(quote(\"androidboot.verifiedbootstate=orange\"))"
+            ]).joined(separator: "\n") + "\n"
         try invalidText.write(to: verifiedBoot, atomically: true, encoding: .utf8)
         do {
             _ = try WearOS3BootArguments.kernelCommandLine(verifiedBootURL: verifiedBoot)
@@ -60,7 +63,7 @@ struct WearOS3BootArgumentTests {
         do {
             try WearOS3BootArguments.validateRawDisk(sparseDisk, named: "system.img")
             preconditionFailure("Android sparse image was accepted as raw")
-        } catch WearOS3BootArguments.BootArgumentError.sparseDisk {
+        } catch WearOS3BootArguments.BootArgumentError.sparseDisk(_) {
             // Expected: do not hand sparse input directly to virtio-blk.
         }
 
