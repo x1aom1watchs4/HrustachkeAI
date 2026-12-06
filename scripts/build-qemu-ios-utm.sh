@@ -69,9 +69,9 @@ git -C "$checkout" checkout --detach "$UTM_COMMIT"
   die "pinned UTM build script was not found"
 
 python3 "$repo_root/scripts/patch-utm-build.py" "$checkout/scripts/build_dependencies.sh" ||
-  die "could not patch UTM to build ARM32 softmmu and integrate the Goldfish machine"
+  die "could not patch UTM to preserve AArch64, add ARM32 softmmu, and integrate the Goldfish machine"
 
-echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including arm-softmmu."
+echo "Building UTM QEMU fork at $UTM_COMMIT for iOS arm64 TCI, including aarch64-softmmu and arm-softmmu."
 echo "The pinned UTM build script will integrate this repository's Goldfish devices before compiling QEMU."
 echo "UTM's build_dependencies.sh installs/builds a substantial third-party dependency set."
 
