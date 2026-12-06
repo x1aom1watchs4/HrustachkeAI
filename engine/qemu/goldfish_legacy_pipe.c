@@ -1044,6 +1044,14 @@ static uint64_t goldfish_pipe_read(void *opaque, hwaddr offset,
                                    unsigned size)
 {
     GoldfishLegacyPipeState *s = opaque;
+
+    if (offset == REG_VERSION) {
+        return pipe_v2_negotiate(s);
+    }
+    if (s->device_version == PIPE_DEVICE_VERSION_V2 &&
+        offset == REG_GET_SIGNALLED) {
+        return pipe_v2_get_signalled(s);
+    }
     switch (offset) {
     case REG_STATUS:
         return s->status;
@@ -1080,6 +1088,15 @@ static void goldfish_pipe_write(void *opaque, hwaddr offset, uint64_t value,
                                 unsigned size)
 {
     GoldfishLegacyPipeState *s = opaque;
+
+    if (offset == REG_VERSION) {
+        pipe_v2_write_register(s, offset, value);
+        return;
+    }
+    if (s->device_version == PIPE_DEVICE_VERSION_V2) {
+        pipe_v2_write_register(s, offset, value);
+        return;
+    }
     switch (offset) {
     case REG_COMMAND:
         pipe_command(s, value);
@@ -1122,22 +1139,20 @@ static const MemoryRegionOps goldfish_pipe_ops = {
 static void goldfish_pipe_reset(DeviceState *dev)
 {
     GoldfishLegacyPipeState *s = GOLDFISH_LEGACY_PIPE(dev);
-    GoldfishPipeChannel *p = s->pipes;
-    while (p) {
-        GoldfishPipeChannel *next = p->next;
-        pipe_channel_free(p);
-        p = next;
-    }
-    s->pipes = NULL;
-    s->signaled_head = NULL;
-    s->signaled_tail = NULL;
+
+    pipe_v2_clear_channels(s);
     s->address = 0;
     s->size = 0;
     s->status = 0;
     s->channel = 0;
     s->wakes = 0;
     s->params_addr = 0;
-    qemu_set_irq(s->irq, 0);
+    s->open_buffer_addr = 0;
+    s->signalled_buffer_addr = 0;
+    s->signalled_buffer_count = 0;
+    s->driver_version = 0;
+    s->device_version = 0;
+    s->driver_version_written = false;
 }
 
 static void goldfish_pipe_realize(DeviceState *dev, Error **errp)
@@ -1153,12 +1168,18 @@ static const VMStateDescription vmstate_goldfish_pipe = {
     .version_id = 1,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
-        VMSTATE_UINT32(address, GoldfishLegacyPipeState),
+        VMSTATE_UINT64(address, GoldfishLegacyPipeState),
         VMSTATE_UINT32(size, GoldfishLegacyPipeState),
         VMSTATE_UINT32(status, GoldfishLegacyPipeState),
-        VMSTATE_UINT32(channel, GoldfishLegacyPipeState),
+        VMSTATE_UINT64(channel, GoldfishLegacyPipeState),
         VMSTATE_UINT32(wakes, GoldfishLegacyPipeState),
-        VMSTATE_UINT32(params_addr, GoldfishLegacyPipeState),
+        VMSTATE_UINT64(params_addr, GoldfishLegacyPipeState),
+        VMSTATE_UINT64(open_buffer_addr, GoldfishLegacyPipeState),
+        VMSTATE_UINT64(signalled_buffer_addr, GoldfishLegacyPipeState),
+        VMSTATE_UINT32(signalled_buffer_count, GoldfishLegacyPipeState),
+        VMSTATE_UINT32(driver_version, GoldfishLegacyPipeState),
+        VMSTATE_UINT32(device_version, GoldfishLegacyPipeState),
+        VMSTATE_BOOL(driver_version_written, GoldfishLegacyPipeState),
         VMSTATE_END_OF_LIST()
     }
 };
