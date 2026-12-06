@@ -13,6 +13,7 @@ on:
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
       - "scripts/test-qemu-ios-runtime-bundle.py"
+      - "tests/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
       - "engine/qemu/goldfish_ranchu.c"
@@ -64,6 +65,7 @@ on:
       - "scripts/wear-qemu-process-stub.c"
       - "scripts/test-wear-qemu-process.sh"
       - "scripts/test-qemu-ios-runtime-bundle.py"
+      - "tests/test-qemu-ios-runtime-bundle.py"
       - "scripts/build-qemu-host.sh"
       - "scripts/build-qemu-utm-host.sh"
       - "engine/qemu/goldfish_ranchu.c"
@@ -131,6 +133,7 @@ jobs:
           bash scripts/build-qemu-ios-utm.sh --help
           python3 scripts/test-patch-utm-build.py
           python3 scripts/test-package-qemu-ios-runtime.py
+          python3 tests/test-qemu-ios-runtime-bundle.py
           bash scripts/test-wear-qemu-process.sh
 
       - name: Compile WearCore native C core for iOS 15 arm64
@@ -393,7 +396,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: WearOSEmulator-DualArch-QEMU-unsigned-IPA
-          path: WearOSEmulator-ARM32-QEMU-unsigned.ipa
+          path: WearOSEmulator-DualArch-QEMU-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
 
