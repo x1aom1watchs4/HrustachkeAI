@@ -212,6 +212,114 @@ def extract_vbmeta_partitions(system_image: Path, output_dir: Path) -> list[dict
     return found
 
 
+VENDOR_CONFIG_PATHS = (
+    "/etc/fstab.ranchu",
+    "/etc/fstab.goldfish",
+    "/etc/fstab",
+    "/first_stage_ramdisk/fstab.ranchu",
+    "/etc/init/init.ranchu.rc",
+    "/etc/init/hw/init.ranchu.rc",
+    "/etc/ueventd.ranchu.rc",
+    "/etc/ueventd.rc",
+)
+
+
+def inspect_vendor_ext4(vendor_image: Path, output_dir: Path) -> dict[str, Any]:
+    """Extract the vendor GPT ext4 partition and read known boot config files."""
+    import shutil
+    import subprocess
+
+    debugfs = shutil.which("debugfs")
+    if not debugfs:
+        return {"available": False, "reason": "debugfs/e2fsprogs is not installed"}
+
+    disk = INSPECTOR.inspect_gpt(vendor_image)
+    if disk is None:
+        return {"available": False, "reason": "vendor.img does not contain GPT"}
+    partition = next(
+        (
+            item for item in disk["partitions"]
+            if str(item["name"]).lower() == "vendor" and item.get("ext4")
+        ),
+        None,
+    )
+    if partition is None:
+        return {"available": False, "reason": "vendor GPT has no ext4 vendor partition"}
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    ext4_image = output_dir / "vendor-partition.ext4"
+    size = int(partition["size_bytes"])
+    start = int(partition["first_lba"]) * INSPECTOR.SECTOR_SIZE
+    with vendor_image.open("rb") as source:
+        source.seek(start)
+        payload = source.read(size)
+    if len(payload) != size:
+        raise RamdiskError("truncated vendor ext4 GPT partition")
+    ext4_image.write_bytes(payload)
+
+    extracted: list[dict[str, Any]] = []
+    fstab_rows: list[dict[str, Any]] = []
+    init_markers: dict[str, list[str]] = {}
+    files_dir = output_dir / "vendor-files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+
+    for index, internal_path in enumerate(VENDOR_CONFIG_PATHS):
+        target = files_dir / f"{index:02d}-{Path(internal_path).name}"
+        try:
+            result = subprocess.run(
+                [debugfs, "-R", f"dump {internal_path} {target}", str(ext4_image)],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RamdiskError(f"debugfs failed while reading {internal_path}: {exc}") from exc
+        if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                pass
+            continue
+
+        data = target.read_bytes()
+        extracted.append({
+            "path": internal_path,
+            "extracted_path": str(target),
+            "size_bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        })
+        if Path(internal_path).name.startswith("fstab"):
+            fstab_rows.extend(parse_fstab(internal_path, data))
+        if Path(internal_path).name.startswith("init.") and internal_path.endswith(".rc"):
+            text = data.decode("utf-8", errors="replace")
+            init_markers[internal_path] = [
+                token for token in ("qemu-props", "qemud", "goldfish_pipe", "boot-properties")
+                if token in text
+            ]
+
+    return {
+        "available": True,
+        "partition": {
+            "name": str(partition["name"]),
+            "first_lba": int(partition["first_lba"]),
+            "partuuid": partition["partuuid"],
+            "size_bytes": size,
+            "ext4_image": str(ext4_image),
+        },
+        "extracted_files": extracted,
+        "fstab_entries": fstab_rows,
+        "logical_first_stage_mount_entries": [
+            row for row in fstab_rows if row["logical"] and row["first_stage_mount"]
+        ],
+        "first_stage_fstab_has_vbmeta_avb": any(
+            row["first_stage_mount"] and row["avb_flags"] for row in fstab_rows
+        ),
+        "fstab_references_by_name": any(row["by_name_source"] for row in fstab_rows),
+        "init_rc_markers": init_markers,
+    }
+
+
 def inspect_package(package: Path, output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     archive_type, entries, selected = read_newc(package / "ramdisk.img")
@@ -243,6 +351,9 @@ def inspect_package(package: Path, output_dir: Path) -> dict[str, Any]:
             init_markers[original_path] = markers
 
     vbmeta = extract_vbmeta_partitions(package / "system.img", output_dir / "vbmeta")
+    vendor = inspect_vendor_ext4(package / "vendor.img", output_dir / "vendor")
+    fstab_rows.extend(vendor.get("fstab_entries", []))
+    init_markers.update(vendor.get("init_rc_markers", {}))
     boot_devices_required = any(row["by_name_source"] for row in fstab_rows)
     logical_entries = [row for row in fstab_rows if row["logical"]]
     report = {
@@ -261,6 +372,7 @@ def inspect_package(package: Path, output_dir: Path) -> dict[str, Any]:
         "fstab_references_by_name": boot_devices_required,
         "init_rc_markers": init_markers,
         "vbmeta_partitions": vbmeta,
+        "vendor_ext4_inspection": vendor,
         "boot_property_hints": {
             "androidboot_hardware": "ranchu",
             "androidboot_boot_devices_needed_for_by_name": boot_devices_required,
