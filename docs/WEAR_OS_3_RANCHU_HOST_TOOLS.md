@@ -154,7 +154,7 @@ The existing host build scripts expose this as an explicit opt-in:
 
 For example, after all AOSP prerequisites and storage are available:
 ```powershell
-.\\scripts\\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\\aosp-emu-main-dev" -ExperimentalArm64OnX86_64
+.\scripts\bootstrap-aosp-ranchu-host.ps1 -AospDir "$HOME\aosp-emu-main-dev" -ExperimentalArm64OnX86_64
 ```
 ```bash
 WEARCORE_EXPERIMENTAL_ARM64_X86_64=1 bash scripts/bootstrap-aosp-ranchu-host.sh "$HOME/aosp-emu-main-dev" 8
@@ -162,7 +162,7 @@ WEARCORE_EXPERIMENTAL_ARM64_X86_64=1 bash scripts/bootstrap-aosp-ranchu-host.sh 
 
 The opt-in patch is experimental and may uncover additional AOSP build or runtime blockers. The first goal is only to build a desktop x86_64 Android Emulator distribution containing a working `qemu-system-aarch64` Ranchu engine and matching launcher. Then use the already-existing AVD with the custom frontend:
 ```bash
-python3 scripts/probe-wearos3-avd.py --avd WearOS3_API30_ARM64 \\
+python3 scripts/probe-wearos3-avd.py --avd WearOS3_API30_ARM64 \
   --emulator /path/to/custom/emulator
 ```
 
