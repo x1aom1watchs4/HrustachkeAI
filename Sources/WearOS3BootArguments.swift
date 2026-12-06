@@ -529,7 +529,9 @@ enum WearOS3BootArguments {
             "console=ttyAMA0,115200n8",
             "earlycon=pl011,mmio32,0x09000000"
         ]
-        if systemAsRoot {
+        // Dynamic super images use AVB v2. Keep the initramfs active so
+        // first-stage init can map logical system/vendor partitions.
+        if systemAsRoot && parsedMajorVersion == 1 {
             tokens.append(contentsOf: ["skip_initramfs", "rootwait", "ro", "init=/init"])
         }
         if parsedMajorVersion == 1 {
