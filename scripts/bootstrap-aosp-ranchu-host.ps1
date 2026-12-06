@@ -155,7 +155,7 @@ $FoundMachineList = ""
 foreach ($candidate in $EngineCandidates) {
     Write-Host "Checking engine: $($candidate.FullName)"
     $engineDirectory = Split-Path -Parent $candidate.FullName
-        $env:PATH = (@($engineDirectory) + @($ExistingRuntimePaths) + @($OriginalPath -split ";") |
+    $env:PATH = (@($engineDirectory) + @($ExistingRuntimePaths) + @($OriginalPath -split ";") |
             Where-Object { $_ } |
             Select-Object -Unique) -join ";"
     try {
