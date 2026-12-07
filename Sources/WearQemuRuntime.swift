@@ -225,7 +225,11 @@ final class WearQemuRuntime: ObservableObject {
                 "qemu-system-aarch64",
                 "-machine", "ranchu",
                 "-cpu", "cortex-a53",
-                "-m", "1024M",
+                // iPhone 7 has 2 GiB physical RAM. A 1 GiB guest plus the
+                // iOS process, QEMU TCI and imported disk mappings can exceed
+                // the app jetsam budget before Android reaches userspace.
+                // Start conservatively; validate boot on-device before raising it.
+                "-m", "512M",
                 "-smp", "1",
                 "-kernel", kernelURL.path,
                 "-initrd", ramdiskURL.path,
